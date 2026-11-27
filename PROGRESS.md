@@ -1,0 +1,33 @@
+# Build progress
+
+| Stage | Status | Completed |
+|---|---|---|
+| 1. Setup: Supabase, tables, secrets, webhook verified, echo bot | ✅ Complete | 27 Nov 2026 |
+| 2. Users and roles | Next | |
+| 3. Extraction + confirmation for sales | | |
+| 4. Commit sales, items setup | | |
+| 5. Stock received, correction, alerts | | |
+| 6. Payments, expenses, due reminders | | |
+| 7. Nightly and morning reports | | |
+| 8. Owner questions, monthly P&L | | |
+| 9. History import | | |
+| 10. Cost tracking | | |
+
+## Stage 1 notes
+
+**Verified on 27 Nov 2026:** a text, a voice note and a photo sent from the founder's phone were each saved in `messages_log` with their WhatsApp message id (the voice note and photo also have their media reference), and each one got its echo reply, which was saved too.
+
+**Live setup**
+- Supabase project `bblczmjfeocphnmdjtzu`. Webhook URL: `https://bblczmjfeocphnmdjtzu.supabase.co/functions/v1/whatsapp-webhook`
+- Deploy command: `supabase functions deploy whatsapp-webhook --no-verify-jwt --use-api --remote=bblczmjfeocphnmdjtzu --yes`
+  (`--no-verify-jwt` is required because Meta cannot send a Supabase login; the X-Hub-Signature-256 check protects the endpoint instead)
+- Secrets in Supabase: WHATSAPP_TOKEN (permanent system-user token), WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN, META_APP_SECRET. GEMINI_API_KEY is not set yet (needed in Stage 3).
+- The Meta app is published, the WhatsApp Business Account is subscribed to it (`subscribed_apps`), and the `messages` webhook field is subscribed.
+
+**Lessons from setup**
+- New Supabase projects do not grant table access to API roles automatically, so migration `20261127000001` grants it to `service_role` only, including tables created later.
+- Meta's dashboard **Test** button reaches the webhook even when real messages don't. Real messages also need the business account subscribed to the app.
+- Meta error 190 when sending means the token has expired or been revoked. The 24-hour token from the API Setup page must not be used.
+
+**Leftovers**
+- An old Meta access token was pasted into the verify-token box on 25 Nov and appears in the Supabase request logs. It is not the bot's token, and it has probably expired, but it is worth revoking if it was a permanent one.
