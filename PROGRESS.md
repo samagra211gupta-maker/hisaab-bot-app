@@ -37,5 +37,12 @@ The unknown-number and switched-off-user replies were tested only in a simulatio
 **Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
 Phone numbers are added directly to the database and never written into code or git.
 
+## Stage 3 notes (in progress)
+
+- Step 3.1 ✅: GEMINI_API_KEY is stored, and the model is `gemini-3.5-flash-lite` (it can be overridden with a GEMINI_MODEL secret). Each text message uses about 700 tokens.
+- Step 3.2 ✅ (27 Nov, phone tests passed): typed sales are extracted, checked in code, stored as `pending_entries` (awaiting), and confirmed in Hinglish.
+  - Fixed 27 Nov: plain "mug" defaulted to White Mug. The item is now decided in code from the words as written, plus every match the AI lists, plus a guard for items of the same type. Payment-only notes are dropped.
+- **Step 3.3 must cover:** "1" to confirm, "2" to edit, typed corrections, AND **answers to the bot's questions** (e.g. "Poora" after "kitna payment mila?" currently gets "Samajh nahi aaya").
+
 **Leftovers**
 - An old Meta access token was pasted into the verify-token box on 25 Nov and appears in the Supabase request logs. It is not the bot's token, and it has probably expired, but it is worth revoking if it was a permanent one.

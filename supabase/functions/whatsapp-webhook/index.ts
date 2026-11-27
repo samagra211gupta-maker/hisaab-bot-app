@@ -1,15 +1,18 @@
 // =====================================================================
-// whatsapp-webhook: the bot's front door (Build Stage 2: users and roles)
+// whatsapp-webhook: the bot's front door (Build Stage 3, step 3.2)
 //
 // GET  -> Meta checks this URL once when you connect the webhook.
 // POST -> Meta sends every incoming WhatsApp message here.
 //
-// Stage 2 behaviour: identify the sender by number; unknown numbers get a
-// polite reply and nothing is stored; registered users' messages are logged
-// (duplicates ignored) and echoed back with their name and role.
+// Flow: check Meta signature -> identify sender (unknown numbers: polite reply,
+// nothing stored) -> log message (duplicates ignored) -> for text, extract
+// sales with Gemini, check them in code, store as a pending entry and send a
+// Hinglish confirmation. Nothing is saved as a sale here.
 // =====================================================================
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { checkSale, confirmationText, extractEntries, type RawEntry } from "./extract.ts";
+import { GeminiBusyError } from "./gemini.ts";
 
 // Secrets (set with `supabase secrets set`, never written in code)
 const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
@@ -223,23 +226,111 @@ async function handleMessage(msg: any) {
     return;
   }
 
-  // 2. Stage 2 test reply: greet by name + role to prove the sender was recognised
-  const greeting = `Namaste ${user.name} 👋 (${ROLE_LABELS[user.role] ?? user.role})`;
-  let reply: string;
-  if (type === "text") reply = `${greeting}\nEcho: ${body}`;
-  else if (type === "audio") reply = `${greeting}\nVoice note mil gaya ✅`;
-  else if (type === "image") reply = `${greeting}\nPhoto mil gayi ✅`;
-  else reply = `${greeting}\nMessage mil gaya ✅`;
+  // 2. Only text is understood in step 3.2 (voice in 3.4, photos in 3.5)
+  if (type !== "text" || !body?.trim()) {
+    const what = type === "audio" ? "Voice note" : type === "image" ? "Photo" : "Yeh message";
+    await sendText(from, `${what} abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"`, user.id);
+    return;
+  }
 
-  await sendText(from, reply, user.id);
+  // 3. "1" / "2" replies to a waiting entry: handled in step 3.3
+  const trimmed = body.trim();
+  if (trimmed === "1" || trimmed === "2") {
+    await sendText(from, "Confirm (1) aur badalna (2) agle step (3.3) mein aayega. Abhi koi nayi sale bhejiye.", user.id);
+    return;
+  }
+
+  // 4. Read the message with Gemini, check it, and send a confirmation
+  await handleTextEntry(user, from, trimmed, msg.id);
 }
 
-// Friendly names for roles, shown in replies
-const ROLE_LABELS: Record<string, string> = {
-  owner: "owner",
-  sales_stock: "sales + stock",
-  accounts: "accounts",
+type User = { id: number; name: string; role: string };
+
+// Which channel a sale belongs to, from who sent it (CLAUDE.md rule)
+const DEFAULT_CHANNEL: Record<string, string> = {
+  owner: "owner_direct",
+  sales_stock: "dhruv_direct",
+  accounts: "walk_in",
 };
+
+// Entry types we will support in later stages, and owner-only types
+const LATER_STAGE: Record<string, string> = {
+  stock_received: "Stock aane ki entry",
+  expense: "Kharcha (expense) entry",
+  payment_received: "Payment aane ki entry",
+  stock_correction: "Stock count sahi karna",
+  question: "Report ke sawaal",
+  setup: "Item / price setup",
+};
+const OWNER_ONLY = ["stock_correction", "question", "setup"];
+const EXAMPLE = '"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"';
+
+async function handleTextEntry(user: User, from: string, text: string, waMessageId: string) {
+  // Current item list (only names go to Gemini; never cost prices)
+  const { data: items, error: itemsError } = await supabase.from("items").select("id, name, category").order("id");
+  if (itemsError) {
+    console.error("Could not load items:", itemsError);
+    await sendText(from, "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.", user.id);
+    return;
+  }
+
+  let entries: RawEntry[];
+  try {
+    entries = await extractEntries([{ text }], { userName: user.name, role: user.role, items: items ?? [] });
+  } catch (err) {
+    console.error("Extraction failed:", err);
+    const msg = err instanceof GeminiBusyError
+      ? "AI abhi busy hai 🙏 1-2 minute baad message dobara bhejiye."
+      : "Maaf kijiye, message samajh nahi paya. Thodi der mein dobara bhejiye.";
+    await sendText(from, msg, user.id);
+    return;
+  }
+  console.log("Extracted:", JSON.stringify(entries));
+
+  const sales = entries.filter((e) => e.entry_type === "sale");
+  const others = entries.filter((e) => e.entry_type !== "sale");
+
+  // Nothing we can use yet: explain briefly
+  if (sales.length === 0) {
+    const first = others[0]?.entry_type ?? "unknown";
+    let reply: string;
+    if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = "Yeh sirf owner kar sakte hain.";
+    else if (LATER_STAGE[first]) reply = `${LATER_STAGE[first]} jaldi aayegi. Abhi sirf sale bhej sakte hain, jaise:\n${EXAMPLE}`;
+    else reply = `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${EXAMPLE}`;
+    await sendText(from, reply, user.id);
+    return;
+  }
+
+  // Check each sale with plain code; ask about the first problem only
+  const checked = sales.map((e) => checkSale(e, items ?? [], DEFAULT_CHANNEL[user.role] ?? "owner_direct"));
+  const firstProblem = checked.findIndex((c) => c.question);
+  const question = firstProblem >= 0
+    ? (checked.length > 1 ? `Sale ${firstProblem + 1}: ` : "") + checked[firstProblem].question
+    : null;
+
+  // Keep the entry as "waiting" (NOT saved as a sale). Step 3.3 uses this for 1 / 2 / answers.
+  const { error: pendingError } = await supabase.from("pending_entries").insert({
+    user_id: user.id,
+    entry_type: "sale",
+    extracted_json: {
+      sales: checked.map((c) => c.sale),
+      question,
+      raw_entries: entries,
+      source_message_id: waMessageId,
+      original_text: text,
+    },
+    status: "awaiting",
+  });
+  if (pendingError) {
+    console.error("Could not store pending entry:", pendingError);
+    await sendText(from, "Maaf kijiye, abhi entry save nahi ho payi. Thodi der mein dobara bhejiye.", user.id);
+    return;
+  }
+
+  let reply = question ?? confirmationText(checked.map((c) => c.sale));
+  if (others.length) reply += "\n\n(Is message mein sale ke alawa bhi kuch tha; woh abhi save nahi hoga.)";
+  await sendText(from, reply, user.id);
+}
 
 // ---------- Send a WhatsApp text message (and log it, unless told not to) ----------
 // userId: the registered user we're replying to (null if unknown).

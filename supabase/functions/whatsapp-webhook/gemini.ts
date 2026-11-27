@@ -1,0 +1,75 @@
+// =====================================================================
+// gemini.ts: one small helper to call Google Gemini and get JSON back.
+//
+// Uses the native Gemini endpoint with the x-goog-api-key header (needed for
+// the new "AQ." style keys). The model must answer in a fixed JSON shape
+// (responseSchema), so we never have to parse free text.
+//
+// Free tier can return "busy" (429) or server errors (5xx): we retry once,
+// then throw GeminiBusyError so the caller can ask the user to resend.
+// =====================================================================
+
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+// Change the model in one place (or set a GEMINI_MODEL secret to override)
+export const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
+
+export class GeminiBusyError extends Error {}
+
+// deno-lint-ignore no-explicit-any
+export type GeminiPart = Record<string, any>; // { text } or { inline_data: { mime_type, data } }
+
+export async function generateJson(
+  systemPrompt: string,
+  parts: GeminiPart[],
+  // deno-lint-ignore no-explicit-any
+  schema: Record<string, any>,
+  // deno-lint-ignore no-explicit-any
+): Promise<{ json: any; usage: any }> {
+  if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set");
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: 0, // same message -> same answer
+      responseMimeType: "application/json",
+      responseSchema: schema,
+    },
+  });
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" },
+      body,
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      // Join the answer's text parts (skip any "thought" parts some models add)
+      const text = (data?.candidates?.[0]?.content?.parts ?? [])
+        // deno-lint-ignore no-explicit-any
+        .filter((p: any) => typeof p.text === "string" && !p.thought)
+        // deno-lint-ignore no-explicit-any
+        .map((p: any) => p.text)
+        .join("");
+      if (!text) {
+        throw new Error(`Gemini returned no text: ${JSON.stringify(data).slice(0, 500)}`);
+      }
+      console.log(`Gemini ${GEMINI_MODEL} usage:`, JSON.stringify(data?.usageMetadata ?? {}));
+      return { json: JSON.parse(text), usage: data?.usageMetadata ?? null };
+    }
+
+    const errText = (await res.text()).slice(0, 500);
+    console.error(`Gemini error ${res.status} (attempt ${attempt}): ${errText}`);
+    const retryable = res.status === 429 || res.status >= 500;
+    if (retryable && attempt === 1) {
+      await new Promise((r) => setTimeout(r, 2000)); // wait 2 s, then retry once
+      continue;
+    }
+    if (retryable) throw new GeminiBusyError(`Gemini busy (${res.status})`);
+    throw new Error(`Gemini error ${res.status}: ${errText}`);
+  }
+  throw new GeminiBusyError("Gemini busy");
+}
