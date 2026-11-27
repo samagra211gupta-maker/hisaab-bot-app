@@ -79,11 +79,6 @@ const M = {
     english: (p) => `Sorry, I didn't understand 🙏 Send a sale like this:\n${p.ex}`,
     hindi: (p) => `समझ नहीं आया 🙏 सेल ऐसे भेजिए:\n${p.ex}`,
   },
-  mediaImage: {
-    hinglish: (p) => `Photo abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
-    english: (p) => `I can't read photos yet (coming soon). Please type the sale for now, like:\n${p.ex}`,
-    hindi: (p) => `फोटो अभी समझ नहीं पाता (जल्दी आएगा)। अभी सेल लिखकर भेजिए, जैसे:\n${p.ex}`,
-  },
   mediaOther: {
     hinglish: (p) => `Yeh message abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
     english: (p) => `I can't understand this kind of message yet. Please type the sale, like:\n${p.ex}`,
@@ -340,6 +335,23 @@ const M = {
     hindi: () => "🎤 वॉइस नोट खुल नहीं पाया 🙏 फिर से भेजिए।",
   },
 
+  // ----- photos -----
+  readPhotoText: {
+    hinglish: (p) => `📷 Maine padha:\n"${p.text}"`,
+    english: (p) => `📷 I read:\n"${p.text}"`,
+    hindi: (p) => `📷 मैंने पढ़ा:\n"${p.text}"`,
+  },
+  photoUnclear: {
+    hinglish: () => "📷 Photo mein koi entry padh nahi paya 🙏 Saaf photo bhejiye (poora page, achhi roshni mein), ya likh kar bhejiye.",
+    english: () => "📷 I couldn't read any entry in the photo 🙏 Please send a clear photo (whole page, good light), or type it.",
+    hindi: () => "📷 फोटो में कोई एंट्री पढ़ नहीं पाया 🙏 साफ़ फोटो भेजिए (पूरा पेज, अच्छी रोशनी में), या लिखकर भेजिए।",
+  },
+  photoDownloadFailed: {
+    hinglish: () => "📷 Photo khul nahi payi 🙏 Dobara bhejiye.",
+    english: () => "📷 I couldn't open the photo 🙏 Please send it again.",
+    hindi: () => "📷 फोटो खुल नहीं पाई 🙏 फिर से भेजिए।",
+  },
+
   // ----- language choice -----
   langAsk: same("Bot kis bhasha mein baat kare?\nWhich language should the bot use?\nबॉट किस भाषा में बात करे?"),
   langAskFallback: same("English / Hinglish / हिंदी likhiye (type one)"),
@@ -454,7 +466,15 @@ const W = {
   note: { hinglish: "Note", english: "Note", hindi: "नोट" },
   sale: { hinglish: "Sale", english: "Sale", hindi: "सेल" },
   sales: { hinglish: "sales", english: "sales", hindi: "सेल" },
+  soldOn: { hinglish: "ki sale", english: "sold", hindi: "की सेल" },
 } as const;
+
+// " (27 Nov ki sale)" when the sale is not today's (e.g. from a register photo)
+function soldOn(lang: Lang, s: Sale): string {
+  if (!s.sale_date) return "";
+  const d = shortDate(lang, s.sale_date);
+  return lang === "english" ? ` (${W.soldOn[lang]} ${d})` : ` (${d} ${W.soldOn[lang]})`;
+}
 
 /** Two-line summary of one sale, used in confirmations */
 export function saleLine(lang: Lang, s: Sale): Localized {
@@ -469,7 +489,7 @@ export function saleLine(lang: Lang, s: Sale): Localized {
     money += `, ${W.fullyPaid[lang]} ✅`;
   }
   const note = s.notes ? `\n${W.note[lang]}: ${s.notes}` : "";
-  return `${s.quantity} ${s.item_name}${rate}${who}\n${money}${note}` as Localized;
+  return `${s.quantity} ${s.item_name}${rate}${who}${soldOn(lang, s)}\n${money}${note}` as Localized;
 }
 
 /** One short line, e.g. "4 Bottle @ ₹200 = ₹800, Verma ji, ₹500 mila" */
@@ -478,6 +498,7 @@ export function shortLine(lang: Lang, s: Sale): Localized {
   if (s.unit_price != null) line += ` @ ${rupees(s.unit_price)}`;
   if (s.total != null) line += ` = ${rupees(s.total)}`;
   if (s.customer_name) line += `, ${s.customer_name}`;
+  line += soldOn(lang, s);
   if (s.amount_paid != null && s.total != null) {
     line += s.amount_paid >= s.total ? `, ${W.fullyPaid[lang]}`
       : s.amount_paid === 0 ? `, ${W.nothingPaid[lang]}`

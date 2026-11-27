@@ -24,3 +24,32 @@ Deno.test("due dates are calculated in code from what was said", () => {
     .map(([name, f, today, want]) => `${name}: got ${resolveDueDate({ ...base, ...f }, today).due_date}, expected ${want}`);
   if (bad.length) throw new Error(bad.join("\n"));
 });
+
+import { datesIn, numbersIn, resolveSaleDate, unusedNumbers } from "../supabase/functions/whatsapp-webhook/extract.ts";
+
+const SALE: [string, Partial<RawEntry>, string, string | null][] = [
+  ["no date written -> today", {}, "2026-11-28", null],
+  ["28/11 on 28 Nov -> today", { sale_day: 28, sale_month: 11 }, "2026-11-28", null],
+  ["27/11 on 28 Nov -> yesterday", { sale_day: 27, sale_month: 11 }, "2026-11-28", "2026-11-27"],
+  ["30/11 on 28 Nov -> LAST year (never future)", { sale_day: 30, sale_month: 11 }, "2026-11-28", "2025-11-30"],
+  ["day 30 only, on 28 Nov -> 30 Oct", { sale_day: 30 }, "2026-11-28", "2026-10-30"],
+  ["day 31/12 on 2 Jan -> last year", { sale_day: 31, sale_month: 12 }, "2027-01-02", "2026-12-31"],
+];
+Deno.test("sale date from a register: most recent such date, never in the future", () => {
+  const bad = SALE.filter(([, f, today, want]) => resolveSaleDate({ ...base, ...f }, today).sale_date !== want)
+    .map(([n, f, today, want]) => `${n}: got ${resolveSaleDate({ ...base, ...f }, today).sale_date}, expected ${want}`);
+  if (bad.length) throw new Error(bad.join("\n"));
+});
+
+Deno.test("dates on a page are dates, not amounts", () => {
+  const text = "28/11   10 bottle   Sharma ji   2000   paid\n28-11-2026 cash memo";
+  const nums = [...numbersIn(text)].sort((a, b) => a - b);
+  if (JSON.stringify(nums) !== JSON.stringify([10, 2000])) throw new Error(`numbers: ${JSON.stringify(nums)}`);
+  const dates = datesIn(text);
+  if (dates.length !== 2 || dates[0].day !== 28 || dates[0].month !== 11) throw new Error(`dates: ${JSON.stringify(dates)}`);
+  const e = { ...base, quantity: 10, total: 2000, fully_paid: true } as RawEntry;
+  const unused = unusedNumbers(text, [e]);
+  if (unused.length) throw new Error(`dates wrongly asked about: ${JSON.stringify(unused)}`);
+  if (!numbersIn("2.5 lakh").has(250000)) throw new Error("2.5 lakh must stay an amount");
+  if (!numbersIn("₹2,000 mila").has(2000)) throw new Error("2,000 must stay an amount");
+});

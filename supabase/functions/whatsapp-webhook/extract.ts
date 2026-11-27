@@ -37,6 +37,9 @@ export interface RawEntry {
   due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
   due_month?: number | null;     // the month number, only if a month was said
   due_in_days?: number | null;   // "kal" -> 1, "parson" -> 2, "5 din baad" -> 5
+  sale_day?: number | null;      // date of the sale, only if written ("28/11" -> 28)
+  sale_month?: number | null;    // its month, only if written ("28/11" -> 11)
+  sale_date?: string | null;     // worked out by OUR code (null = today)
   customer_name: string | null;
   customer_phone: string | null;
   channel: "walk_in" | null;    // only when the message says so
@@ -53,6 +56,7 @@ export interface Sale {
   amount_paid: number | null;
   balance_due: number | null;
   due_date: string | null;
+  sale_date: string | null;      // null = today
   customer_name: string | null;
   customer_phone: string | null;
   channel: string;
@@ -81,7 +85,7 @@ export interface Question {
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
   "entry_type", "item_words", "item_candidates", "quantity", "unit_price", "total", "amount_paid",
-  "fully_paid", "due_day", "due_month", "due_in_days", "due_date", "customer_name", "customer_phone", "channel", "notes",
+  "fully_paid", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
 const buildSchema = (items: Item[]) => ({
@@ -126,6 +130,8 @@ const entrySchema = (items: Item[]) => ({
     due_month: { type: "INTEGER", nullable: true, description: "Month 1-12, ONLY if a month was said" },
     due_in_days: { type: "INTEGER", nullable: true, description: "kal=1, parson=2, 'X din baad'=X, 'ek hafte'=7" },
     due_date: nullableString("YYYY-MM-DD, ONLY for other phrasings such as a weekday"),
+    sale_day: { type: "INTEGER", nullable: true, description: "Day the sale happened, ONLY if a date is written for it (e.g. 28 from '28/11')" },
+    sale_month: { type: "INTEGER", nullable: true, description: "Its month, ONLY if written (e.g. 11 from '28/11')" },
     customer_name: nullableString(),
     customer_phone: nullableString(),
     channel: { type: "STRING", nullable: true, enum: ["walk_in"] },
@@ -181,6 +187,8 @@ Rules:
   ("5 December" -> 12), due_in_days for "kal" (1), "parson" (2), "X din baad" (X), "ek hafte mein" (7).
   Do NOT work out the calendar date yourself; our code does that. Use due_date (YYYY-MM-DD) only for
   other phrasings such as a weekday ("Monday tak").
+- sale_day / sale_month: ONLY if a date is written for when the sale happened (e.g. a register line
+  "28/11 10 bottle ..." -> 28 and 11). Otherwise null (the sale is today).
 - customer_name exactly as said, keep "ji" ("Sharma ji").
 - channel = "walk_in" only if the message explicitly says a walk-in / shop customer; otherwise null.
 - notes = only details that no other field captures (design, colour, print text), else null.
@@ -314,12 +322,12 @@ product words and the quantity that the message itself states (null for anything
 
 const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid"] as const;
 const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid",
-  "due_day", "due_month", "due_in_days", "due_date", "customer_name", "customer_phone", "notes"] as const;
+  "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "notes"] as const;
 
 // All numbers in a text: "2,000" -> 2000, "5k" -> 5000, "1.5 lakh" -> 150000, Devanagari digits,
 // and number WORDS ("do hazaar" -> 2000, "dhai sau" -> 250; see numbers.ts).
 export function numbersIn(text: string): Set<number> {
-  const t = wordsToDigits(text).text;
+  const t = withoutDates(wordsToDigits(text).text);
   const out = new Set<number>();
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
   for (const m of t.matchAll(re)) {
@@ -328,6 +336,21 @@ export function numbersIn(text: string): Set<number> {
     out.add(n);
     const unit = (m[2] ?? "").toLowerCase();
     if (unit) out.add(Math.round(n * (/^(lakh|lac|lakhs|लाख)$/u.test(unit) ? 100000 : 1000)));
+  }
+  return out;
+}
+
+// Dates written on a register / bill ("28/11", "28-11-2026", "28.11.26") are dates, not amounts
+const DATE_RE = /(?<![\d.,])(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?(?![\d,])|(?<![\d.,])(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?![\d,])/g;
+function withoutDates(text: string): string {
+  return text.replace(DATE_RE, " ");
+}
+/** The day/month pairs written as dates in a text */
+export function datesIn(text: string): { day: number; month: number }[] {
+  const out: { day: number; month: number }[] = [];
+  for (const m of text.matchAll(DATE_RE)) {
+    const day = Number(m[1] ?? m[4]), month = Number(m[2] ?? m[5]);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) out.push({ day, month });
   }
   return out;
 }
@@ -344,7 +367,7 @@ export const hasPaymentWords = (text: string) => PAYMENT_WORDS_RE.test(text);
 
 // Each number as written, with all the values it can mean ("2k" -> {2, 2000})
 function numberGroups(text: string): { raw: string; values: number[] }[] {
-  const t = wordsToDigits(text).text;
+  const t = withoutDates(wordsToDigits(text).text);
   const out: { raw: string; values: number[] }[] = [];
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
   for (const m of t.matchAll(re)) {
@@ -434,7 +457,12 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
     // A due day must be a number the user said, like every other number
     if (c.due_day != null && !nums.has(c.due_day)) c.due_day = null;
-    return resolveDueDate(c, todayIST().date);
+    // A sale date must be written as a date in the message
+    const dates = datesIn(text);
+    if (c.sale_day != null && !dates.some((d) => d.day === c.sale_day && (c.sale_month == null || d.month === c.sale_month))) {
+      c.sale_day = null; c.sale_month = null;
+    }
+    return resolveSaleDate(resolveDueDate(c, todayIST().date), todayIST().date);
   });
 }
 
@@ -477,7 +505,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
     }
     // A changed due day must be a number said in this reply
     if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
-    return resolveDueDate(c as unknown as RawEntry, todayIST().date);
+    return resolveSaleDate(resolveDueDate(c as unknown as RawEntry, todayIST().date), todayIST().date);
   });
 }
 
@@ -510,6 +538,59 @@ export function resolveDueDate(e: RawEntry, todayIso: string): RawEntry {
   return c;
 }
 
+// ---------- The sale date (a register page may show yesterday's sales) ----------
+// The most recent date on or before today with that day (and month, if written). Never in
+// the future. Today -> null (shown as nothing; the sale is simply today's).
+export function resolveSaleDate(e: RawEntry, todayIso: string): RawEntry {
+  const c = { ...e };
+  const day = c.sale_day, month = c.sale_month;
+  if (day == null || day < 1 || day > 31) { c.sale_date = null; return c; }
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  let y = ty, m = month != null && month >= 1 && month <= 12 ? month : tm;
+  if (month != null && month >= 1 && month <= 12) {
+    if (m > tm || (m === tm && day > td)) y--;
+  } else if (day > td) {
+    m--; if (m < 1) { m = 12; y--; }
+  }
+  const date = iso(y, m, Math.min(day, daysIn(y, m)));
+  c.sale_date = date === todayIso ? null : date;
+  return c;
+}
+
+// ---------- Photo -> exact text ----------
+// Like voice: the text is then handled exactly like a typed message.
+const PHOTO_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    clear: { type: "BOOLEAN", description: "false if there is no readable business text" },
+    text: { type: "STRING", description: "the text exactly as written, line by line" },
+  },
+  required: ["clear", "text"],
+  propertyOrdering: ["clear", "text"],
+};
+
+export async function readPhoto(image: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; text: string }> {
+  const prompt = `You copy the writing from a photo sent by the team of a small trading business in India
+(printed mugs, magic mugs, bottles, keychains, thermos). It is usually a register / notebook page, a
+bill or cash memo, or a note. Known products: ${items.map((i) => i.name).join(", ") || "(none)"}.
+
+Copy EXACTLY what is written, line by line, in reading order:
+- Keep every number exactly as written: digits stay digits, words stay words, dates stay as written
+  (e.g. "28/11"). Do NOT calculate, add, total, round or guess anything.
+- Keep Hindi in Devanagari and Hinglish/English as written. Do not translate or correct spelling.
+- Skip text that is crossed out. Skip printed headings only if they are not about a sale.
+- If there is no readable business writing (a selfie, a product photo, a blank page, too blurry):
+  clear = false, text = "". NEVER make up text: a wrong copy could record a sale that never happened.`;
+  const { json } = await generateJson(prompt, [
+    { inline_data: { mime_type: mime.split(";")[0].trim() || "image/jpeg", data: toBase64(image) } },
+    { text: "Copy the writing in this photo." },
+  ], PHOTO_SCHEMA);
+  const text = String(json?.text ?? "").trim();
+  return { clear: json?.clear !== false && text.length > 0, text };
+}
+
 // ---------- Our own checks for a sale (no AI here) ----------
 // Returns the cleaned sale plus ONE question to ask if something is missing/wrong.
 export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, isOwner = false): { sale: Sale; question: Question | null } {
@@ -540,6 +621,7 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
     amount_paid: paid,
     balance_due: balance,
     due_date: balance && balance > 0 ? raw.due_date : null,
+    sale_date: raw.sale_date ?? null,
     customer_name: raw.customer_name,
     customer_phone: raw.customer_phone,
     channel: raw.channel ?? defaultChannel,

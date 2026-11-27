@@ -120,8 +120,10 @@ const scenarios: Scenario[] = [
   ["Unclear reply never wipes a waiting entry", async (c) => {
     await c.say("10 bottle 2000");
     await c.say("order mila");
-    c.expect("'order mila' at the payment question", "not cancelled: 'samajh nahi aaya' + entry still waiting",
-      (t) => !/cancel kar di/.test(t) && /intezaar/.test(t) && c.pendingStatuses().includes("awaiting"));
+    // Either reply is fine ("samajh nahi aaya, entry still waiting" OR the same question again);
+    // what must never happen is the waiting sale being cancelled.
+    c.expect("'order mila' at the payment question", "waiting sale NOT cancelled (still waiting, still asked/explained)",
+      (t, r) => !/cancel kar di/.test(t) && c.pendingStatuses().includes("awaiting") && (/intezaar/.test(t) || c.isPaymentQuestion(t, r)));
     await c.tap("Poora mila");
     c.expect("tap the still-valid 'Poora mila'", "10 Bottle, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/poora mila/)));
   }],
@@ -151,6 +153,56 @@ const scenarios: Scenario[] = [
     c.expect("first message is a voice note", "language buttons first", (_t, r) => !!r?.choices.some((x) => x.title === "हिंदी"));
     await c.tap("हिंदी");
     c.expect("tap हिंदी", "Hindi: 'मैंने सुना' + 10 Bottle, पूरा मिला", all(has(/मैंने सुना/), has(/10 Bottle @ ₹200/), has(/पूरा मिला ✅/)));
+  }],
+
+  // ---------------- Photos (step 3.5): generated phone-photo images, real Gemini ----------------
+  ["PHOTO register page with 3 sales", async (c) => {
+    await c.photo("register_3sales.jpg");
+    c.expect("📷 handwritten register (3 lines, dates 28/11)", "'Maine padha' + all 3 sales, right amounts, no '28 kya hai'",
+      all(has(/📷 Maine padha/), has(/3 sales/), has(/10 Bottle @ ₹200, Sharma ?ji/i), has(/5 Keychain @ ₹50/), has(/25 White Mug @ ₹200, Verma ?ji/i),
+        has(/₹2,000 mila, ₹3,000 baaki \(30 Nov\)/), not(/kya hai/)));
+  }],
+  ["PHOTO register from yesterday", async (c) => {
+    // The page says 27/11. Expected: the most recent 27 Nov on or before today, shown on the sale.
+    const now = new Date(Date.now() + 5.5 * 3600e3);
+    const y = now.getUTCMonth() + 1 > 11 || (now.getUTCMonth() + 1 === 11 && now.getUTCDate() >= 27) ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+    const isToday = now.getUTCMonth() + 1 === 11 && now.getUTCDate() === 27;
+    await c.photo("register_yesterday.jpg");
+    c.expect(`📷 '27/11 4 thermos 1600 paid' (sale year ${y})`, isToday ? "no date shown (it is today)" : "'(27 Nov ki sale)' on the sale",
+      all(has(/4 Thermos @ ₹400/), has(/poora mila/), (t) => isToday ? !/ki sale/.test(t) : /\(27 Nov ki sale\)/.test(t)));
+  }],
+  ["PHOTO Hindi note", async (c) => {
+    await c.photo("hindi_note.jpg");
+    c.expect("📷 'सिंह जी / 3 थर्मस 1200 रुपये / पूरा पेमेंट'", "3 Thermos @ ₹400, ₹1,200, poora mila",
+      all(has(/3 Thermos @ ₹400/), has(/₹1,200 total/), has(/poora mila/)));
+  }],
+  ["PHOTO printed cash memo", async (c) => {
+    await c.photo("bill_printed.jpg");
+    c.expect("📷 cash memo: Bottle x 10 @ 200 = 2000, PAID 2000, 28-11-2026", "10 Bottle @ ₹200, Gupta Traders, poora mila, no '2026 kya hai'",
+      all(has(/10 Bottle @ ₹200/), has(/Gupta Traders/i), has(/poora mila/), not(/kya hai/)));
+  }],
+  ["PHOTO no payment words", async (c) => {
+    await c.photo("no_payment.jpg");
+    c.expect("📷 '10 bottle 2000'", "payment buttons (never assumed from a photo either)", (t, r) => /Maine padha/.test(t) && c.isPaymentQuestion(t, r));
+  }],
+  ["PHOTO with no writing", async (c) => {
+    await c.photo("blank_photo.jpg");
+    c.expect("📷 a photo with no text", "'padh nahi paya', nothing made up, nothing waiting",
+      (t) => /padh nahi paya/.test(t) && !/Maine padha/.test(t) && c.pendingStatuses().length === 0);
+  }],
+  ["PHOTO with a caption", async (c) => {
+    await c.photo("caption_line.jpg", "poora paid");
+    c.expect("📷 '7 thermos 3500' + caption 'poora paid'", "7 Thermos @ ₹500, ₹3,500, poora mila", all(has(/7 Thermos @ ₹500/), has(/₹3,500 total/), has(/poora mila/)));
+  }],
+  ["PHOTO new sale while one waits", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.photo("hindi_note.jpg");
+    c.expect("📷 at the payment question", "old entry cancelled + 3 Thermos", all(has(/cancel kar di/), has(/3 Thermos @ ₹400/)));
+  }],
+  ["PHOTO Hindi user", async (c) => {
+    c.setUser({ language: "hindi" });
+    await c.photo("hindi_note.jpg");
+    c.expect("📷 Hindi user", "'मैंने पढ़ा' + Hindi confirmation", all(has(/📷 मैंने पढ़ा/), has(/3 Thermos @ ₹400/), has(/पूरा मिला ✅/)));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

@@ -23,7 +23,7 @@ import { supabase } from "./db.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
   checkSale, correctEntries, extractEntries, guardCorrection, keepStatedNumbers,
-  audioLooksEmpty, mentionsProductAndQuantity, numbersIn, transcribeAudio, unusedNumbers,
+  audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
 import { GeminiBusyError, GeminiLimitError } from "./gemini.ts";
@@ -169,14 +169,53 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
     return await startNewEntry(user, from, heard, msg.id, "");
   }
 
-  // Photos come in step 3.5
+  // Photo (register page, bill, note): copy the writing exactly, show it, then handle it like typed text
+  if (msg.type === "image") {
+    const read = await readPhotoMessage(user, from, msg);
+    if (!read) return;
+    if (pending) return await handleReplyText(user, from, read, msg.id, pending);
+    return await startNewEntry(user, from, read, msg.id, "");
+  }
+
+  // Videos, documents, stickers...: not understood (yet)
   if (msg.type !== "text" || !text) {
-    const key: MsgKey = msg.type === "image" ? "mediaImage" : "mediaOther";
-    return await sendText(from, t(lang, key, { ex: t(lang, "example") }), user.id);
+    return await sendText(from, t(lang, "mediaOther", { ex: t(lang, "example") }), user.id);
   }
 
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
+}
+
+// Download the photo, get the writing copied exactly by Gemini (plus the caption, if any),
+// keep it for audit, and show the user what was read ("📷 Maine padha: ...").
+// deno-lint-ignore no-explicit-any
+async function readPhotoMessage(user: User, from: string, msg: any): Promise<string | null> {
+  const lang = langOf(user);
+  const caption: string = (msg.image?.caption ?? "").trim();
+  const media = msg.image?.id ? await downloadMedia(msg.image.id) : null;
+  if (!media) {
+    await sendText(from, t(lang, "photoDownloadFailed"), user.id);
+    return null;
+  }
+  let result;
+  try {
+    result = await readPhoto(media.bytes, msg.image?.mime_type ?? media.mime, await loadItems() ?? []);
+  } catch (err) {
+    console.error("Photo reading failed:", err);
+    await sendText(from, aiFailureText(user, err), user.id);
+    return null;
+  }
+  console.log("Photo text:", JSON.stringify(result));
+  // Keep what was read next to the original image reference (audit)
+  const audit = [caption, result.text ? `[photo text]\n${result.text}` : ""].filter(Boolean).join("\n");
+  await supabase.from("messages_log").update({ body: audit || null }).eq("wa_message_id", msg.id);
+  if (!result.clear && !caption) {
+    await sendText(from, t(lang, "photoUnclear"), user.id);
+    return null;
+  }
+  const shown = result.text.length > 600 ? result.text.slice(0, 600) + "…" : result.text;
+  if (result.clear) await sendText(from, t(lang, "readPhotoText", { text: shown }), user.id);
+  return [result.clear ? result.text : "", caption].filter(Boolean).join("\n");
 }
 
 // Download the voice note, get an exact transcript from Gemini, keep it for audit,
