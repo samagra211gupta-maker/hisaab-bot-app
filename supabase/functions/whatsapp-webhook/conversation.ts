@@ -20,13 +20,14 @@
 // =====================================================================
 
 import { supabase } from "./db.ts";
-import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
+import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
   checkSale, correctEntries, extractEntries, guardCorrection, keepStatedNumbers,
-  mentionsProductAndQuantity, numbersIn, unusedNumbers,
+  audioLooksEmpty, mentionsProductAndQuantity, numbersIn, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
-import { GeminiBusyError } from "./gemini.ts";
+import { GeminiBusyError, GeminiLimitError } from "./gemini.ts";
+import { wordsToDigits } from "./numbers.ts";
 import {
   cat, confirmationText, data, type Lang, LANGS, lines, type Localized, type MsgKey, paras, rupees,
   saleLine, shortDate, shortLine, t,
@@ -114,6 +115,19 @@ const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
 
 const langOf = (u: User): Lang => (u.language && LANGS.includes(u.language) ? u.language : "hinglish");
 
+// The reply when a Gemini call fails: busy (try in 1-2 min), limit/credits finished
+// (clear safety-net message, plus a hint for the owner), or anything else (sorry)
+function aiFailureText(user: User, err: unknown): Localized {
+  const lang = langOf(user);
+  if (err instanceof GeminiLimitError) {
+    console.error(`AI LIMIT (${err.reason}): ${err.message}`);
+    return user.role === "owner"
+      ? lines(t(lang, "aiLimit"), t(lang, "aiLimitOwnerHint", { reason: err.reason }))
+      : t(lang, "aiLimit");
+  }
+  return t(lang, err instanceof GeminiBusyError ? "busy" : "sorry");
+}
+
 // ---------------------------------------------------------------------
 // Entry point: a message from a registered user (already logged).
 // ---------------------------------------------------------------------
@@ -147,14 +161,58 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
     return await sendText(from, t(lang, "notUnderstood", { ex: t(lang, "example") }), user.id);
   }
 
-  // Voice notes come in step 3.4, photos in 3.5
+  // Voice note: write down exactly what was said, show it, then handle it like typed text
+  if (msg.type === "audio") {
+    const heard = await transcribeVoice(user, from, msg);
+    if (!heard) return;
+    if (pending) return await handleReplyText(user, from, heard, msg.id, pending);
+    return await startNewEntry(user, from, heard, msg.id, "");
+  }
+
+  // Photos come in step 3.5
   if (msg.type !== "text" || !text) {
-    const key: MsgKey = msg.type === "audio" ? "mediaAudio" : msg.type === "image" ? "mediaImage" : "mediaOther";
+    const key: MsgKey = msg.type === "image" ? "mediaImage" : "mediaOther";
     return await sendText(from, t(lang, key, { ex: t(lang, "example") }), user.id);
   }
 
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
+}
+
+// Download the voice note, get an exact transcript from Gemini, keep it for audit,
+// and show the user what was heard ("🎤 Maine suna: ...") so a mishearing is easy to spot.
+// deno-lint-ignore no-explicit-any
+async function transcribeVoice(user: User, from: string, msg: any): Promise<string | null> {
+  const lang = langOf(user);
+  const media = msg.audio?.id ? await downloadMedia(msg.audio.id) : null;
+  if (!media) {
+    await sendText(from, t(lang, "voiceDownloadFailed"), user.id);
+    return null;
+  }
+  // Silence / a very short accidental note: caught in code, never sent to Gemini
+  const sound = audioLooksEmpty(media.bytes);
+  console.log("Voice note:", JSON.stringify(sound));
+  if (sound.empty) {
+    await sendText(from, t(lang, "voiceUnclear"), user.id);
+    return null;
+  }
+  let result;
+  try {
+    result = await transcribeAudio(media.bytes, msg.audio?.mime_type ?? media.mime, await loadItems() ?? []);
+  } catch (err) {
+    console.error("Transcription failed:", err);
+    await sendText(from, aiFailureText(user, err), user.id);
+    return null;
+  }
+  console.log("Transcript:", JSON.stringify(result));
+  // Keep the transcript next to the original audio reference (audit)
+  await supabase.from("messages_log").update({ body: result.transcript || null }).eq("wa_message_id", msg.id);
+  if (!result.clear) {
+    await sendText(from, t(lang, "voiceUnclear"), user.id);
+    return null;
+  }
+  await sendText(from, t(lang, "heard", { text: result.transcript }), user.id);
+  return result.transcript;
 }
 
 // ---------------------------------------------------------------------
@@ -196,7 +254,10 @@ async function chooseLanguage(user: User, from: string, code: string): Promise<u
 // ---------------------------------------------------------------------
 // A brand-new message (nothing waiting)
 // ---------------------------------------------------------------------
-async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "") {
+// replacing: a waiting entry that this message may replace. It is cancelled ONLY if the
+// message really contains a sale; otherwise it stays waiting (an unclear message must
+// never wipe out a waiting sale).
+async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "", replacing: PendingRow | null = null) {
   const lang = langOf(user);
   const items = await loadItems();
   if (!items) return await sendText(from, t(lang, "sorry"), user.id);
@@ -206,7 +267,7 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     entries = keepStatedNumbers(await extractEntries([{ text }], { userName: user.name, role: user.role, items }), text);
   } catch (err) {
     console.error("Extraction failed:", err);
-    return await sendText(from, t(lang, err instanceof GeminiBusyError ? "busy" : "sorry"), user.id);
+    return await sendText(from, aiFailureText(user, err), user.id);
   }
   console.log("Extracted:", JSON.stringify(entries));
 
@@ -220,7 +281,16 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = t(lang, "ownerOnly");
     else if (LATER_STAGE[first]) reply = t(lang, "laterStage", { what: t(lang, LATER_STAGE[first]), ex });
     else reply = t(lang, "notUnderstood", { ex });
-    return await sendText(from, paras(prefix, reply), user.id);
+    const still = replacing ? t(lang, "stillWaiting") : "";
+    return await sendText(from, paras(prefix, reply, still), user.id);
+  }
+
+  // A real new sale: now (and only now) cancel the entry it replaces
+  if (replacing) {
+    const old = (replacing.extracted_json.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
+    const cancelled = await cancelIfWaiting(replacing.id);
+    console.log(`New sale while pending ${replacing.id} was waiting: ${cancelled ? "cancelled it" : "it was already finished"}`);
+    if (cancelled) prefix = paras(t(lang, "cancelledPrevious", { old }), prefix);
   }
 
   const note = others.length ? t(lang, "otherEntriesNote") : "";
@@ -241,14 +311,10 @@ function unusedNumberQuestion(text: string, entries: RawEntry[]): Conflict | nul
 }
 
 // HARD RULE: a message that names its own product + quantity is a NEW sale. The waiting
-// entry is cancelled (only if still waiting) and the user is told exactly what was cancelled.
+// entry is cancelled (only if still waiting, and only if the message really is a sale)
+// and the user is told exactly what was cancelled.
 async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string) {
-  const lang = langOf(user);
-  const old = (pending.extracted_json.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
-  const cancelled = await cancelIfWaiting(pending.id);
-  const note = cancelled ? t(lang, "cancelledPrevious", { old }) : "";
-  console.log(`New sale while pending ${pending.id} was waiting: ${cancelled ? "cancelled it" : "it was already finished"}`);
-  return await startNewEntry(user, from, text, waId, note);
+  return await startNewEntry(user, from, text, waId, "", pending);
 }
 
 // ---------------------------------------------------------------------
@@ -338,7 +404,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     });
   } catch (err) {
     console.error("Correction failed:", err);
-    return await sendText(from, t(lang, err instanceof GeminiBusyError ? "busy" : "sorry"), user.id);
+    return await sendText(from, aiFailureText(user, err), user.id);
   }
   console.log("Correction:", JSON.stringify(result));
 
@@ -899,9 +965,9 @@ function normalize(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?।,]+$/u, "").replace(/\s+/g, " ");
 }
 
-// "2000", "₹2,000", "Rs 2000", "2000 rupaye", "२०००" -> 2000. Anything else -> null.
+// "2000", "₹2,000", "Rs 2000", "2000 rupaye", "२०००", "do hazaar" -> 2000. Anything else -> null.
 function parseNumber(text: string): number | null {
-  const tx = text.trim().replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const tx = wordsToDigits(text.trim()).text;
   const m = tx.match(/^(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:rs|rupees?|rupaye|rupay|रुपये|रुपए|रु)?\.?$/iu);
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, ""));

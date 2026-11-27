@@ -14,6 +14,20 @@ const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 export const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
 
 export class GeminiBusyError extends Error {}
+// The daily limit or the prepaid credits / billing are finished: retrying won't help.
+export class GeminiLimitError extends Error {
+  constructor(public reason: "daily_limit" | "credits", detail: string) { super(detail); }
+}
+
+// Which kind of refusal is it? (Google's error text, e.g. "...per day limit exceeded...")
+export function classifyGeminiError(status: number, body: string): "busy" | "daily_limit" | "credits" | "other" {
+  const b = body.toLowerCase();
+  if (/credit|prepay|billing|balance|payment required|depleted|insufficient funds/.test(b)) return "credits";
+  if (status === 429 && /per ?day|perday|daily/.test(b)) return "daily_limit";
+  if (status === 429 || status >= 500) return "busy";
+  if (status === 402 || status === 403 && /billing|credit/.test(b)) return "credits";
+  return "other";
+}
 
 // deno-lint-ignore no-explicit-any
 export type GeminiPart = Record<string, any>; // { text } or { inline_data: { mime_type, data } }
@@ -61,15 +75,17 @@ export async function generateJson(
       return { json: JSON.parse(text), usage: data?.usageMetadata ?? null };
     }
 
-    const errText = (await res.text()).slice(0, 500);
-    console.error(`Gemini error ${res.status} (attempt ${attempt}): ${errText}`);
-    const retryable = res.status === 429 || res.status >= 500;
-    if (retryable && attempt === 1) {
+    const errText = (await res.text()).slice(0, 1500);
+    console.error(`Gemini error ${res.status} (attempt ${attempt}): ${errText.slice(0, 500)}`);
+    const kind = classifyGeminiError(res.status, errText);
+    // Daily limit / credits finished: no retry (it can't succeed now)
+    if (kind === "daily_limit" || kind === "credits") throw new GeminiLimitError(kind, errText.slice(0, 300));
+    if (kind === "busy" && attempt === 1) {
       await new Promise((r) => setTimeout(r, 2000)); // wait 2 s, then retry once
       continue;
     }
-    if (retryable) throw new GeminiBusyError(`Gemini busy (${res.status})`);
-    throw new Error(`Gemini error ${res.status}: ${errText}`);
+    if (kind === "busy") throw new GeminiBusyError(`Gemini busy (${res.status})`);
+    throw new Error(`Gemini error ${res.status}: ${errText.slice(0, 500)}`);
   }
   throw new GeminiBusyError("Gemini busy");
 }

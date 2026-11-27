@@ -87,6 +87,91 @@ const scenarios: Scenario[] = [
     c.expect("'10 बोतल 2000'", "payment buttons shown", (t, r) => c.isPaymentQuestion(t, r));
   }],
 
+  // ---------------- Voice notes (step 3.4): real audio, real Gemini ----------------
+  ["VOICE simple sale (Hindi)", async (c) => {
+    await c.voiceNote("sale_simple.ogg");
+    c.expect("🎤 'das bottle do hazaar, poora payment'", "'Maine suna' + 10 Bottle @ ₹200, ₹2,000, poora mila",
+      all(has(/🎤 Maine suna/), has(/10 Bottle @ ₹200/), has(/₹2,000 total/), has(/poora mila/)));
+  }],
+  ["VOICE PRD example (Hindi)", async (c) => {
+    await c.voiceNote("prd.ogg");
+    c.expect("🎤 PRD sentence", "25 White Mug, Sharma ji, ₹2,000 mila, ₹3,000 baaki (30 Nov)",
+      all(has(/25 White Mug/), has(/Sharma|शर्मा/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(/30 Nov/)));
+  }],
+  ["VOICE 'dhai sau'", async (c) => {
+    await c.voiceNote("dhai_sau.ogg");
+    c.expect("🎤 'paanch keychain dhai sau'", "5 Keychain @ ₹50, ₹250 total, poora mila",
+      all(has(/5 Keychain @ ₹50/), has(/₹250 total/), has(/poora mila/)));
+  }],
+  ["VOICE 'saadhe teen hazaar'", async (c) => {
+    await c.voiceNote("saadhe.ogg");
+    c.expect("🎤 'saat thermos saadhe teen hazaar'", "7 Thermos @ ₹500, ₹3,500 total",
+      all(has(/7 Thermos @ ₹500/), has(/₹3,500 total/)));
+  }],
+  ["VOICE no payment words", async (c) => {
+    await c.voiceNote("no_payment.ogg");
+    c.expect("🎤 'das bottle do hazaar'", "payment buttons (payment never assumed from voice either)", (t, r) => /Maine suna/.test(t) && c.isPaymentQuestion(t, r));
+  }],
+  ["VOICE as an answer", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.voiceNote("answer_poora.ogg");
+    c.expect("🎤 'poora mila' answering the payment question", "10 Bottle, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/poora mila/)));
+  }],
+  ["Unclear reply never wipes a waiting entry", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.say("order mila");
+    c.expect("'order mila' at the payment question", "not cancelled: 'samajh nahi aaya' + entry still waiting",
+      (t) => !/cancel kar di/.test(t) && /intezaar/.test(t) && c.pendingStatuses().includes("awaiting"));
+    await c.tap("Poora mila");
+    c.expect("tap the still-valid 'Poora mila'", "10 Bottle, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/poora mila/)));
+  }],
+  ["VOICE new sale while one waits", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.voiceNote("dhai_sau.ogg");
+    c.expect("🎤 new sale at the payment question", "old entry cancelled + 5 Keychain ₹250",
+      all(has(/cancel kar di/), has(/5 Keychain @ ₹50/), has(/₹250 total/)));
+  }],
+  ["VOICE English speaker, English reply", async (c) => {
+    c.setUser({ language: "english" });
+    await c.voiceNote("english.ogg");
+    c.expect("🎤 'Ten bottles, two thousand rupees, fully paid'", "'I heard' + 10 Bottle @ ₹200, ₹2,000, fully paid",
+      all(has(/🎤 I heard/), has(/10 Bottle @ ₹200/), has(/₹2,000 total/), has(/fully paid/)));
+  }],
+  ["VOICE silence", async (c) => {
+    await c.voiceNote("silence.ogg");
+    c.expect("🎤 2 s of silence", "'Voice note samajh nahi aaya', nothing saved", (t) => /samajh nahi aaya/.test(t) && c.pendingStatuses().length === 0);
+  }],
+  ["VOICE background noise only", async (c) => {
+    await c.voiceNote("noise.ogg");
+    c.expect("🎤 3 s of noise, no speech", "'samajh nahi aaya', no made-up sale", (t) => /samajh nahi aaya/.test(t) && !/Maine suna/.test(t) && c.pendingStatuses().length === 0);
+  }],
+  ["VOICE held while choosing language", async (c) => {
+    c.setUser({ language_chosen: false });
+    await c.voiceNote("sale_simple.ogg");
+    c.expect("first message is a voice note", "language buttons first", (_t, r) => !!r?.choices.some((x) => x.title === "हिंदी"));
+    await c.tap("हिंदी");
+    c.expect("tap हिंदी", "Hindi: 'मैंने सुना' + 10 Bottle, पूरा मिला", all(has(/मैंने सुना/), has(/10 Bottle @ ₹200/), has(/पूरा मिला ✅/)));
+  }],
+
+  // ---------------- Typed number words (step 3.4) ----------------
+  ["TYPED number words", async (c) => {
+    await c.say("das bottle do hazaar poora paid");
+    c.expect("'das bottle do hazaar poora paid'", "10 Bottle @ ₹200, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/₹2,000 total/), has(/poora mila/)));
+    await c.tap("✅ Save");
+    await c.say("paanch keychain dhai sau, poora paid");
+    c.expect("'paanch keychain dhai sau'", "5 Keychain @ ₹50, ₹250", all(has(/5 Keychain @ ₹50/), has(/₹250 total/)));
+    await c.tap("✅ Save");
+    await c.say("200 ka ek, 10 bottle, poora paid");
+    c.expect("'200 ka ek' (ek = per piece)", "10 Bottle @ ₹200, no '1 kya hai' question", all(has(/10 Bottle @ ₹200/), not(/1 kya hai/)));
+  }],
+
+  ["TYPED due date 'kal tak' (calculated in code)", async (c) => {
+    const tomorrow = new Date(Date.now() + 5.5 * 3600e3 + 86400e3); // India time + 1 day
+    const label = tomorrow.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+    await c.say("10 bottle 2000 Verma ji ko, 500 mila, baaki kal tak");
+    c.expect("'baaki kal tak'", `₹1,500 baaki (${label}) = tomorrow`, all(has(/₹1,500 baaki/), (t) => t.includes(`(${label})`)));
+  }],
+
   // ---------------- Languages (step 3.3b) ----------------
   ["LANG first message asks, then handles it", async (c) => {
     c.setUser({ language_chosen: false });
@@ -375,7 +460,7 @@ const scenarios: Scenario[] = [
     await c.say("500 courier");
     c.expect("'500 courier'", "expense: comes in a later stage", has(/jaldi aayegi/));
     await c.voiceNote();
-    c.expect("voice note", "voice not understood yet (step 3.4)", has(/Voice note abhi samajh nahi/));
+    c.expect("broken voice note", "'Voice note khul nahi paya' (asks to resend)", has(/khul nahi paya/));
   }],
 ];
 

@@ -11,6 +11,7 @@
 
 import { generateJson, type GeminiPart } from "./gemini.ts";
 import { type MsgKey, rupees } from "./messages.ts";
+import { wordsToDigits } from "./numbers.ts";
 
 export const ENTRY_TYPES = [
   "sale", "stock_received", "expense", "payment_received",
@@ -32,7 +33,10 @@ export interface RawEntry {
   // Set ONLY by our code, never by Gemini (not in the schema):
   payment_stated?: boolean;       // the payment info came from the user (payment words / button / answer)
   paid_for_total?: number | null; // the total the user's payment info was given for
-  due_date: string | null;      // YYYY-MM-DD
+  due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
+  due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
+  due_month?: number | null;     // the month number, only if a month was said
+  due_in_days?: number | null;   // "kal" -> 1, "parson" -> 2, "5 din baad" -> 5
   customer_name: string | null;
   customer_phone: string | null;
   channel: "walk_in" | null;    // only when the message says so
@@ -77,7 +81,7 @@ export interface Question {
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
   "entry_type", "item_words", "item_candidates", "quantity", "unit_price", "total", "amount_paid",
-  "fully_paid", "due_date", "customer_name", "customer_phone", "channel", "notes",
+  "fully_paid", "due_day", "due_month", "due_in_days", "due_date", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
 const buildSchema = (items: Item[]) => ({
@@ -118,7 +122,10 @@ const entrySchema = (items: Item[]) => ({
     total: { type: "NUMBER", nullable: true, description: "Total rupees, only if stated" },
     amount_paid: { type: "NUMBER", nullable: true, description: "Rupees received now" },
   fully_paid: { type: "BOOLEAN", nullable: true, description: "true if the message says the full amount was paid" },
-    due_date: nullableString("YYYY-MM-DD"),
+    due_day: { type: "INTEGER", nullable: true, description: "Day of month as said, e.g. 30 for '30 tarikh'" },
+    due_month: { type: "INTEGER", nullable: true, description: "Month 1-12, ONLY if a month was said" },
+    due_in_days: { type: "INTEGER", nullable: true, description: "kal=1, parson=2, 'X din baad'=X, 'ek hafte'=7" },
+    due_date: nullableString("YYYY-MM-DD, ONLY for other phrasings such as a weekday"),
     customer_name: nullableString(),
     customer_phone: nullableString(),
     channel: { type: "STRING", nullable: true, enum: ["walk_in"] },
@@ -169,13 +176,86 @@ Rules:
   amount, fully_paid = false. If payment is not mentioned at all, amount_paid = null and fully_paid = null.
   NEVER assume payment: a plain amount ("10 bottle 2000") is the total, NOT a payment. Only payment words
   (paid, poora, mila, diya, cash, advance, udhaar, baaki, पेमेंट, मिला, पूरा, नकद, उधार…) set these fields.
-- "baaki", "udhaar", "due" mean money still owed. due_date = when it will be paid, as YYYY-MM-DD.
-  A bare day ("30 tarikh") means the next such date on or after today.
+- "baaki", "udhaar", "due" mean money still owed. For WHEN it will be paid, give only what was said:
+  due_day = the day number ("30 tarikh" -> 30), due_month = the month number only if a month was said
+  ("5 December" -> 12), due_in_days for "kal" (1), "parson" (2), "X din baad" (X), "ek hafte mein" (7).
+  Do NOT work out the calendar date yourself; our code does that. Use due_date (YYYY-MM-DD) only for
+  other phrasings such as a weekday ("Monday tak").
 - customer_name exactly as said, keep "ji" ("Sharma ji").
 - channel = "walk_in" only if the message explicitly says a walk-in / shop customer; otherwise null.
 - notes = only details that no other field captures (design, colour, print text), else null.
   Never put payment, price, quantity, customer or due-date words in notes ("poora payment", "cash",
   "पूरा पेमेंट" are already captured by amount_paid).`;
+}
+
+// ---------- Voice note -> exact transcript ----------
+// The transcript is then handled exactly like a typed message, so every code rule
+// (only numbers the user said, payment never assumed, ...) applies to voice too.
+const TRANSCRIPT_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    clear: { type: "BOOLEAN", description: "false if the audio is silent, noise, or not understandable" },
+    transcript: { type: "STRING", description: "exactly what was said" },
+  },
+  required: ["clear", "transcript"],
+  propertyOrdering: ["clear", "transcript"],
+};
+
+export async function transcribeAudio(audio: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; transcript: string }> {
+  const prompt = `You write down WhatsApp voice notes from the team of a small trading business in India
+(printed mugs, magic mugs, bottles, keychains, thermos). People speak Hindi, Hinglish or English.
+
+Write down EXACTLY what was said, word for word, nothing more:
+- Hindi or Hinglish speech: write it in Roman letters as spoken (e.g. "das bottle Sharma ji ko").
+  English speech: write it in English.
+- Write every number the way it was SPOKEN, in words: "do hazaar", "dhai sau", "pachees", "two thousand".
+  Do NOT turn number words into digits, do NOT calculate, add, round or guess any number.
+- Product names as spoken. Known products: ${items.map((i) => i.name).join(", ") || "(none)"}.
+- Do not add words that were not said, do not summarise, do not correct the speaker.
+- Only write words you CLEARLY hear a person say. Silence, breathing, background noise, music, or
+  speech you cannot make out: clear = false, transcript = "". If in any doubt: clear = false.
+  NEVER make up a sentence: a wrong transcript could record a sale that never happened.`;
+  const { json } = await generateJson(prompt, [
+    { inline_data: { mime_type: mime.split(";")[0].trim() || "audio/ogg", data: toBase64(audio) } },
+    { text: "Transcribe this voice note." },
+  ], TRANSCRIPT_SCHEMA);
+  const transcript = String(json?.transcript ?? "").trim();
+  return { clear: json?.clear !== false && transcript.length > 0, transcript };
+}
+
+// ---------- Is there enough sound in the voice note? (plain code, before any AI) ----------
+// Reads the OGG/Opus file itself: its length (from the last page's position) and how many
+// bytes per second it uses. Silence compresses to almost nothing, so a near-silent or very
+// short note is caught here and never sent to Gemini (which might "hear" words in silence).
+export function audioLooksEmpty(bytes: Uint8Array): { empty: boolean; seconds: number | null; bytesPerSecond: number | null } {
+  const seconds = oggOpusSeconds(bytes);
+  if (seconds == null) return { empty: false, seconds: null, bytesPerSecond: null }; // not OGG/Opus: let Gemini judge
+  const bytesPerSecond = seconds > 0 ? bytes.length / seconds : 0;
+  return { empty: seconds < 0.3 || bytesPerSecond < 700, seconds, bytesPerSecond: Math.round(bytesPerSecond) };
+}
+
+function oggOpusSeconds(b: Uint8Array): number | null {
+  const isPage = (i: number) => b[i] === 0x4f && b[i + 1] === 0x67 && b[i + 2] === 0x67 && b[i + 3] === 0x53; // "OggS"
+  if (b.length < 64 || !isPage(0)) return null;
+  // OpusHead (in the first page) holds the "pre-skip" (samples to drop at the start)
+  let preSkip = 0;
+  for (let i = 0; i < Math.min(b.length - 12, 200); i++) {
+    if (String.fromCharCode(...b.subarray(i, i + 8)) === "OpusHead") { preSkip = b[i + 10] | (b[i + 11] << 8); break; }
+  }
+  // The last page's granule position = total samples at 48 kHz
+  for (let i = b.length - 27; i >= 0; i--) {
+    if (!isPage(i)) continue;
+    const view = new DataView(b.buffer, b.byteOffset + i + 6, 8);
+    const granule = Number(view.getBigUint64(0, true));
+    return Math.max(0, granule - preSkip) / 48000;
+  }
+  return null;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 // ---------- Ask Gemini ----------
@@ -234,13 +314,12 @@ product words and the quantity that the message itself states (null for anything
 
 const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid"] as const;
 const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid",
-  "due_date", "customer_name", "customer_phone", "notes"] as const;
+  "due_day", "due_month", "due_in_days", "due_date", "customer_name", "customer_phone", "notes"] as const;
 
-// All numbers written in a text: "2,000" -> 2000, "5k" -> 5000, "1.5 lakh" -> 150000,
-// "2 hazaar" -> 2000, Devanagari digits too. (Number words like "do sau" are not read:
-// then the value is dropped and the bot asks, which is safe.)
+// All numbers in a text: "2,000" -> 2000, "5k" -> 5000, "1.5 lakh" -> 150000, Devanagari digits,
+// and number WORDS ("do hazaar" -> 2000, "dhai sau" -> 250; see numbers.ts).
 export function numbersIn(text: string): Set<number> {
-  const t = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const t = wordsToDigits(text).text;
   const out = new Set<number>();
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
   for (const m of t.matchAll(re)) {
@@ -265,7 +344,7 @@ export const hasPaymentWords = (text: string) => PAYMENT_WORDS_RE.test(text);
 
 // Each number as written, with all the values it can mean ("2k" -> {2, 2000})
 function numberGroups(text: string): { raw: string; values: number[] }[] {
-  const t = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const t = wordsToDigits(text).text;
   const out: { raw: string; values: number[] }[] = [];
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
   for (const m of t.matchAll(re)) {
@@ -295,7 +374,9 @@ export function unusedNumbers(text: string, entries: RawEntry[]): number[] {
     strings.push(e.customer_phone ?? "", e.customer_name ?? "", e.item_words ?? "");
   }
   const blob = strings.join(" ").replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const soft = wordsToDigits(text).soft; // a lone "ek"/"one" never triggers the question
   return numberGroups(text)
+    .filter((g) => !(g.values.length === 1 && soft.has(g.values[0])))
     .filter((g) => !g.values.some((v) => used.has(v)) && !blob.includes(g.raw))
     .map((g) => g.values.at(-1)!);
 }
@@ -307,7 +388,7 @@ const HINDI_ITEM_WORDS: Record<string, string[]> = {
 // HARD RULE helper: does the message itself name a product WITH a quantity ("10 bottle",
 // "bottle 10", "10 बोतल")? Then it is a new sale, never an answer to a waiting question.
 export function mentionsProductAndQuantity(text: string, items: Item[]): boolean {
-  const t = text.toLowerCase().replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const t = wordsToDigits(text).text.toLowerCase(); // "das bottle" counts as "10 bottle"
   const words = new Set<string>();
   for (const i of items) {
     for (const w of [i.name.toLowerCase(), (i.category ?? "").toLowerCase()]) {
@@ -351,7 +432,9 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     }
     c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null);
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
-    return c;
+    // A due day must be a number the user said, like every other number
+    if (c.due_day != null && !nums.has(c.due_day)) c.due_day = null;
+    return resolveDueDate(c, todayIST().date);
   });
 }
 
@@ -392,8 +475,39 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       c.payment_stated = c.amount_paid != null || c.fully_paid != null;
       c.paid_for_total = null; // the user spoke about payment now: re-lock to the new total
     }
-    return c as unknown as RawEntry;
+    // A changed due day must be a number said in this reply
+    if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
+    return resolveDueDate(c as unknown as RawEntry, todayIST().date);
   });
+}
+
+// ---------- The due date, worked out in code (never by Gemini) ----------
+// From what was said: a day ("30 tarikh" = the next 30th on or after today), a day + month
+// ("5 December" = the next 5 Dec), or a number of days ("kal" = tomorrow). A date Gemini gave
+// for other phrasings (e.g. a weekday) is kept only if it is within the next year.
+export function resolveDueDate(e: RawEntry, todayIso: string): RawEntry {
+  const c = { ...e };
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const day = c.due_day, month = c.due_month;
+  if (day != null && day >= 1 && day <= 31) {
+    if (month != null && month >= 1 && month <= 12) {
+      let y = ty;
+      if (month < tm || (month === tm && day < td)) y++;
+      c.due_date = iso(y, month, Math.min(day, daysIn(y, month)));
+    } else {
+      let y = ty, m = tm;
+      if (day < td) { m++; if (m > 12) { m = 1; y++; } }
+      c.due_date = iso(y, m, Math.min(day, daysIn(y, m)));
+    }
+  } else if (c.due_in_days != null && c.due_in_days >= 0 && c.due_in_days <= 366) {
+    c.due_date = new Date(Date.UTC(ty, tm - 1, td + c.due_in_days)).toISOString().slice(0, 10);
+  } else if (c.due_date) {
+    const g = Date.parse(`${c.due_date}T00:00:00Z`), today = Date.UTC(ty, tm - 1, td);
+    if (!(g >= today && g <= today + 366 * 86400000)) c.due_date = null; // not believable: drop
+  }
+  return c;
 }
 
 // ---------- Our own checks for a sale (no AI here) ----------

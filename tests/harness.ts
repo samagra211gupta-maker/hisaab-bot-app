@@ -25,6 +25,7 @@ let geminiTokens = 0;
 
 // ---------- Intercept network calls ----------
 const realFetch = globalThis.fetch;
+const MEDIA = new Map<string, string>(); // media id -> test audio file
 const GEMINI_GAP_MS = Number(Deno.env.get("TEST_GEMINI_GAP_MS") ?? 4500); // ~13 calls/minute max
 let lastGemini = 0;
 
@@ -40,6 +41,20 @@ globalThis.fetch = (async (input: any, init?: any) => {
     const copy = res.clone();
     copy.json().then((j: any) => { geminiTokens += j?.usageMetadata?.totalTokenCount ?? 0; }).catch(() => {});
     return res;
+  }
+
+  // Media download (voice notes): WhatsApp's "media info" call, then the file itself
+  const mediaInfo = url.match(/graph\.facebook\.com\/v[\d.]+\/(media\d+)$/);
+  if (mediaInfo && (init?.method ?? "GET") === "GET") {
+    const file = MEDIA.get(mediaInfo[1]);
+    if (!file) return new Response(JSON.stringify({ error: { message: "media not found" } }), { status: 404 });
+    const size = (await Deno.stat(file)).size;
+    const mime = file.endsWith(".jpg") ? "image/jpeg" : file.endsWith(".png") ? "image/png" : "audio/ogg";
+    return new Response(JSON.stringify({ url: `https://media.test/${mediaInfo[1]}`, mime_type: mime, file_size: size }));
+  }
+  if (url.startsWith("https://media.test/")) {
+    const file = MEDIA.get(url.split("/").pop()!);
+    return file ? new Response(await Deno.readFile(file)) : new Response("", { status: 404 });
   }
 
   if (url.includes("graph.facebook.com")) {
@@ -97,10 +112,28 @@ export class Chat {
     this.showStep();
   }
 
-  async voiceNote() {
+  /** Send a voice note from tests/audio/<file> (no file = a voice note that can't be downloaded) */
+  async voiceNote(file?: string) {
     this.stepStart = replies.length;
-    this.log(`👤 [voice note]`);
-    await handleUserMessage(currentUser(), PHONE, { id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: "media1" } });
+    const mediaId = `media${++msgCounter}`;
+    if (file) MEDIA.set(mediaId, new URL(`./audio/${file}`, import.meta.url).pathname);
+    this.log(`👤 [voice note${file ? ": " + file : " (broken)"}]`);
+    await handleUserMessage(currentUser(), PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus" },
+    });
+    this.showStep();
+  }
+
+  /** Send a photo from tests/images/<file>, optionally with a caption */
+  async photo(file: string, caption?: string) {
+    this.stepStart = replies.length;
+    const mediaId = `media${++msgCounter}`;
+    MEDIA.set(mediaId, new URL(`./images/${file}`, import.meta.url).pathname);
+    this.log(`👤 [photo: ${file}${caption ? ` + caption "${caption}"` : ""}]`);
+    await handleUserMessage(currentUser(), PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "image",
+      image: { id: mediaId, mime_type: "image/jpeg", ...(caption ? { caption } : {}) },
+    });
     this.showStep();
   }
 

@@ -95,3 +95,27 @@ export async function sendList(to: string, body: Localized, buttonLabel: Localiz
   }, `${body}\n[list: ${rows.map((r) => r.title).join(" | ")}]`, userId, true, "interactive");
   return ok || await sendText(to, fallbackText, userId);
 }
+
+// ---------- Download a media file (voice note / photo) sent to the bot ----------
+// Step 1: ask WhatsApp for the file's temporary URL. Step 2: download it (needs the token too).
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB is far more than any voice note
+export async function downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+  const auth = { Authorization: `Bearer ${WHATSAPP_TOKEN}` };
+  const metaRes = await fetch(`${GRAPH_API}/${mediaId}`, { headers: auth });
+  const meta = await metaRes.json().catch(() => ({}));
+  if (!metaRes.ok || !meta?.url) {
+    console.error("Media info failed:", metaRes.status, JSON.stringify(meta).slice(0, 300));
+    return null;
+  }
+  if (Number(meta.file_size ?? 0) > MAX_MEDIA_BYTES) {
+    console.error(`Media too big: ${meta.file_size} bytes`);
+    return null;
+  }
+  const fileRes = await fetch(meta.url, { headers: auth });
+  if (!fileRes.ok) {
+    console.error("Media download failed:", fileRes.status);
+    return null;
+  }
+  const bytes = new Uint8Array(await fileRes.arrayBuffer());
+  return { bytes, mime: String(meta.mime_type ?? "audio/ogg") };
+}

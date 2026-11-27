@@ -40,6 +40,22 @@ const M = {
     english: () => "The AI is busy right now 🙏 Please send the message again in 1-2 minutes.",
     hindi: () => "AI अभी बिज़ी है 🙏 1-2 मिनट बाद मैसेज फिर से भेजिए।",
   },
+  aiLimit: {
+    hinglish: () => "⚠️ AI ki limit ya credits abhi khatam hain, isliye yeh message padh nahi paya. Entry save NAHI hui 🙏 Thodi der baad dobara bhejiye.",
+    english: () => "⚠️ The AI limit or credits have run out, so I couldn't read this message. The entry was NOT saved 🙏 Please send it again later.",
+    hindi: () => "⚠️ AI की लिमिट या क्रेडिट अभी खत्म हैं, इसलिए यह मैसेज पढ़ नहीं पाया। एंट्री सेव नहीं हुई 🙏 थोड़ी देर बाद फिर से भेजिए।",
+  },
+  aiLimitOwnerHint: {
+    hinglish: (p) => p.reason === "credits"
+      ? "(Owner: Google AI Studio mein billing / prepaid credits check kijiye.)"
+      : "(Owner: aaj ki AI limit poori ho gayi. Google AI Studio mein limit check kijiye.)",
+    english: (p) => p.reason === "credits"
+      ? "(Owner: please check billing / prepaid credits in Google AI Studio.)"
+      : "(Owner: today's AI limit is used up. Please check the limits in Google AI Studio.)",
+    hindi: (p) => p.reason === "credits"
+      ? "(मालिक: Google AI Studio में बिलिंग / प्रीपेड क्रेडिट देखिए।)"
+      : "(मालिक: आज की AI लिमिट पूरी हो गई। Google AI Studio में लिमिट देखिए।)",
+  },
   logFailed: {
     hinglish: () => "Maaf kijiye, abhi message save nahi ho paya. Thodi der mein dobara bhejiye.",
     english: () => "Sorry, the message could not be saved. Please send it again in a little while.",
@@ -62,11 +78,6 @@ const M = {
     hinglish: (p) => `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${p.ex}`,
     english: (p) => `Sorry, I didn't understand 🙏 Send a sale like this:\n${p.ex}`,
     hindi: (p) => `समझ नहीं आया 🙏 सेल ऐसे भेजिए:\n${p.ex}`,
-  },
-  mediaAudio: {
-    hinglish: (p) => `Voice note abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
-    english: (p) => `I can't understand voice notes yet (coming soon). Please type the sale for now, like:\n${p.ex}`,
-    hindi: (p) => `वॉइस नोट अभी समझ नहीं पाता (जल्दी आएगा)। अभी सेल लिखकर भेजिए, जैसे:\n${p.ex}`,
   },
   mediaImage: {
     hinglish: (p) => `Photo abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
@@ -105,6 +116,11 @@ const M = {
     hinglish: (p) => `Pichli entry (${p.old}) save nahi hui thi, cancel kar di.`,
     english: (p) => `The previous entry (${p.old}) was not saved; I cancelled it.`,
     hindi: (p) => `पिछली एंट्री (${p.old}) सेव नहीं हुई थी, कैंसल कर दी।`,
+  },
+  stillWaiting: {
+    hinglish: () => "(Pichli entry abhi bhi save hone ka intezaar kar rahi hai. Upar wale message se poori kijiye.)",
+    english: () => "(The previous entry is still waiting to be saved. Please finish it from the message above.)",
+    hindi: () => "(पिछली एंट्री अभी भी सेव होने का इंतज़ार कर रही है। ऊपर वाले मैसेज से पूरी कीजिए।)",
   },
   entryCancelled: {
     hinglish: () => "Theek hai, entry cancel kar di. Nayi entry bhejiye.",
@@ -305,6 +321,23 @@ const M = {
     hinglish: () => "Customer ka naam likhiye.",
     english: () => "Type the customer's name.",
     hindi: () => "कस्टमर का नाम लिखिए।",
+  },
+
+  // ----- voice notes -----
+  heard: {
+    hinglish: (p) => `🎤 Maine suna: "${p.text}"`,
+    english: (p) => `🎤 I heard: "${p.text}"`,
+    hindi: (p) => `🎤 मैंने सुना: "${p.text}"`,
+  },
+  voiceUnclear: {
+    hinglish: () => "🎤 Voice note samajh nahi aaya 🙏 Thoda saaf bol kar dobara bhejiye, ya likh kar bhejiye.",
+    english: () => "🎤 I couldn't understand the voice note 🙏 Please send it again a bit more clearly, or type it.",
+    hindi: () => "🎤 वॉइस नोट समझ नहीं आया 🙏 थोड़ा साफ़ बोलकर फिर से भेजिए, या लिखकर भेजिए।",
+  },
+  voiceDownloadFailed: {
+    hinglish: () => "🎤 Voice note khul nahi paya 🙏 Dobara bhejiye.",
+    english: () => "🎤 I couldn't open the voice note 🙏 Please send it again.",
+    hindi: () => "🎤 वॉइस नोट खुल नहीं पाया 🙏 फिर से भेजिए।",
   },
 
   // ----- language choice -----

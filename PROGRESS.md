@@ -37,7 +37,7 @@ The unknown-number and switched-off-user replies were tested only in a simulatio
 **Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
 Phone numbers are added directly to the database and never written into code or git.
 
-## Stage 3 notes (in progress: 3.1–3.3b done; next 3.4 voice notes, 3.5 photos)
+## Stage 3 notes (in progress: 3.1–3.4 done; 3.5 photos being built, NOT deployed)
 
 - Step 3.1 ✅: GEMINI_API_KEY is stored, and the model is `gemini-3.5-flash-lite` (it can be overridden with a GEMINI_MODEL secret). Each text message uses about 700 tokens.
 - Step 3.2 ✅ (27 Nov, phone tests passed): typed sales are extracted, checked in code, stored as `pending_entries` (awaiting), and confirmed in Hinglish.
@@ -65,6 +65,13 @@ Phone numbers are added directly to the database and never written into code or 
   - `deno test tests/messages_test.ts` (no Gemini): every text renders in all 3 languages; buttons ≤20 and rows ≤24 with worst-case values (longest: 19 and 23); no formal Hindi words; Hindi in Devanagari.
   - Hindi uses the polite form throughout (founder, 28 Nov): "सही है तो ✅ सेव करें, गलत हो तो ✏️ बदलें।", [✏️ बदलें], "नहीं, अमाउंट बदलें", "पूरी एंट्री कैंसल करें". Quantity in Hindi = "पीस".
   - Changed on purpose: the unregistered-number reply is Hinglish + English and no longer names Print Guru (ready for multi-business). "₹0 mila" now reads "kuch nahi mila". The "Haan, ₹500 total" button is now "Haan, ₹500" (it would not fit 20 characters for big amounts).
+- Step 3.4 ✅ deployed 28 Nov (night) after 87/87 real-Gemini checks + 12/12 quick tests; waiting for the founder's phone test: voice notes + spoken numbers.
+  - Also added that night: a clear "AI limit / credits finished" safety-net message (daily limit / prepaid credits = no retry; per-minute / overload = one retry then "busy"); the owner also gets a hint to check Google AI Studio billing. An unclear message no longer cancels a waiting entry (cancelled only if the new message really is a sale). Number spellings seen in voice transcripts were added (sadhe, dhaai, sawaa, hazzar, ...).
+  - The voice note is downloaded from WhatsApp, Gemini writes down exactly what was said (numbers as spoken words), the bot replies "🎤 Maine suna: …", and the transcript then goes through the SAME path as typed text, so every hard rule applies. A voice note also works as an answer or correction, or as a new sale while one is waiting. The transcript is saved in `messages_log.body`, next to the audio's media id (audit).
+  - `numbers.ts` (plain code): number words → digits for voice AND typed text ("do hazaar" 2000, "dhai sau" 250, "saadhe teen hazaar" 3500, "sawa sau" 125, "paune do sau" 175, "dedh lakh", "pachees", Devanagari, English). Look-alikes are left alone: "200 ka ek", "kar do", "de do", "ke saath", "tera", "bara", English "so". A lone "ek" never triggers the unused-number question.
+  - **Silence guard in code:** the OGG/Opus length and bytes per second are read from the file. Under 0.3 s or under 700 bytes/s = empty, and Gemini is never asked (it once "heard" a whole sentence in 2 s of silence). For noise, Gemini is instructed to answer "unclear" when in doubt (tested).
+  - **Due dates are worked out in code:** Gemini gives only what was said (day / month / "kal" = 1 day); the code finds the next such date in India time. Fixed: Gemini once turned "tees tareekh" into 30 Dec instead of 30 Nov.
+  - Tests: real WhatsApp-format voice notes made with the Mac's Hindi (Lekha) and Indian-English (Rishi) voices + ffmpeg (`tests/audio/make-audio.sh`); `./tests/run-quick-tests.sh` (no Gemini: messages, 42 number-word cases, 12 due-date cases).
 - **Automated tests:** `./tests/run-bot-tests.sh` runs the real bot logic with real Gemini and captures replies instead of sending them (in-memory database). It needs GEMINI_API_KEY in the git-ignored `.env`. Run it before every deploy; every bug found on the phone gets a scenario.
 
 ## Planned: step 3.3b, reply language (APPROVED 27 Nov with the defaults below; build after the step 3.3 retest passes, before 3.4)
