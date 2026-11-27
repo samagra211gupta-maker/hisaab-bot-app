@@ -1,0 +1,7 @@
+# Never commit secrets or local Supabase state
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/
+node_modules/
+.DS_Store
