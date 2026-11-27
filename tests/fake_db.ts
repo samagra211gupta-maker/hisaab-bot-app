@@ -23,6 +23,9 @@ let nextId = 1;
 export function resetDb() {
   for (const k of Object.keys(T)) delete T[k];
   T.items = structuredClone(STARTING_ITEMS);
+  // The test user: owner, Hinglish already chosen (scenarios can change this)
+  T.users = [{ id: 1, name: "Samagra", role: "owner", phone: "910000000000", active: true,
+    language: "hinglish", language_chosen: true, held_message: null }];
   T.pending_entries = [];
   T.messages_log = [];
   nextId = 100;

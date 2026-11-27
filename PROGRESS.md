@@ -37,7 +37,7 @@ The unknown-number and switched-off-user replies were tested only in a simulatio
 **Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
 Phone numbers are added directly to the database and never written into code or git.
 
-## Stage 3 notes (in progress: 3.1–3.3 done; next 3.3b languages, 3.4 voice, 3.5 photos)
+## Stage 3 notes (in progress: 3.1–3.3b done; next 3.4 voice notes, 3.5 photos)
 
 - Step 3.1 ✅: GEMINI_API_KEY is stored, and the model is `gemini-3.5-flash-lite` (it can be overridden with a GEMINI_MODEL secret). Each text message uses about 700 tokens.
 - Step 3.2 ✅ (27 Nov, phone tests passed): typed sales are extracted, checked in code, stored as `pending_entries` (awaiting), and confirmed in Hinglish.
@@ -58,6 +58,13 @@ Phone numbers are added directly to the database and never written into code or 
     10. Old buttons are refused.
   - The audit trail: each change is a new `pending_entries` row; the old one is marked "edited".
   - "✅ Save" only marks the entry "confirmed"; writing the sale and stock is Stage 4. Test confirmations from 27 Nov will not be imported.
+- Step 3.3b ✅ (28 Nov, founder confirmed on phone; 69/69 conversation + 5/5 message checks): reply language per user.
+  - Every text lives in `messages.ts` (Hinglish / English / Hindi). The send functions accept only `Localized` text, so a hard-coded reply fails the type check (verified).
+  - `users.language`, `language_chosen`, `held_message` (migration 20261127000003). At first contact the bot asks [English] [Hinglish] [हिंदी]; the first message is held and handled after the choice. Typing "language" / "bhasha" / "भाषा" asks again and re-shows a waiting entry in the new language.
+  - Questions are stored as message key + values, so they are rendered in the user's language when shown. Hindi dates are "30 नवंबर".
+  - `deno test tests/messages_test.ts` (no Gemini): every text renders in all 3 languages; buttons ≤20 and rows ≤24 with worst-case values (longest: 19 and 23); no formal Hindi words; Hindi in Devanagari.
+  - Hindi uses the polite form throughout (founder, 28 Nov): "सही है तो ✅ सेव करें, गलत हो तो ✏️ बदलें।", [✏️ बदलें], "नहीं, अमाउंट बदलें", "पूरी एंट्री कैंसल करें". Quantity in Hindi = "पीस".
+  - Changed on purpose: the unregistered-number reply is Hinglish + English and no longer names Print Guru (ready for multi-business). "₹0 mila" now reads "kuch nahi mila". The "Haan, ₹500 total" button is now "Haan, ₹500" (it would not fit 20 characters for big amounts).
 - **Automated tests:** `./tests/run-bot-tests.sh` runs the real bot logic with real Gemini and captures replies instead of sending them (in-memory database). It needs GEMINI_API_KEY in the git-ignored `.env`. Run it before every deploy; every bug found on the phone gets a scenario.
 
 ## Planned: step 3.3b, reply language (APPROVED 27 Nov with the defaults below; build after the step 3.3 retest passes, before 3.4)

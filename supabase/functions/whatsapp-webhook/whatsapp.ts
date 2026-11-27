@@ -8,6 +8,7 @@
 // =====================================================================
 
 import { supabase } from "./db.ts";
+import type { Localized } from "./messages.ts";
 
 const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
 const WHATSAPP_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
@@ -21,7 +22,8 @@ const ROW_TITLE_MAX = 24;
 const MAX_BUTTONS = 3;
 const MAX_ROWS = 10;
 
-export interface Choice { id: string; title: string }
+// Titles must be Localized too: they come from messages.ts (t() or data() for names)
+export interface Choice { id: string; title: Localized }
 
 const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
 
@@ -51,19 +53,21 @@ async function send(to: string, payload: Record<string, any>, logBody: string, u
   return true;
 }
 
-export async function sendText(to: string, text: string, userId: number | null, log = true): Promise<boolean> {
+// Only Localized text (from messages.ts) can be sent: a hard-coded reply fails the type check.
+export async function sendText(to: string, text: Localized, userId: number | null, log = true): Promise<boolean> {
   return await send(to, { type: "text", text: { body: text } }, text, userId, log, "text");
 }
 
 // Up to 3 tap-able reply buttons under a message.
 // fallbackText is sent instead if the buttons can't be sent.
-export async function sendButtons(to: string, body: string, buttons: Choice[], userId: number, fallbackText: string): Promise<boolean> {
+// overflowBody: short body used when `body` is too long for a button message
+// (the long summary is then sent as text first), e.g. "Sab sahi hai?".
+export async function sendButtons(to: string, body: Localized, buttons: Choice[], userId: number, fallbackText: Localized, overflowBody: Localized): Promise<boolean> {
   if (buttons.length > MAX_BUTTONS) throw new Error("Max 3 buttons");
-  let text = body;
+  let text: string = body;
   if (text.length > BUTTON_BODY_MAX) {
-    // Long summaries (many sales): send the summary as text first, buttons after
-    await sendText(to, text, userId);
-    text = "Sab sahi hai?";
+    await sendText(to, body, userId);
+    text = overflowBody;
   }
   const ok = await send(to, {
     type: "interactive",
@@ -77,7 +81,7 @@ export async function sendButtons(to: string, body: string, buttons: Choice[], u
 }
 
 // A "menu" button that opens a list of up to 10 choices.
-export async function sendList(to: string, body: string, buttonLabel: string, rows: Choice[], userId: number, fallbackText: string): Promise<boolean> {
+export async function sendList(to: string, body: Localized, buttonLabel: Localized, rows: Choice[], userId: number, fallbackText: Localized): Promise<boolean> {
   const ok = await send(to, {
     type: "interactive",
     interactive: {
@@ -85,7 +89,7 @@ export async function sendList(to: string, body: string, buttonLabel: string, ro
       body: { text: cut(body, LIST_BODY_MAX) },
       action: {
         button: cut(buttonLabel, BUTTON_TITLE_MAX),
-        sections: [{ title: "Items", rows: rows.slice(0, MAX_ROWS).map((r) => ({ id: r.id, title: cut(r.title, ROW_TITLE_MAX) })) }],
+        sections: [{ title: cut(buttonLabel, ROW_TITLE_MAX), rows: rows.slice(0, MAX_ROWS).map((r) => ({ id: r.id, title: cut(r.title, ROW_TITLE_MAX) })) }],
       },
     },
   }, `${body}\n[list: ${rows.map((r) => r.title).join(" | ")}]`, userId, true, "interactive");

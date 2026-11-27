@@ -1,0 +1,461 @@
+// =====================================================================
+// messages.ts: EVERY text the bot sends, in Hinglish, English and Hindi.
+//
+// Rules:
+//  - No reply text anywhere else. The send functions in whatsapp.ts accept only
+//    `Localized` text, which only this file can produce (t(), data(), the
+//    formatters below), so a hard-coded reply fails the type check.
+//  - Every message must exist in all three languages (also a type check).
+//  - Hindi = simple spoken Hindi, the way shop staff talk (पेमेंट, रेट, टोटल, बाकी),
+//    not formal or Sanskritised. Ordinary digits (₹2,000).
+//  - Button titles <= 20 characters, list rows <= 24 (tests/messages_test.ts).
+//  - Product and customer names are shown exactly as stored (data()).
+// =====================================================================
+
+import type { Sale } from "./extract.ts";
+
+export type Lang = "hinglish" | "english" | "hindi";
+export const LANGS: Lang[] = ["hinglish", "english", "hindi"];
+
+declare const localized: unique symbol;
+/** Text that is safe to send: it came from this file. */
+export type Localized = string & { readonly [localized]: true };
+
+type Params = Record<string, string | number>;
+type Entry = Record<Lang, (p: Params) => string>;
+const same = (s: string): Entry => ({ hinglish: () => s, english: () => s, hindi: () => s });
+
+// ---------------------------------------------------------------------
+// The messages
+// ---------------------------------------------------------------------
+const M = {
+  // ----- general -----
+  sorry: {
+    hinglish: () => "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.",
+    english: () => "Sorry, something went wrong. Please send it again in a little while.",
+    hindi: () => "माफ़ कीजिए, अभी कुछ दिक्कत है। थोड़ी देर में फिर से भेजिए।",
+  },
+  busy: {
+    hinglish: () => "AI abhi busy hai 🙏 1-2 minute baad message dobara bhejiye.",
+    english: () => "The AI is busy right now 🙏 Please send the message again in 1-2 minutes.",
+    hindi: () => "AI अभी बिज़ी है 🙏 1-2 मिनट बाद मैसेज फिर से भेजिए।",
+  },
+  logFailed: {
+    hinglish: () => "Maaf kijiye, abhi message save nahi ho paya. Thodi der mein dobara bhejiye.",
+    english: () => "Sorry, the message could not be saved. Please send it again in a little while.",
+    hindi: () => "माफ़ कीजिए, मैसेज सेव नहीं हो पाया। थोड़ी देर में फिर से भेजिए।",
+  },
+  pendingSaveFailed: {
+    hinglish: () => "Maaf kijiye, abhi entry save nahi ho payi. Thodi der mein dobara bhejiye.",
+    english: () => "Sorry, the entry could not be saved. Please send it again in a little while.",
+    hindi: () => "माफ़ कीजिए, एंट्री सेव नहीं हो पाई। थोड़ी देर में फिर से भेजिए।",
+  },
+  // Unregistered numbers have no language setting: one short Hinglish + English reply
+  unregistered: same("Namaste 🙏 Yeh number registered nahi hai. Kripya owner se sampark karein.\nThis number is not registered. Please contact the owner."),
+
+  example: {
+    hinglish: () => '"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"',
+    english: () => '"25 white mug to Sharma ji for 5000, got 2000, rest by the 30th"',
+    hindi: () => '"शर्मा जी को 25 white mug 5000 के, 2000 मिले, बाकी 30 तारीख"',
+  },
+  notUnderstood: {
+    hinglish: (p) => `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${p.ex}`,
+    english: (p) => `Sorry, I didn't understand 🙏 Send a sale like this:\n${p.ex}`,
+    hindi: (p) => `समझ नहीं आया 🙏 सेल ऐसे भेजिए:\n${p.ex}`,
+  },
+  mediaAudio: {
+    hinglish: (p) => `Voice note abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
+    english: (p) => `I can't understand voice notes yet (coming soon). Please type the sale for now, like:\n${p.ex}`,
+    hindi: (p) => `वॉइस नोट अभी समझ नहीं पाता (जल्दी आएगा)। अभी सेल लिखकर भेजिए, जैसे:\n${p.ex}`,
+  },
+  mediaImage: {
+    hinglish: (p) => `Photo abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
+    english: (p) => `I can't read photos yet (coming soon). Please type the sale for now, like:\n${p.ex}`,
+    hindi: (p) => `फोटो अभी समझ नहीं पाता (जल्दी आएगा)। अभी सेल लिखकर भेजिए, जैसे:\n${p.ex}`,
+  },
+  mediaOther: {
+    hinglish: (p) => `Yeh message abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${p.ex}`,
+    english: (p) => `I can't understand this kind of message yet. Please type the sale, like:\n${p.ex}`,
+    hindi: (p) => `यह मैसेज अभी समझ नहीं पाता। अभी सेल लिखकर भेजिए, जैसे:\n${p.ex}`,
+  },
+  ownerOnly: {
+    hinglish: () => "Yeh sirf owner kar sakte hain.",
+    english: () => "Only the owner can do this.",
+    hindi: () => "यह सिर्फ़ मालिक कर सकते हैं।",
+  },
+  laterStage: {
+    hinglish: (p) => `${p.what} jaldi aayegi. Abhi sirf sale bhej sakte hain, jaise:\n${p.ex}`,
+    english: (p) => `${p.what} is coming soon. For now you can only send sales, like:\n${p.ex}`,
+    hindi: (p) => `${p.what} वाला फ़ीचर जल्दी आएगा। अभी सिर्फ़ सेल भेज सकते हैं, जैसे:\n${p.ex}`,
+  },
+  label_stock_received: { hinglish: () => "Stock aane ki entry", english: () => "Stock received", hindi: () => "स्टॉक आने" },
+  label_expense: { hinglish: () => "Kharcha (expense) entry", english: () => "Expenses", hindi: () => "खर्चे" },
+  label_payment_received: { hinglish: () => "Payment aane ki entry", english: () => "Payment received", hindi: () => "पेमेंट आने" },
+  label_stock_correction: { hinglish: () => "Stock count sahi karna", english: () => "Stock count correction", hindi: () => "स्टॉक गिनती ठीक करने" },
+  label_question: { hinglish: () => "Report ke sawaal", english: () => "Report questions", hindi: () => "रिपोर्ट के सवाल" },
+  label_setup: { hinglish: () => "Item / price setup", english: () => "Item / price setup", hindi: () => "आइटम / रेट सेटअप" },
+  otherEntriesNote: {
+    hinglish: () => "(Is message mein sale ke alawa bhi kuch tha; woh abhi save nahi hoga.)",
+    english: () => "(This message had something besides a sale; that part won't be saved yet.)",
+    hindi: () => "(इस मैसेज में सेल के अलावा भी कुछ था; वो अभी सेव नहीं होगा।)",
+  },
+
+  // ----- waiting entry: cancel, saved, old buttons -----
+  cancelledPrevious: {
+    hinglish: (p) => `Pichli entry (${p.old}) save nahi hui thi, cancel kar di.`,
+    english: (p) => `The previous entry (${p.old}) was not saved; I cancelled it.`,
+    hindi: (p) => `पिछली एंट्री (${p.old}) सेव नहीं हुई थी, कैंसल कर दी।`,
+  },
+  entryCancelled: {
+    hinglish: () => "Theek hai, entry cancel kar di. Nayi entry bhejiye.",
+    english: () => "OK, entry cancelled. Send a new entry.",
+    hindi: () => "ठीक है, एंट्री कैंसल कर दी। नई एंट्री भेजिए।",
+  },
+  alreadySaved: {
+    hinglish: () => "Yeh entry pehle hi save ho chuki hai ✅",
+    english: () => "This entry is already saved ✅",
+    hindi: () => "यह एंट्री पहले ही सेव हो चुकी है ✅",
+  },
+  oldButton: {
+    hinglish: () => "Yeh purana button hai 🙏 Sabse naye message ka button dabaiye, ya nayi entry bhejiye.",
+    english: () => "That's an old button 🙏 Please use the buttons on the latest message, or send a new entry.",
+    hindi: () => "यह पुराना बटन है 🙏 सबसे नए मैसेज का बटन दबाइए, या नई एंट्री भेजिए।",
+  },
+  oldButtonShort: {
+    hinglish: () => "Yeh purana button hai 🙏 Sabse naye message ka button dabaiye.",
+    english: () => "That's an old button 🙏 Please use the buttons on the latest message.",
+    hindi: () => "यह पुराना बटन है 🙏 सबसे नए मैसेज का बटन दबाइए।",
+  },
+  raceChanged: {
+    hinglish: () => "Yeh entry abhi badal gayi ya save ho gayi 🙏 Sabse naya message dekhiye.",
+    english: () => "This entry just changed or was saved 🙏 Please look at the latest message.",
+    hindi: () => "यह एंट्री अभी बदल गई या सेव हो गई 🙏 सबसे नया मैसेज देखिए।",
+  },
+
+  // ----- confirmation -----
+  footerButtons: {
+    hinglish: () => "Sahi hai to ✅ Save dabaiye, galat ho to ✏️ Badlo.",
+    english: () => "If it's right, tap ✅ Save; if not, tap ✏️ Change.",
+    hindi: () => "सही है तो ✅ सेव करें, गलत हो तो ✏️ बदलें।",
+  },
+  footerTyped: {
+    hinglish: () => "Save karne ke liye 1, badalne ke liye 2.",
+    english: () => "Reply 1 to save, 2 to change.",
+    hindi: () => "सेव करने के लिए 1, बदलने के लिए 2।",
+  },
+  footerTypedMulti: {
+    hinglish: () => "Sab save karne ke liye 1, badalne ke liye 2.",
+    english: () => "Reply 1 to save all, 2 to change.",
+    hindi: () => "सब सेव करने के लिए 1, बदलने के लिए 2।",
+  },
+  allCorrect: { hinglish: () => "Sab sahi hai?", english: () => "Is everything right?", hindi: () => "सब सही है?" },
+  beforeSave: {
+    hinglish: () => "Save se pehle yeh bataiye 👇",
+    english: () => "Before saving, please tell me this 👇",
+    hindi: () => "सेव से पहले यह बताइए 👇",
+  },
+  confirmed: {
+    hinglish: (p) => `✅ Confirm ho gaya!\n\n${p.summary}\n\n(Test: Stage 4 se yeh sale record mein jayegi aur stock kam hoga.)`,
+    english: (p) => `✅ Confirmed!\n\n${p.summary}\n\n(Test: from Stage 4 this sale will be recorded and stock reduced.)`,
+    hindi: (p) => `✅ हो गया!\n\n${p.summary}\n\n(टेस्ट: स्टेज 4 से यह सेल रिकॉर्ड में जाएगी और स्टॉक कम होगा।)`,
+  },
+  changedLine: { hinglish: (p) => `Badla: ${p.line}`, english: (p) => `Changed: ${p.line}`, hindi: (p) => `बदला: ${p.line}` },
+  saleNo: { hinglish: (p) => `Sale ${p.n}: `, english: (p) => `Sale ${p.n}: `, hindi: (p) => `सेल ${p.n}: ` },
+
+  // ----- questions (one at a time) -----
+  q_item_missing: { hinglish: () => "Kaunsa item becha?", english: () => "Which item was sold?", hindi: () => "कौन सा आइटम बेचा?" },
+  q_item_choice: { hinglish: (p) => `Kaunsa? ${p.names}?`, english: (p) => `Which one? ${p.names}?`, hindi: (p) => `कौन सा? ${p.names}?` },
+  q_item_unknown: {
+    hinglish: (p) => `"${p.words}" list mein nahi hai. Inme se kaunsa tha?\n${p.hint}`,
+    english: (p) => `"${p.words}" is not in the list. Which of these was it?\n${p.hint}`,
+    hindi: (p) => `"${p.words}" लिस्ट में नहीं है। इनमें से कौन सा था?\n${p.hint}`,
+  },
+  hintOwnerNewItem: {
+    hinglish: () => "(Naya item jodna Stage 4 mein aayega.)",
+    english: () => "(Adding new items comes in Stage 4.)",
+    hindi: () => "(नया आइटम जोड़ना स्टेज 4 में आएगा।)",
+  },
+  hintStaffNewItem: {
+    hinglish: () => "(Naya item sirf owner jod sakte hain.)",
+    english: () => "(Only the owner can add new items.)",
+    hindi: () => "(नया आइटम सिर्फ़ मालिक जोड़ सकते हैं।)",
+  },
+  q_quantity: {
+    hinglish: (p) => `Kitne ${p.item} beche? Sirf number likhiye.`,
+    english: (p) => `How many ${p.item} were sold? Just type the number.`,
+    hindi: (p) => `कितने ${p.item} बेचे? सिर्फ़ नंबर लिखिए।`,
+  },
+  q_price: {
+    hinglish: (p) => `${p.qty} ${p.item} kis rate pe beche? (ek ka rate ya total bataiye)`,
+    english: (p) => `At what rate were the ${p.qty} ${p.item} sold? (rate per piece, or the total)`,
+    hindi: (p) => `${p.qty} ${p.item} किस रेट पर बेचे? (एक का रेट या टोटल बताइए)`,
+  },
+  q_total_mismatch: {
+    hinglish: (p) => `Rate ${p.rate} × ${p.qty} = ${p.calc} hota hai, par total ${p.total} bola. Sahi total kitna hai?`,
+    english: (p) => `Rate ${p.rate} × ${p.qty} = ${p.calc}, but you said the total is ${p.total}. What is the correct total?`,
+    hindi: (p) => `रेट ${p.rate} × ${p.qty} = ${p.calc} होता है, पर टोटल ${p.total} बोला। सही टोटल कितना है?`,
+  },
+  q_payment: {
+    hinglish: (p) => `${p.total} mein se kitna payment mila?`,
+    english: (p) => `Of ${p.total}, how much was paid?`,
+    hindi: (p) => `${p.total} में से कितना पेमेंट मिला?`,
+  },
+  q_overpaid: {
+    hinglish: (p) => `Payment ${p.paid} total ${p.total} se zyada hai. Kitna mila? Sirf amount likhiye.`,
+    english: (p) => `The payment ${p.paid} is more than the total ${p.total}. How much was paid? Just type the amount.`,
+    hindi: (p) => `पेमेंट ${p.paid} टोटल ${p.total} से ज़्यादा है। कितना मिला? सिर्फ़ अमाउंट लिखिए।`,
+  },
+  q_paid_but_due: {
+    hinglish: (p) => `${p.total} poora mil gaya, to "baaki ${p.date} tak" kis cheez ka? Sahi kya hai?`,
+    english: (p) => `${p.total} was paid in full, so what is "due by ${p.date}"? Which is right?`,
+    hindi: (p) => `${p.total} पूरा मिल गया, तो "बाकी ${p.date} तक" किस चीज़ का? सही क्या है?`,
+  },
+  q_customer: {
+    hinglish: (p) => `${p.balance} baaki kis customer ka hai? Naam bataiye.`,
+    english: (p) => `Which customer owes the ${p.balance}? Please tell me the name.`,
+    hindi: (p) => `${p.balance} बाकी किस कस्टमर का है? नाम बताइए।`,
+  },
+  q_paid_is_total: {
+    hinglish: (p) => `${p.amount} poora total tha (aur poora mila)?`,
+    english: (p) => `Was ${p.amount} the full total (and fully paid)?`,
+    hindi: (p) => `${p.amount} पूरा टोटल था (और पूरा मिला)?`,
+  },
+  q_rate_after_qty: {
+    hinglish: (p) => `Quantity ${p.qty} kar di. Rate ${p.rate} hi hai? To total ${p.total} hoga.`,
+    english: (p) => `Quantity changed to ${p.qty}. Is the rate still ${p.rate}? Then the total is ${p.total}.`,
+    hindi: (p) => `पीस ${p.qty} कर दिए। रेट ${p.rate} ही है? तो टोटल ${p.total} होगा।`,
+  },
+  q_full_after_partial: {
+    hinglish: (p) => `Aapne "Kuch baaki hai" dabaya, par ${p.amount} to poora total hai. Poora mil gaya?`,
+    english: (p) => `You tapped "Some is due", but ${p.amount} is the full total. Was it fully paid?`,
+    hindi: (p) => `आपने "कुछ बाकी है" दबाया, पर ${p.amount} तो पूरा टोटल है। पूरा मिल गया?`,
+  },
+  q_number_which: {
+    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi likha tha. ${p.n} kya hai: quantity, rate ya payment?`,
+    english: (p) => `${p.line}\nYou also wrote ${p.n}. What is ${p.n}: quantity, rate or payment?`,
+    hindi: (p) => `${p.line}\nआपने ${p.n} भी लिखा था। ${p.n} क्या है: पीस, रेट या पेमेंट?`,
+  },
+  q_unused_number: {
+    hinglish: (p) => `Aapne ${p.n} likha tha. Yeh kis sale ka aur kya hai? Likh ke bataiye.`,
+    english: (p) => `You wrote ${p.n}. Which sale is it for, and what is it? Please type it.`,
+    hindi: (p) => `आपने ${p.n} लिखा था। यह किस सेल का और क्या है? लिखकर बताइए।`,
+  },
+  orWord: { hinglish: () => " ya ", english: () => " or ", hindi: () => " या " },
+
+  // ----- answers to questions -----
+  askAmount: {
+    hinglish: () => "Kitna mila? Sirf amount likhiye (jaise 2000).",
+    english: () => "How much was paid? Just type the amount (like 2000).",
+    hindi: () => "कितना मिला? सिर्फ़ अमाउंट लिखिए (जैसे 2000)।",
+  },
+  askAmountAgain: {
+    hinglish: () => "Theek hai. Kitna mila? Sirf amount likhiye (jaise 1500).",
+    english: () => "OK. How much was paid? Just type the amount (like 1500).",
+    hindi: () => "ठीक है। कितना मिला? सिर्फ़ अमाउंट लिखिए (जैसे 1500)।",
+  },
+  numberOnly: {
+    hinglish: () => "Sirf number likhiye (jaise 4).",
+    english: () => "Just type the number (like 4).",
+    hindi: () => "सिर्फ़ नंबर लिखिए (जैसे 4)।",
+  },
+  numberWhich: {
+    hinglish: (p) => `${p.n} kya hai: quantity, rate ya payment?`,
+    english: (p) => `What is ${p.n}: quantity, rate or payment?`,
+    hindi: (p) => `${p.n} क्या है: पीस, रेट या पेमेंट?`,
+  },
+  numberWhichMulti: {
+    hinglish: (p) => `${p.n} kis sale ka hai aur kya hai? Jaise: "sale 2 quantity ${p.n}"`,
+    english: (p) => `Which sale is ${p.n} for, and what is it? Like: "sale 2 quantity ${p.n}"`,
+    hindi: (p) => `${p.n} किस सेल का है और क्या है? जैसे: "सेल 2 पीस ${p.n}"`,
+  },
+
+  // ----- Badlo (edit) -----
+  editBody: {
+    hinglish: () => 'Kya badalna hai? Neeche "Chuniye" dabaiye.\nYa poori baat likh dijiye, jaise: 2000 mila, baaki 5 tarikh tak',
+    english: () => 'What do you want to change? Tap "Choose" below.\nOr type the whole correction, like: got 2000, rest by the 5th',
+    hindi: () => 'क्या बदलना है? नीचे "चुनिए" दबाइए।\nया पूरी बात लिख दीजिए, जैसे: 2000 मिले, बाकी 5 तारीख तक',
+  },
+  editFallback: {
+    hinglish: () => "Kya badalna hai? Likhiye: product, quantity, rate, customer, payment ya cancel.\nYa poori baat likh dijiye, jaise: 2000 mila, baaki 5 tarikh tak",
+    english: () => "What do you want to change? Type: product, quantity, rate, customer, payment or cancel.\nOr type the whole correction, like: got 2000, rest by the 5th",
+    hindi: () => "क्या बदलना है? लिखिए: प्रोडक्ट, पीस, रेट, कस्टमर, पेमेंट या कैंसल।\nया पूरी बात लिख दीजिए, जैसे: 2000 मिले, बाकी 5 तारीख तक",
+  },
+  editSaleBody: {
+    hinglish: (p) => `Sale ${p.n}: ${p.line}\nIsme kya badalna hai?`,
+    english: (p) => `Sale ${p.n}: ${p.line}\nWhat do you want to change in it?`,
+    hindi: (p) => `सेल ${p.n}: ${p.line}\nइसमें क्या बदलना है?`,
+  },
+  askProduct: { hinglish: () => "Kaunsa product?", english: () => "Which product?", hindi: () => "कौन सा प्रोडक्ट?" },
+  needRateFirst: {
+    hinglish: () => "Pehle rate ya total bataiye.",
+    english: () => "Please give the rate or the total first.",
+    hindi: () => "पहले रेट या टोटल बताइए।",
+  },
+  askEditQuantity: {
+    hinglish: (p) => `Kitne ${p.item} the? Sirf number likhiye.`,
+    english: (p) => `How many ${p.item} were there? Just type the number.`,
+    hindi: (p) => `कितने ${p.item} थे? सिर्फ़ नंबर लिखिए।`,
+  },
+  askEditRate: {
+    hinglish: (p) => `Ek ${p.item} ka rate kitna hai? Sirf number likhiye (jaise 200).`,
+    english: (p) => `What is the rate for one ${p.item}? Just type the number (like 200).`,
+    hindi: (p) => `एक ${p.item} का रेट कितना है? सिर्फ़ नंबर लिखिए (जैसे 200)।`,
+  },
+  askEditCustomer: {
+    hinglish: () => "Customer ka naam likhiye.",
+    english: () => "Type the customer's name.",
+    hindi: () => "कस्टमर का नाम लिखिए।",
+  },
+
+  // ----- language choice -----
+  langAsk: same("Bot kis bhasha mein baat kare?\nWhich language should the bot use?\nबॉट किस भाषा में बात करे?"),
+  langAskFallback: same("English / Hinglish / हिंदी likhiye (type one)"),
+  langSet: {
+    hinglish: () => 'Theek hai, ab main Hinglish mein baat karunga 👍\n(Bhasha badalni ho to "language" likhiye.)',
+    english: () => 'OK, I will reply in English 👍\n(To change the language, type "language".)',
+    hindi: () => 'ठीक है, अब मैं हिंदी में बात करूँगा 👍\n(भाषा बदलनी हो तो "भाषा" लिखिए।)',
+  },
+
+  // ----- fallbacks (if buttons can't be shown, the user types instead) -----
+  fbItem: { hinglish: () => "(Naam likh ke bhejiye)", english: () => "(Type the name)", hindi: () => "(नाम लिखकर भेजिए)" },
+  fbPayment: {
+    hinglish: () => '("poora" ya amount likhiye, jaise 2000)',
+    english: () => '(type "full" or the amount, like 2000)',
+    hindi: () => '("पूरा" या अमाउंट लिखिए, जैसे 2000)',
+  },
+  fbPaidButDue: {
+    hinglish: () => '("poora" ya kitna mila likhiye)',
+    english: () => '(type "full" or how much was paid)',
+    hindi: () => '("पूरा" या कितना मिला लिखिए)',
+  },
+  fbRate: {
+    hinglish: () => "(Haan likhiye, ya sahi rate/total likhiye)",
+    english: () => "(Type yes, or the correct rate/total)",
+    hindi: () => "(हाँ लिखिए, या सही रेट/टोटल लिखिए)",
+  },
+  fbWhich: {
+    hinglish: () => "(quantity, rate ya payment likhiye)",
+    english: () => "(type quantity, rate or payment)",
+    hindi: () => "(पीस, रेट या पेमेंट लिखिए)",
+  },
+  fbYesNo: { hinglish: () => "(Haan ya nahi likhiye)", english: () => "(Type yes or no)", hindi: () => "(हाँ या नहीं लिखिए)" },
+
+  // ----- button titles (max 20 characters) and list rows (max 24) -----
+  btnSave: { hinglish: () => "✅ Save", english: () => "✅ Save", hindi: () => "✅ सेव करें" },
+  btnEdit: { hinglish: () => "✏️ Badlo", english: () => "✏️ Change", hindi: () => "✏️ बदलें" },
+  btnPaidFull: { hinglish: () => "Poora mila", english: () => "Fully paid", hindi: () => "पूरा मिला" },
+  btnPaidPart: { hinglish: () => "Kuch baaki hai", english: () => "Some is due", hindi: () => "कुछ बाकी है" },
+  btnPaidNone: { hinglish: () => "Kuch nahi mila", english: () => "Nothing paid", hindi: () => "कुछ नहीं मिला" },
+  btnQuantity: { hinglish: () => "Quantity", english: () => "Quantity", hindi: () => "पीस" },
+  btnRate: { hinglish: () => "Rate", english: () => "Rate", hindi: () => "रेट" },
+  btnPayment: { hinglish: () => "Payment", english: () => "Payment", hindi: () => "पेमेंट" },
+  btnKeepRate: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },
+  btnKeepTotal: { hinglish: (p) => `Total ${p.amount} hi`, english: (p) => `Total ${p.amount} ok`, hindi: (p) => `टोटल ${p.amount} ही` },
+  btnYesTotal: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },
+  btnNo: { hinglish: () => "Nahi", english: () => "No", hindi: () => "नहीं" },
+  btnYesFull: { hinglish: () => "Haan, poora mila", english: () => "Yes, fully paid", hindi: () => "हाँ, पूरा मिला" },
+  btnNoChangeAmount: { hinglish: () => "Nahi, amount badlo", english: () => "No, change amount", hindi: () => "नहीं, अमाउंट बदलें" },
+  menuItems: { hinglish: () => "Item chuniye", english: () => "Choose item", hindi: () => "आइटम चुनिए" },
+  menuChoose: { hinglish: () => "Chuniye", english: () => "Choose", hindi: () => "चुनिए" },
+  fieldProduct: { hinglish: () => "Product", english: () => "Product", hindi: () => "प्रोडक्ट" },
+  fieldQuantity: { hinglish: () => "Quantity", english: () => "Quantity", hindi: () => "पीस" },
+  fieldRate: { hinglish: () => "Rate", english: () => "Rate", hindi: () => "रेट" },
+  fieldCustomer: { hinglish: () => "Customer", english: () => "Customer", hindi: () => "कस्टमर" },
+  fieldPayment: { hinglish: () => "Payment", english: () => "Payment", hindi: () => "पेमेंट" },
+  fieldCancel: { hinglish: () => "Poori entry cancel karo", english: () => "Cancel whole entry", hindi: () => "पूरी एंट्री कैंसल करें" },
+  saleRow: { hinglish: (p) => `Sale ${p.n}: ${p.item}`, english: (p) => `Sale ${p.n}: ${p.item}`, hindi: (p) => `सेल ${p.n}: ${p.item}` },
+  langEnglish: same("English"),
+  langHinglish: same("Hinglish"),
+  langHindi: same("हिंदी"),
+} satisfies Record<string, Entry>;
+
+export type MsgKey = keyof typeof M;
+export const ALL_KEYS = Object.keys(M) as MsgKey[];
+
+/** A message in the user's language. */
+export function t(lang: Lang, key: MsgKey, p: Params = {}): Localized {
+  return (M[key][lang] ?? M[key].hinglish)(p) as Localized;
+}
+
+/** Data shown exactly as stored (product / customer names). NOT for reply text. */
+export function data(s: string): Localized {
+  return s as Localized;
+}
+
+/** Join localized pieces (e.g. a notice + a question) with blank lines. */
+export function paras(...parts: (Localized | "")[]): Localized {
+  return parts.filter(Boolean).join("\n\n") as Localized;
+}
+export function lines(...parts: (Localized | "")[]): Localized {
+  return parts.filter(Boolean).join("\n") as Localized;
+}
+/** Join localized pieces directly (e.g. "Sale 2: " + a question). */
+export function cat(...parts: (Localized | "")[]): Localized {
+  return parts.join("") as Localized;
+}
+
+// ---------------------------------------------------------------------
+// Formatting (money, dates, sale summaries)
+// ---------------------------------------------------------------------
+
+/** ₹1,50,000 (Indian grouping). Paise (2 digits) only when there are any. */
+export function rupees(n: number): string {
+  const digits = Math.round(n * 100) % 100 !== 0 ? 2 : 0;
+  return "₹" + new Intl.NumberFormat("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+}
+
+/** "30 Nov" (Hinglish/English) or "30 नवंबर" (Hindi) */
+export function shortDate(lang: Lang, iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (isNaN(d.getTime())) return iso;
+  if (lang === "hindi") return d.toLocaleDateString("hi-IN-u-nu-latn", { day: "numeric", month: "long", timeZone: "UTC" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+const W = {
+  total: { hinglish: "total", english: "total", hindi: "टोटल" },
+  got: { hinglish: "mila", english: "received", hindi: "मिले" },
+  due: { hinglish: "baaki", english: "due", hindi: "बाकी" },
+  fullyPaid: { hinglish: "poora mila", english: "fully paid", hindi: "पूरा मिला" },
+  nothingPaid: { hinglish: "kuch nahi mila", english: "nothing received", hindi: "कुछ नहीं मिला" },
+  note: { hinglish: "Note", english: "Note", hindi: "नोट" },
+  sale: { hinglish: "Sale", english: "Sale", hindi: "सेल" },
+  sales: { hinglish: "sales", english: "sales", hindi: "सेल" },
+} as const;
+
+/** Two-line summary of one sale, used in confirmations */
+export function saleLine(lang: Lang, s: Sale): Localized {
+  const who = s.customer_name ? `, ${s.customer_name}` : "";
+  const rate = s.unit_price != null ? ` @ ${rupees(s.unit_price)}` : "";
+  let money = `${rupees(s.total ?? 0)} ${W.total[lang]}`;
+  if (s.balance_due && s.balance_due > 0) {
+    const due = s.due_date ? ` (${shortDate(lang, s.due_date)})` : "";
+    const paid = s.amount_paid === 0 ? W.nothingPaid[lang] : `${rupees(s.amount_paid ?? 0)} ${W.got[lang]}`;
+    money += `, ${paid}, ${rupees(s.balance_due)} ${W.due[lang]}${due}`;
+  } else {
+    money += `, ${W.fullyPaid[lang]} ✅`;
+  }
+  const note = s.notes ? `\n${W.note[lang]}: ${s.notes}` : "";
+  return `${s.quantity} ${s.item_name}${rate}${who}\n${money}${note}` as Localized;
+}
+
+/** One short line, e.g. "4 Bottle @ ₹200 = ₹800, Verma ji, ₹500 mila" */
+export function shortLine(lang: Lang, s: Sale): Localized {
+  let line = `${s.quantity ?? "?"} ${s.item_name ?? "?"}`;
+  if (s.unit_price != null) line += ` @ ${rupees(s.unit_price)}`;
+  if (s.total != null) line += ` = ${rupees(s.total)}`;
+  if (s.customer_name) line += `, ${s.customer_name}`;
+  if (s.amount_paid != null && s.total != null) {
+    line += s.amount_paid >= s.total ? `, ${W.fullyPaid[lang]}`
+      : s.amount_paid === 0 ? `, ${W.nothingPaid[lang]}`
+      : `, ${rupees(s.amount_paid)} ${W.got[lang]}`;
+  }
+  return line as Localized;
+}
+
+/** Full confirmation: summary + the instruction line */
+export function confirmationText(lang: Lang, sales: Sale[], footer: Localized): Localized {
+  if (sales.length === 1) return `${W.sale[lang]}: ${saleLine(lang, sales[0])}\n\n${footer}` as Localized;
+  const list = sales.map((s, i) => `${i + 1}. ${saleLine(lang, s)}`).join("\n\n");
+  return `${sales.length} ${W.sales[lang]}:\n\n${list}\n\n${footer}` as Localized;
+}

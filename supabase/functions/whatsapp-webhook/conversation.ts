@@ -10,6 +10,11 @@
 // kept for audit. Each button carries the row id, so a tap on an old
 // button is detected and refused instead of changing the wrong entry.
 //
+// Language: every text comes from messages.ts in the user's language
+// (users.language). Questions are stored as message key + values and turned
+// into text only when shown, so a waiting entry can be re-shown after a
+// language change.
+//
 // "✅ Save" only marks the entry "confirmed"; writing the actual sale and
 // reducing stock is Stage 4.
 // =====================================================================
@@ -17,24 +22,40 @@
 import { supabase } from "./db.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  checkSale, confirmationText, correctEntries, extractEntries, guardCorrection, keepStatedNumbers,
+  checkSale, correctEntries, extractEntries, guardCorrection, keepStatedNumbers,
   mentionsProductAndQuantity, numbersIn, unusedNumbers,
-  type Item, type QuestionKind, type RawEntry, rupees, type Sale, saleLine, shortLine,
+  type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
 import { GeminiBusyError } from "./gemini.ts";
+import {
+  cat, confirmationText, data, type Lang, LANGS, lines, type Localized, type MsgKey, paras, rupees,
+  saleLine, shortDate, shortLine, t,
+} from "./messages.ts";
 
-export type User = { id: number; name: string; role: string };
+export type User = {
+  id: number; name: string; role: string;
+  language?: Lang; language_chosen?: boolean;
+  // deno-lint-ignore no-explicit-any
+  held_message?: any; // first message, kept while the user picks a language
+};
+
+// A question: which message asks it (key) and its values (params).
+// Raised either by checkSale or by the conversation itself (a "conflict"),
+// when an answer would otherwise silently change or contradict something.
+interface Conflict {
+  index: number; kind: QuestionKind; key: MsgKey; params: Record<string, string | number>;
+  old_rate?: number; old_total?: number; // rate_after_qty: values shown before the quantity changed
+  value?: number;                        // number_which: the typed number we're asking about
+  option_ids?: number[];                 // item: the products offered as buttons/list
+}
 
 // What we keep in pending_entries.extracted_json
 interface PendingState {
   entries: RawEntry[];          // the sale(s), only values the user actually stated
   sales: Sale[];                // after our code checks (what the user was shown)
-  // option_ids: for an "item" question, the products offered as buttons/list.
-  // old_rate / old_total: for "rate_after_qty", the values shown before the quantity changed.
-  question: (Conflict & { option_ids?: number[] }) | null;
+  question: Conflict | null;
   // What the bot is waiting for: a question kind, "payment_amount" (after
-  // "Kuch baaki hai"), "edit" (after "Badlo"), or "confirm".
-  // value: for "number_which", the bare number we're asking about
+  // "Kuch baaki hai"), "edit" / "edit_*" (after "Badlo"), "number_which", or "confirm".
   asked: { kind: string; index: number; value?: number };
   editing?: boolean;            // true after "Badlo": the next change shows "Badla: ..." first
   shown: string;                // last text shown to the user (context for Gemini)
@@ -45,10 +66,6 @@ interface PendingState {
 }
 interface PendingRow { id: number; extracted_json: PendingState; created_at: string }
 
-// A question raised by the conversation itself (not by checkSale), when an answer
-// would otherwise silently change or contradict something.
-interface Conflict { index: number; kind: QuestionKind; text: string; old_rate?: number; old_total?: number; value?: number }
-
 // Which channel a sale belongs to, from who sent it (CLAUDE.md rule)
 const DEFAULT_CHANNEL: Record<string, string> = {
   owner: "owner_direct",
@@ -56,60 +73,84 @@ const DEFAULT_CHANNEL: Record<string, string> = {
   accounts: "walk_in",
 };
 
-// Entry types that come in later stages, and owner-only types
-const LATER_STAGE: Record<string, string> = {
-  stock_received: "Stock aane ki entry",
-  expense: "Kharcha (expense) entry",
-  payment_received: "Payment aane ki entry",
-  stock_correction: "Stock count sahi karna",
-  question: "Report ke sawaal",
-  setup: "Item / price setup",
+// Entry types that come in later stages (their label in messages.ts), and owner-only types
+const LATER_STAGE: Record<string, MsgKey> = {
+  stock_received: "label_stock_received",
+  expense: "label_expense",
+  payment_received: "label_payment_received",
+  stock_correction: "label_stock_correction",
+  question: "label_question",
+  setup: "label_setup",
 };
 const OWNER_ONLY = ["stock_correction", "question", "setup"];
-const EXAMPLE = '"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"';
-const SORRY = "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.";
-const BUSY = "AI abhi busy hai 🙏 1-2 minute baad message dobara bhejiye.";
 
-// Typed backups for the buttons
+// Typed backups for the buttons (any language)
 const YES = new Set(["1", "haan", "han", "ha", "haa", "haan ji", "haanji", "ji", "ji haan", "yes", "y", "ok", "okay", "okk",
   "save", "sahi", "sahi hai", "theek", "thik", "theek hai", "thik hai", "done", "confirm", "✅", "👍",
-  "हाँ", "हां", "हा", "जी", "जी हाँ", "ठीक", "ठीक है", "सही", "सही है"]);
+  "हाँ", "हां", "हा", "जी", "जी हाँ", "ठीक", "ठीक है", "सही", "सही है", "सेव"]);
 const NO = new Set(["2", "nahi", "nahin", "nai", "na", "no", "n", "badlo", "badal do", "badalna", "edit", "change", "galat",
-  "नहीं", "नही", "ना", "बदलो", "गलत", "✏️"]);
+  "नहीं", "नही", "ना", "बदलो", "बदलें", "बदलना", "गलत", "✏️"]);
+
+// Typed words that open the language choice, and language names
+const LANG_WORDS = new Set(["language", "lang", "bhasha", "bhaasha", "भाषा"]);
+const LANG_NAMES: Record<string, Lang> = {
+  english: "english", angrezi: "english", "अंग्रेज़ी": "english", "अंग्रेजी": "english",
+  hinglish: "hinglish",
+  hindi: "hindi", "हिंदी": "hindi", "हिन्दी": "hindi",
+};
 
 // Questions where a plain number is the answer (handled in code, no AI)
 const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid"];
 
-// After "Badlo": a menu (no numbered-looking examples, so "4" can't be mistaken for option 4)
-const EDIT_BODY = 'Kya badalna hai? Neeche "Chuniye" dabaiye.\nYa poori baat likh dijiye, jaise: 2000 mila, baaki 5 tarikh tak';
-const EDIT_FIELDS: { key: string; title: string; words: string[] }[] = [
-  { key: "product", title: "Product", words: ["product", "item", "saman", "maal", "प्रोडक्ट", "आइटम"] },
-  { key: "quantity", title: "Quantity", words: ["quantity", "qty", "kitne", "piece", "pcs", "मात्रा", "कितने"] },
-  { key: "rate", title: "Rate", words: ["rate", "price", "daam", "दाम", "रेट"] },
-  { key: "customer", title: "Customer", words: ["customer", "naam", "grahak", "कस्टमर", "नाम"] },
-  { key: "payment", title: "Payment", words: ["payment", "paisa", "paise", "पेमेंट"] },
-  { key: "cancel", title: "Poori entry cancel karo", words: ["cancel", "cancel karo", "hatao", "रद्द", "कैंसल"] },
+// The Badlo menu (no numbered-looking examples, so "4" can't be mistaken for option 4)
+const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
+  { key: "product", title: "fieldProduct", words: ["product", "item", "saman", "maal", "प्रोडक्ट", "आइटम"] },
+  { key: "quantity", title: "fieldQuantity", words: ["quantity", "qty", "kitne", "piece", "pcs", "मात्रा", "कितने", "पीस"] },
+  { key: "rate", title: "fieldRate", words: ["rate", "price", "daam", "दाम", "रेट"] },
+  { key: "customer", title: "fieldCustomer", words: ["customer", "naam", "grahak", "कस्टमर", "नाम"] },
+  { key: "payment", title: "fieldPayment", words: ["payment", "paisa", "paise", "पेमेंट"] },
+  { key: "cancel", title: "fieldCancel", words: ["cancel", "cancel karo", "hatao", "रद्द", "कैंसल", "कैंसल करें"] },
 ];
+
+const langOf = (u: User): Lang => (u.language && LANGS.includes(u.language) ? u.language : "hinglish");
 
 // ---------------------------------------------------------------------
 // Entry point: a message from a registered user (already logged).
 // ---------------------------------------------------------------------
 // deno-lint-ignore no-explicit-any
-export async function handleUserMessage(user: User, from: string, msg: any) {
+export async function handleUserMessage(user: User, from: string, msg: any): Promise<unknown> {
+  const lang = langOf(user);
+  const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
+  const text: string = (msg.text?.body ?? "").trim();
+  const word = normalize(text);
+
+  // Language buttons work at any time
+  if (msg.type === "interactive" && String(tapped?.id ?? "").startsWith("lang:")) {
+    return await chooseLanguage(user, from, String(tapped.id).slice(5));
+  }
+  // First contact: ask the language first; keep the message and handle it after the choice
+  if (!user.language_chosen) {
+    if (msg.type === "text" && LANG_NAMES[word]) return await chooseLanguage(user, from, LANG_NAMES[word]);
+    if (["text", "audio", "image"].includes(msg.type)) {
+      await supabase.from("users").update({ held_message: msg }).eq("id", user.id);
+    }
+    return await askLanguage(user, from);
+  }
+  // "language" typed at any time
+  if (msg.type === "text" && LANG_WORDS.has(word)) return await askLanguage(user, from);
+
   const pending = await getAwaiting(user.id);
 
   // Button tap or list choice
   if (msg.type === "interactive") {
-    const reply = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
-    if (reply?.id) return await handleChoice(user, from, String(reply.id), pending);
-    return await sendText(from, `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${EXAMPLE}`, user.id);
+    if (tapped?.id) return await handleChoice(user, from, String(tapped.id), pending);
+    return await sendText(from, t(lang, "notUnderstood", { ex: t(lang, "example") }), user.id);
   }
 
   // Voice notes come in step 3.4, photos in 3.5
-  const text: string = (msg.text?.body ?? "").trim();
   if (msg.type !== "text" || !text) {
-    const what = msg.type === "audio" ? "Voice note" : msg.type === "image" ? "Photo" : "Yeh message";
-    return await sendText(from, `${what} abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n${EXAMPLE}`, user.id);
+    const key: MsgKey = msg.type === "audio" ? "mediaAudio" : msg.type === "image" ? "mediaImage" : "mediaOther";
+    return await sendText(from, t(lang, key, { ex: t(lang, "example") }), user.id);
   }
 
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
@@ -117,18 +158,55 @@ export async function handleUserMessage(user: User, from: string, msg: any) {
 }
 
 // ---------------------------------------------------------------------
+// Language choice
+// ---------------------------------------------------------------------
+async function askLanguage(user: User, from: string) {
+  const lang = langOf(user);
+  await sendButtons(from, t(lang, "langAsk"), [
+    { id: "lang:english", title: t(lang, "langEnglish") },
+    { id: "lang:hinglish", title: t(lang, "langHinglish") },
+    { id: "lang:hindi", title: t(lang, "langHindi") },
+  ], user.id, lines(t(lang, "langAsk"), t(lang, "langAskFallback")), t(lang, "langAsk"));
+}
+
+async function chooseLanguage(user: User, from: string, code: string): Promise<unknown> {
+  if (!LANGS.includes(code as Lang)) return await sendText(from, t(langOf(user), "sorry"), user.id);
+  const lang = code as Lang;
+  const held = user.held_message;
+  const { error } = await supabase.from("users")
+    .update({ language: lang, language_chosen: true, held_message: null }).eq("id", user.id);
+  if (error) {
+    console.error("Could not save language:", error);
+    return await sendText(from, t(lang, "sorry"), user.id);
+  }
+  const updated: User = { ...user, language: lang, language_chosen: true, held_message: null };
+  await sendText(from, t(lang, "langSet"), user.id);
+
+  // The first message that was waiting for this choice: handle it now
+  if (held) return await handleUserMessage(updated, from, held);
+
+  // An entry that was waiting: show its current step again, in the new language
+  const pending = await getAwaiting(user.id);
+  if (pending) {
+    const s = pending.extracted_json;
+    await present(updated, from, { ...s, conflict: s.question }, pending, await loadItems() ?? []);
+  }
+}
+
+// ---------------------------------------------------------------------
 // A brand-new message (nothing waiting)
 // ---------------------------------------------------------------------
-async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: string) {
+async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "") {
+  const lang = langOf(user);
   const items = await loadItems();
-  if (!items) return await sendText(from, SORRY, user.id);
+  if (!items) return await sendText(from, t(lang, "sorry"), user.id);
 
   let entries: RawEntry[];
   try {
     entries = keepStatedNumbers(await extractEntries([{ text }], { userName: user.name, role: user.role, items }), text);
   } catch (err) {
     console.error("Extraction failed:", err);
-    return await sendText(from, err instanceof GeminiBusyError ? BUSY : SORRY, user.id);
+    return await sendText(from, t(lang, err instanceof GeminiBusyError ? "busy" : "sorry"), user.id);
   }
   console.log("Extracted:", JSON.stringify(entries));
 
@@ -137,39 +215,38 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
 
   if (sales.length === 0) {
     const first = others[0]?.entry_type ?? "unknown";
-    let reply: string;
-    if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = "Yeh sirf owner kar sakte hain.";
-    else if (LATER_STAGE[first]) reply = `${LATER_STAGE[first]} jaldi aayegi. Abhi sirf sale bhej sakte hain, jaise:\n${EXAMPLE}`;
-    else reply = `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${EXAMPLE}`;
-    return await sendText(from, prefix + reply, user.id);
+    const ex = t(lang, "example");
+    let reply: Localized;
+    if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = t(lang, "ownerOnly");
+    else if (LATER_STAGE[first]) reply = t(lang, "laterStage", { what: t(lang, LATER_STAGE[first]), ex });
+    else reply = t(lang, "notUnderstood", { ex });
+    return await sendText(from, paras(prefix, reply), user.id);
   }
 
-  const note = others.length ? "(Is message mein sale ke alawa bhi kuch tha; woh abhi save nahi hoga.)\n\n" : "";
+  const note = others.length ? t(lang, "otherEntriesNote") : "";
   await present(user, from, {
     entries: sales, original_text: text, replies: [], source_message_ids: [waId],
-    conflict: unusedNumberQuestion(text, sales, items, user),
-  }, null, items, prefix + note);
+    conflict: unusedNumberQuestion(text, sales),
+  }, null, items, paras(prefix, note));
 }
 
 // HARD RULE: a typed number that ended up nowhere is asked about, never dropped silently
-function unusedNumberQuestion(text: string, entries: RawEntry[], items: Item[], user: User): Conflict | null {
+function unusedNumberQuestion(text: string, entries: RawEntry[]): Conflict | null {
   const unused = unusedNumbers(text, entries);
   if (!unused.length) return null;
   const n = unused[0];
   console.log(`Typed number(s) ${JSON.stringify(unused)} not used: asking`);
-  if (entries.length > 1) {
-    return { index: 0, kind: "unused_number", text: `Aapne ${n} likha tha. Yeh kis sale ka aur kya hai? Likh ke bataiye.` };
-  }
-  const sale = checkSale(entries[0], items, DEFAULT_CHANNEL[user.role] ?? "owner_direct", user.role === "owner").sale;
-  return { index: 0, kind: "number_which", value: n, text: `${shortLine(sale)}\nAapne ${n} bhi likha tha. ${n} kya hai: quantity, rate ya payment?` };
+  if (entries.length > 1) return { index: 0, kind: "unused_number", key: "q_unused_number", params: { n } };
+  return { index: 0, kind: "number_which", key: "q_number_which", params: { n }, value: n };
 }
 
 // HARD RULE: a message that names its own product + quantity is a NEW sale. The waiting
 // entry is cancelled (only if still waiting) and the user is told exactly what was cancelled.
 async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string) {
-  const old = (pending.extracted_json.sales ?? []).map((s) => shortLine(s)).join("; ");
+  const lang = langOf(user);
+  const old = (pending.extracted_json.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
   const cancelled = await cancelIfWaiting(pending.id);
-  const note = cancelled ? `Pichli entry (${old}) save nahi hui thi, cancel kar di.\n\n` : "";
+  const note = cancelled ? t(lang, "cancelledPrevious", { old }) : "";
   console.log(`New sale while pending ${pending.id} was waiting: ${cancelled ? "cancelled it" : "it was already finished"}`);
   return await startNewEntry(user, from, text, waId, note);
 }
@@ -178,6 +255,7 @@ async function replaceWithNewSale(user: User, from: string, pending: PendingRow,
 // Typed reply while an entry is waiting
 // ---------------------------------------------------------------------
 async function handleReplyText(user: User, from: string, text: string, waId: string, pending: PendingRow) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   const word = normalize(text);
   const qk = state.question?.kind;
@@ -204,7 +282,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     return await present(user, from, withReply(state, entries, text, waId), pending, await loadItems() ?? []);
   }
   if (asked === "edit_quantity" || asked === "edit_rate") {
-    if (num == null) return await sendText(from, "Sirf number likhiye (jaise 4).", user.id);
+    if (num == null) return await sendText(from, t(lang, "numberOnly"), user.id);
     return await applyNumber(user, from, pending, asked === "edit_quantity" ? "quantity" : "rate", num, text, waId);
   }
   if (asked === "number_which") {
@@ -235,7 +313,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
       // Contradiction: "Kuch baaki hai" was tapped, but the full total was typed. Ask.
       return await present(user, from, {
         ...withReply(state, entries, text, waId),
-        conflict: { index: idx, kind: "full_after_partial", text: `Aapne "Kuch baaki hai" dabaya, par ${rupees(num)} to poora total hai. Poora mil gaya?` },
+        conflict: { index: idx, kind: "full_after_partial", key: "q_full_after_partial", params: { amount: rupees(num) } },
       }, pending, await loadItems() ?? []);
     } else { e.amount_paid = num; e.fully_paid = false; userGavePayment(e); } // payment, payment_amount, overpaid
     const r = await present(user, from, withReply(state, entries, text, waId), pending, await loadItems() ?? [], "", true);
@@ -249,7 +327,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
 
   // 3. Anything else: ask Gemini to apply it to the waiting entry
   const items = await loadItems();
-  if (!items) return await sendText(from, SORRY, user.id);
+  if (!items) return await sendText(from, t(lang, "sorry"), user.id);
   let result;
   try {
     result = await correctEntries([{ text }], {
@@ -260,7 +338,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     });
   } catch (err) {
     console.error("Correction failed:", err);
-    return await sendText(from, err instanceof GeminiBusyError ? BUSY : SORRY, user.id);
+    return await sendText(from, t(lang, err instanceof GeminiBusyError ? "busy" : "sorry"), user.id);
   }
   console.log("Correction:", JSON.stringify(result));
 
@@ -273,7 +351,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   const sales = result.entries.filter((e) => e.entry_type === "sale");
   if (sales.length === 0) {
     const cancelled = await cancelIfWaiting(pending.id);
-    return await sendText(from, cancelled ? "Theek hai, entry cancel kar di. Nayi entry bhejiye." : "Yeh entry pehle hi save ho chuki hai ✅", user.id);
+    return await sendText(from, t(lang, cancelled ? "entryCancelled" : "alreadySaved"), user.id);
   }
   // Code checks on what Gemini returned:
   //  a. only numbers the user typed in this reply may change; nothing may disappear
@@ -287,7 +365,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   //  c. a changed quantity must never silently change the rate
   const { entries, conflict } = reconcile(state.entries, state.sales, guarded);
   //  d. every number typed in this reply must be used, or asked about
-  const ask = conflict ?? unusedNumberQuestion(text, entries, items, user);
+  const ask = conflict ?? unusedNumberQuestion(text, entries);
   const r = await present(user, from, { ...withReply(state, entries, text, waId), conflict: ask }, pending, items, "", true);
   // The waiting entry was saved/changed meanwhile (e.g. Save tapped at the same moment):
   // handle this message as a new entry instead of editing a finished one
@@ -297,10 +375,10 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
 // The reply names the product, the quantity AND an amount itself ("10 bottle 2000"):
 // that is a full sale message, not a correction like "rate 250" or "quantity 4".
 function isWholeSale(text: string, newE: RawEntry[]): boolean {
-  const t = text.toLowerCase();
+  const tx = text.toLowerCase();
   const nums = numbersIn(text);
   return newE.some((n) =>
-    !!n.item_words && t.includes(n.item_words.toLowerCase()) &&
+    !!n.item_words && tx.includes(n.item_words.toLowerCase()) &&
     n.quantity != null && nums.has(n.quantity) &&
     [n.total, n.unit_price, n.amount_paid].some((v) => v != null && v !== n.quantity && nums.has(v))
   );
@@ -344,8 +422,8 @@ function reconcile(oldE: RawEntry[], oldS: Sale[], newE: RawEntry[]): { entries:
       } else if (s?.unit_price != null && s?.total != null) {
         n.unit_price = null; n.total = null;         // the total was stated: ask
         conflict ??= {
-          index: i, kind: "rate_after_qty", old_rate: s.unit_price, old_total: s.total,
-          text: `Quantity ${n.quantity} kar di. Rate ${rupees(s.unit_price)} hi hai? To total ${rupees(n.quantity! * s.unit_price)} hoga.`,
+          index: i, kind: "rate_after_qty", key: "q_rate_after_qty", old_rate: s.unit_price, old_total: s.total,
+          params: { qty: n.quantity!, rate: rupees(s.unit_price), total: rupees(n.quantity! * s.unit_price) },
         };
       }
     }
@@ -355,9 +433,11 @@ function reconcile(oldE: RawEntry[], oldS: Sale[], newE: RawEntry[]): { entries:
 
 // ---------------------------------------------------------------------
 // Button tap / list choice. ids look like  s:<row>  e:<row>
-//   i:<row>:<sale#>:<itemId>   p:<row>:<sale#>:full|part|none
+//   i:<row>:<sale#>:<itemId>   p:<row>:<sale#>:full|part|none   b:<row>:<sale#>:<field>
+//   n:<row>:<sale#>:quantity|rate|payment   (r, f, t: see resolveChoice)
 // ---------------------------------------------------------------------
 async function handleChoice(user: User, from: string, id: string, pending: PendingRow | null) {
+  const lang = langOf(user);
   const [kind, rowStr, idxStr, value] = id.split(":");
   const rowId = Number(rowStr);
 
@@ -365,10 +445,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (!pending || pending.id !== rowId) {
     const { data: old } = await supabase.from("pending_entries").select("status")
       .eq("id", rowId).eq("user_id", user.id).maybeSingle();
-    const reply = old?.status === "confirmed"
-      ? "Yeh entry pehle hi save ho chuki hai ✅"
-      : "Yeh purana button hai 🙏 Sabse naye message ka button dabaiye, ya nayi entry bhejiye.";
-    return await sendText(from, reply, user.id);
+    return await sendText(from, t(lang, old?.status === "confirmed" ? "alreadySaved" : "oldButton"), user.id);
   }
 
   const state = pending.extracted_json;
@@ -378,19 +455,19 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (kind === "b") return await editField(user, from, pending, idx, value);
   if (kind === "n") {
     if (state.asked.kind !== "number_which" || state.asked.value == null) {
-      return await sendText(from, "Yeh purana button hai 🙏 Sabse naye message ka button dabaiye.", user.id);
+      return await sendText(from, t(lang, "oldButtonShort"), user.id);
     }
     return await applyNumber(user, from, pending, value, state.asked.value, null, null);
   }
 
   const items = await loadItems();
-  if (!items) return await sendText(from, SORRY, user.id);
+  if (!items) return await sendText(from, t(lang, "sorry"), user.id);
   const entries = clone(state.entries);
-  if (!entries[idx]) return await sendText(from, SORRY, user.id);
+  if (!entries[idx]) return await sendText(from, t(lang, "sorry"), user.id);
 
   if (kind === "i") {
     const item = items.find((i) => i.id === Number(value));
-    if (!item) return await sendText(from, SORRY, user.id);
+    if (!item) return await sendText(from, t(lang, "sorry"), user.id);
     entries[idx].item_words = item.name;        // exact name -> code matches it directly
     entries[idx].item_candidates = [item.name];
     return await present(user, from, withReply(state, entries, `[chose ${item.name}]`, null), pending, items);
@@ -402,16 +479,15 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
     if (value === "part") {
       // Ask for the amount; the next typed number is used (see NUMBER_ANSWERS)
       await updateState(pending.id, { ...state, asked: { kind: "payment_amount", index: idx } });
-      return await sendText(from, "Kitna mila? Sirf amount likhiye (jaise 2000).", user.id);
+      return await sendText(from, t(lang, "askAmount"), user.id);
     }
     if (value === "full") { entries[idx].fully_paid = true; entries[idx].due_date = null; } // nothing left to be due
     else { entries[idx].amount_paid = 0; entries[idx].fully_paid = false; }
     userGavePayment(entries[idx]);
-    const label = value === "full" ? "[Poora mila]" : "[Kuch nahi mila]";
-    return await present(user, from, withReply(state, entries, label, null), pending, items);
+    return await present(user, from, withReply(state, entries, `[payment:${value}]`, null), pending, items);
   }
 
-  return await sendText(from, SORRY, user.id);
+  return await sendText(from, t(lang, "sorry"), user.id);
 }
 
 // Answers to the bot's own yes/no questions (tapped, or typed haan/nahi)
@@ -419,10 +495,11 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 //   f:<row>:<sale#>:yes|no       typed the full total after "Kuch baaki hai"
 //   t:<row>:<sale#>:yes|no       "500 paid" only: was ₹500 the full total?
 async function resolveChoice(user: User, from: string, pending: PendingRow, kind: string, value: string, text: string | null, waId: string | null) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   const q = state.question;
   const items = await loadItems();
-  if (!q || !items) return await sendText(from, SORRY, user.id);
+  if (!q || !items) return await sendText(from, t(lang, "sorry"), user.id);
   const entries = clone(state.entries);
   const e = entries[q.index];
   const reply = text ?? `[${kind}:${value}]`;
@@ -438,7 +515,7 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
       return await present(user, from, withReply(state, entries, reply, waId), pending, items);
     }
     await updateState(pending.id, { ...state, asked: { kind: "payment_amount", index: q.index } });
-    return await sendText(from, "Theek hai. Kitna mila? Sirf amount likhiye (jaise 1500).", user.id);
+    return await sendText(from, t(lang, "askAmountAgain"), user.id);
   }
   if (kind === "t" && q.kind === "paid_is_total") {
     if (value === "yes") {
@@ -446,11 +523,12 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
       return await present(user, from, withReply(state, entries, reply, waId), pending, items);
     }
     // Not the total: ask for the rate/total; the paid amount stays as typed
-    const text2 = `${e.quantity ?? ""} ${state.sales[q.index]?.item_name ?? ""} kis rate pe beche? (ek ka rate ya total bataiye)`.trim();
-    await updateState(pending.id, { ...state, question: { index: q.index, kind: "price", text: text2 }, asked: { kind: "price", index: q.index }, shown: text2 });
-    return await sendText(from, text2, user.id);
+    const next: Conflict = { index: q.index, kind: "price", key: "q_price", params: { qty: e.quantity ?? "", item: state.sales[q.index]?.item_name ?? "" } };
+    const shown = questionText(lang, next, items, state.sales);
+    await updateState(pending.id, { ...state, question: next, asked: { kind: "price", index: q.index }, shown });
+    return await sendText(from, shown, user.id);
   }
-  return await sendText(from, "Yeh purana button hai 🙏 Sabse naye message ka button dabaiye.", user.id);
+  return await sendText(from, t(lang, "oldButtonShort"), user.id);
 }
 
 // ---------------------------------------------------------------------
@@ -461,14 +539,15 @@ type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "s
 // Returns "race" if the previous row was no longer waiting (saved or changed by a
 // message handled at the same moment): then nothing is sent and the caller decides.
 // quietOnRace: the caller handles a "race" itself; otherwise the user is told the entry just changed.
-async function present(user: User, from: string, base: BaseState, previous: PendingRow | null, items: Item[], prefix = "", quietOnRace = false): Promise<"ok" | "race" | "error"> {
+async function present(user: User, from: string, base: BaseState, previous: PendingRow | null, items: Item[], prefix: Localized | "" = "", quietOnRace = false): Promise<"ok" | "race" | "error"> {
+  const lang = langOf(user);
   const channel = DEFAULT_CHANNEL[user.role] ?? "owner_direct";
   // Lock each user-given payment to the total it was given for. If the total later
   // changes without new payment words, checkSale ignores the old payment and asks again.
   for (const e of base.entries) {
     if (e.payment_stated && e.paid_for_total == null) {
-      const t = checkSale(e, items, channel, user.role === "owner").sale.total;
-      if (t != null) e.paid_for_total = t;
+      const total = checkSale(e, items, channel, user.role === "owner").sale.total;
+      if (total != null) e.paid_for_total = total;
     }
   }
   const checks = base.entries.map((e) => checkSale(e, items, channel, user.role === "owner"));
@@ -476,28 +555,32 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   // A conflict raised by the conversation comes first; otherwise the first checkSale question
   const { conflict, ...rest } = base;
   const qi = conflict ? conflict.index : checks.findIndex((c) => c.question);
-  const q = conflict ?? (qi >= 0 ? checks[qi].question! : null);
+  const cq = qi >= 0 && !conflict ? checks[qi].question : null;
+  const question: Conflict | null = conflict ?? (cq ? {
+    index: qi, kind: cq.kind, key: cq.key, params: cq.params,
+    ...(cq.options ? { option_ids: cq.options.map((i) => i.id) } : {}),
+  } : null);
 
   // After an edit, first show what changed: "Badla: 4 Bottle @ ₹200 = ₹800"
   const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm");
   if (wasEdit) {
     const before = previous!.extracted_json.sales ?? [];
     const changed = sales.filter((s, i) => JSON.stringify(s) !== JSON.stringify(before[i]));
-    if (changed.length) prefix = changed.map((s) => `Badla: ${shortLine(s)}`).join("\n") + "\n\n" + prefix;
+    if (changed.length) prefix = paras(lines(...changed.map((s) => t(lang, "changedLine", { line: shortLine(lang, s) }))), prefix);
   }
-
-  const label = q && checks.length > 1 ? `Sale ${qi + 1}: ` : "";
-  const shown = q ? prefix + label + q.text : prefix + confirmationText(sales, "Sahi hai to ✅ Save dabaiye, galat ho to ✏️ Badlo.");
 
   const state: PendingState = {
     ...rest,
     sales,
-    question: conflict ?? (q ? { index: qi, kind: q.kind, text: q.text, ...("options" in q && q.options ? { option_ids: q.options.map((i) => i.id) } : {}) } : null),
-    asked: q ? { kind: q.kind, index: qi, ...(conflict?.value != null ? { value: conflict.value } : {}) } : { kind: "confirm", index: -1 },
-    shown,
+    question,
+    asked: question ? { kind: question.kind, index: question.index, ...(question.value != null ? { value: question.value } : {}) } : { kind: "confirm", index: -1 },
+    shown: "",
     previous_id: previous?.id ?? null,
-    editing: false,
+    // Still in the middle of an edit if a follow-up question comes next, so the answer
+    // also starts with "Badla: ..." (e.g. "Rate ₹200 hi hai?" -> tap "Haan, ₹800")
+    editing: !!(wasEdit && question),
   };
+  state.shown = paras(prefix, stepText(lang, state, items));
 
   // New row first (its id goes into the buttons), then retire the old one
   const { data: row, error } = await supabase.from("pending_entries")
@@ -505,7 +588,7 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
     .select("id").single();
   if (error || !row) {
     console.error("Could not store pending entry:", error);
-    await sendText(from, "Maaf kijiye, abhi entry save nahi ho payi. Thodi der mein dobara bhejiye.", user.id);
+    await sendText(from, t(lang, "pendingSaveFailed"), user.id);
     return "error";
   }
   if (previous) {
@@ -515,181 +598,207 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
     if (!retired?.length) {
       console.log(`Pending ${previous.id} changed meanwhile; discarding new row ${row.id}`);
       await setStatus(row.id, "expired");
-      if (!quietOnRace) await sendText(from, "Yeh entry abhi badal gayi ya save ho gayi 🙏 Sabse naya message dekhiye.", user.id);
+      if (!quietOnRace) await sendText(from, t(lang, "raceChanged"), user.id);
       return "race";
     }
   }
-  await showStep(user, from, row.id, state, shown, items);
+  await showStep(user, from, row.id, state, prefix, items);
   return "ok";
 }
 
-// Send the question (with buttons / list where possible) or the confirmation
-async function showStep(user: User, from: string, rowId: number, state: PendingState, shown: string, items: Item[]) {
+// The text of a question, in the user's language
+function questionText(lang: Lang, q: Conflict, items: Item[], sales: Sale[]): Localized {
+  const p = { ...q.params };
+  if (q.key === "q_item_choice") {
+    p.names = items.filter((i) => q.option_ids?.includes(i.id)).map((i) => i.name).join(t(lang, "orWord"));
+  }
+  if (q.key === "q_item_unknown") p.hint = t(lang, p.owner ? "hintOwnerNewItem" : "hintStaffNewItem");
+  if (q.key === "q_paid_but_due") p.date = shortDate(lang, String(p.date_iso));
+  if (q.key === "q_number_which" && sales[q.index]) p.line = shortLine(lang, sales[q.index]);
+  return t(lang, q.key, p);
+}
+
+// The question (with "Sale 2: " if there are several sales) or the confirmation
+function stepText(lang: Lang, state: PendingState, items: Item[], typedFooter = false): Localized {
   const q = state.question;
+  if (!q) {
+    const footer = typedFooter ? t(lang, state.sales.length > 1 ? "footerTypedMulti" : "footerTyped") : t(lang, "footerButtons");
+    return confirmationText(lang, state.sales, footer);
+  }
+  const label = state.sales.length > 1 && q.key !== "askProduct" ? t(lang, "saleNo", { n: q.index + 1 }) : "";
+  return cat(label, questionText(lang, q, items, state.sales));
+}
+
+// Send the question (with buttons / list where possible) or the confirmation
+async function showStep(user: User, from: string, rowId: number, state: PendingState, prefix: Localized | "", items: Item[]) {
+  const lang = langOf(user);
+  const q = state.question;
+  const body = paras(prefix, stepText(lang, state, items));
+  const more = t(lang, "allCorrect");
+  const btn = (id: string, key: MsgKey, p: Record<string, string | number> = {}): Choice => ({ id, title: t(lang, key, p) });
 
   if (!q) {
-    const fallback = shown.replace("Sahi hai to ✅ Save dabaiye, galat ho to ✏️ Badlo.", "Save karne ke liye 1, badalne ke liye 2.");
-    return await sendButtons(from, shown, [
-      { id: `s:${rowId}`, title: "✅ Save" },
-      { id: `e:${rowId}`, title: "✏️ Badlo" },
-    ], user.id, fallback);
+    return await sendButtons(from, body, [btn(`s:${rowId}`, "btnSave"), btn(`e:${rowId}`, "btnEdit")],
+      user.id, paras(prefix, stepText(lang, state, items, true)), more);
   }
 
   if (q.kind === "item") {
     const options = items.filter((i) => q.option_ids?.includes(i.id));
-    const choices: Choice[] = options.map((i) => ({ id: `i:${rowId}:${q.index}:${i.id}`, title: i.name }));
-    const fallback = `${shown}\n${options.map((i) => i.name).join(", ")}\n(Naam likh ke bhejiye)`;
-    if (choices.length <= 3) return await sendButtons(from, shown, choices, user.id, fallback);
-    return await sendList(from, shown, "Item chuniye", choices, user.id, fallback);
+    const choices: Choice[] = options.map((i) => ({ id: `i:${rowId}:${q.index}:${i.id}`, title: data(i.name) }));
+    const fallback = lines(body, data(options.map((i) => i.name).join(", ")), t(lang, "fbItem"));
+    if (choices.length <= 3) return await sendButtons(from, body, choices, user.id, fallback, more);
+    return await sendList(from, body, t(lang, "menuItems"), choices, user.id, fallback);
   }
 
   if (q.kind === "payment") {
-    return await sendButtons(from, shown, [
-      { id: `p:${rowId}:${q.index}:full`, title: "Poora mila" },
-      { id: `p:${rowId}:${q.index}:part`, title: "Kuch baaki hai" },
-      { id: `p:${rowId}:${q.index}:none`, title: "Kuch nahi mila" },
-    ], user.id, `${shown}\n("poora" ya amount likhiye, jaise 2000)`);
+    return await sendButtons(from, body, [
+      btn(`p:${rowId}:${q.index}:full`, "btnPaidFull"),
+      btn(`p:${rowId}:${q.index}:part`, "btnPaidPart"),
+      btn(`p:${rowId}:${q.index}:none`, "btnPaidNone"),
+    ], user.id, lines(body, t(lang, "fbPayment")), more);
   }
 
   if (q.kind === "paid_but_due") {
-    return await sendButtons(from, shown, [
-      { id: `p:${rowId}:${q.index}:full`, title: "Poora mila" },
-      { id: `p:${rowId}:${q.index}:part`, title: "Kuch baaki hai" },
-    ], user.id, `${shown}\n("poora" ya kitna mila likhiye)`);
+    return await sendButtons(from, body, [
+      btn(`p:${rowId}:${q.index}:full`, "btnPaidFull"),
+      btn(`p:${rowId}:${q.index}:part`, "btnPaidPart"),
+    ], user.id, lines(body, t(lang, "fbPaidButDue")), more);
   }
 
   if (q.kind === "rate_after_qty") {
     const qty = state.entries[q.index].quantity ?? 0;
-    return await sendButtons(from, shown, [
-      { id: `r:${rowId}:${q.index}:rate`, title: `Haan, ${rupees(qty * (q.old_rate ?? 0))}` },
-      { id: `r:${rowId}:${q.index}:total`, title: `Total ${rupees(q.old_total ?? 0)} hi` },
-    ], user.id, `${shown}\n(Haan likhiye, ya sahi rate/total likhiye)`);
+    return await sendButtons(from, body, [
+      btn(`r:${rowId}:${q.index}:rate`, "btnKeepRate", { amount: rupees(qty * (q.old_rate ?? 0)) }),
+      btn(`r:${rowId}:${q.index}:total`, "btnKeepTotal", { amount: rupees(q.old_total ?? 0) }),
+    ], user.id, lines(body, t(lang, "fbRate")), more);
   }
 
   if (q.kind === "number_which") {
-    return await sendButtons(from, shown, [
-      { id: `n:${rowId}:${q.index}:quantity`, title: "Quantity" },
-      { id: `n:${rowId}:${q.index}:rate`, title: "Rate" },
-      { id: `n:${rowId}:${q.index}:payment`, title: "Payment" },
-    ], user.id, `${shown}\n(quantity, rate ya payment likhiye)`);
+    return await sendButtons(from, body, [
+      btn(`n:${rowId}:${q.index}:quantity`, "btnQuantity"),
+      btn(`n:${rowId}:${q.index}:rate`, "btnRate"),
+      btn(`n:${rowId}:${q.index}:payment`, "btnPayment"),
+    ], user.id, lines(body, t(lang, "fbWhich")), more);
   }
 
   if (q.kind === "paid_is_total") {
     const amount = state.entries[q.index].amount_paid ?? 0;
-    return await sendButtons(from, shown, [
-      { id: `t:${rowId}:${q.index}:yes`, title: `Haan, ${rupees(amount)} total` },
-      { id: `t:${rowId}:${q.index}:no`, title: "Nahi" },
-    ], user.id, `${shown}\n(Haan ya nahi likhiye)`);
+    return await sendButtons(from, body, [
+      btn(`t:${rowId}:${q.index}:yes`, "btnYesTotal", { amount: rupees(amount) }),
+      btn(`t:${rowId}:${q.index}:no`, "btnNo"),
+    ], user.id, lines(body, t(lang, "fbYesNo")), more);
   }
 
   if (q.kind === "full_after_partial") {
-    return await sendButtons(from, shown, [
-      { id: `f:${rowId}:${q.index}:yes`, title: "Haan, poora mila" },
-      { id: `f:${rowId}:${q.index}:no`, title: "Nahi, amount badlo" },
-    ], user.id, `${shown}\n(Haan ya nahi likhiye)`);
+    return await sendButtons(from, body, [
+      btn(`f:${rowId}:${q.index}:yes`, "btnYesFull"),
+      btn(`f:${rowId}:${q.index}:no`, "btnNoChangeAmount"),
+    ], user.id, lines(body, t(lang, "fbYesNo")), more);
   }
 
-  return await sendText(from, shown, user.id); // quantity, price, totals, customer: typed answer
+  return await sendText(from, body, user.id); // quantity, price, totals, customer: typed answer
 }
 
 // ---------------------------------------------------------------------
 // Save (confirm) and edit
 // ---------------------------------------------------------------------
 async function confirm(user: User, from: string, pending: PendingRow) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   if (state.question) {
     // Still missing something: ask again instead of saving
-    return await present(user, from, state, pending, await loadItems() ?? [], "Save se pehle yeh bataiye 👇\n\n");
+    return await present(user, from, { ...state, conflict: state.question }, pending, await loadItems() ?? [], t(lang, "beforeSave"));
   }
   // Only an "awaiting" row can be confirmed (a double tap does nothing twice)
-  const { data } = await supabase.from("pending_entries").update({ status: "confirmed" })
+  const { data: done } = await supabase.from("pending_entries").update({ status: "confirmed" })
     .eq("id", pending.id).eq("status", "awaiting").select("id");
-  if (!data?.length) return await sendText(from, "Yeh entry pehle hi save ho chuki hai ✅", user.id);
+  if (!done?.length) return await sendText(from, t(lang, "alreadySaved"), user.id);
 
-  const summary = state.sales.map((s) => saleLine(s)).join("\n\n");
-  await sendText(from, `✅ Confirm ho gaya!\n\n${summary}\n\n(Test: Stage 4 se yeh sale record mein jayegi aur stock kam hoga.)`, user.id);
+  const summary = state.sales.map((s) => saleLine(lang, s)).join("\n\n");
+  await sendText(from, t(lang, "confirmed", { summary }), user.id);
 }
 
 // "Badlo": show a menu of what can be changed
 async function askEdit(user: User, from: string, pending: PendingRow) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   const multi = state.sales.length > 1;
-  await updateState(pending.id, { ...state, asked: { kind: "edit", index: multi ? -1 : 0 }, editing: true, shown: EDIT_BODY });
+  await updateState(pending.id, { ...state, asked: { kind: "edit", index: multi ? -1 : 0 }, editing: true, shown: t(lang, "editBody") });
   const rows: Choice[] = multi
-    ? [...state.sales.map((s, i) => ({ id: `b:${pending.id}:${i}:pick`, title: `Sale ${i + 1}: ${s.item_name ?? ""}` })),
-       { id: `b:${pending.id}:0:cancel`, title: "Poori entry cancel karo" }]
-    : EDIT_FIELDS.map((f) => ({ id: `b:${pending.id}:0:${f.key}`, title: f.title }));
-  const fallback = "Kya badalna hai? Likhiye: product, quantity, rate, customer, payment ya cancel.\nYa poori baat likh dijiye, jaise: 2000 mila, baaki 5 tarikh tak";
-  await sendList(from, EDIT_BODY, "Chuniye", rows, user.id, fallback);
+    ? [...state.sales.map((s, i) => ({ id: `b:${pending.id}:${i}:pick`, title: t(lang, "saleRow", { n: i + 1, item: s.item_name ?? "" }) })),
+       { id: `b:${pending.id}:0:cancel`, title: t(lang, "fieldCancel") }]
+    : EDIT_FIELDS.map((f) => ({ id: `b:${pending.id}:0:${f.key}`, title: t(lang, f.title) }));
+  await sendList(from, t(lang, "editBody"), t(lang, "menuChoose"), rows, user.id, t(lang, "editFallback"));
 }
 
 // One field chosen from the Badlo menu (or typed as a word): ask only for that field
 async function editField(user: User, from: string, pending: PendingRow, idx: number, field: string) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   const sale = state.sales[idx];
-  if (!sale) return await sendText(from, SORRY, user.id);
+  if (!sale) return await sendText(from, t(lang, "sorry"), user.id);
   const base = { ...state, editing: true };
 
   if (field === "pick") {
     // Several sales: now show the field menu for the chosen one
     await updateState(pending.id, { ...base, asked: { kind: "edit", index: idx } });
-    const rows = EDIT_FIELDS.map((f) => ({ id: `b:${pending.id}:${idx}:${f.key}`, title: f.title }));
-    return await sendList(from, `Sale ${idx + 1}: ${shortLine(sale)}\nIsme kya badalna hai?`, "Chuniye", rows, user.id, EDIT_BODY);
+    const rows = EDIT_FIELDS.map((f) => ({ id: `b:${pending.id}:${idx}:${f.key}`, title: t(lang, f.title) }));
+    return await sendList(from, t(lang, "editSaleBody", { n: idx + 1, line: shortLine(lang, sale) }), t(lang, "menuChoose"), rows, user.id, t(lang, "editFallback"));
   }
   if (field === "cancel") {
     const cancelled = await cancelIfWaiting(pending.id);
-    return await sendText(from, cancelled ? "Theek hai, entry cancel kar di. Nayi entry bhejiye." : "Yeh entry pehle hi save ho chuki hai ✅", user.id);
+    return await sendText(from, t(lang, cancelled ? "entryCancelled" : "alreadySaved"), user.id);
   }
   if (field === "product") {
     const items = await loadItems();
-    if (!items) return await sendText(from, SORRY, user.id);
-    const text = "Kaunsa product?";
-    const next = { ...base, question: { index: idx, kind: "item" as QuestionKind, text, option_ids: items.map((i) => i.id) }, asked: { kind: "item", index: idx }, shown: text };
+    if (!items) return await sendText(from, t(lang, "sorry"), user.id);
+    const question: Conflict = { index: idx, kind: "item", key: "askProduct", params: {}, option_ids: items.map((i) => i.id) };
+    const next = { ...base, question, asked: { kind: "item", index: idx }, shown: t(lang, "askProduct") };
     await updateState(pending.id, next);
-    return await showStep(user, from, pending.id, next, text, items);
+    return await showStep(user, from, pending.id, next, "", items);
   }
   if (field === "payment") {
-    if (sale.total == null) return await sendText(from, "Pehle rate ya total bataiye.", user.id);
-    const text = `${rupees(sale.total)} mein se kitna payment mila?`;
-    const next = { ...base, question: { index: idx, kind: "payment" as QuestionKind, text }, asked: { kind: "payment", index: idx }, shown: text };
+    if (sale.total == null) return await sendText(from, t(lang, "needRateFirst"), user.id);
+    const question: Conflict = { index: idx, kind: "payment", key: "q_payment", params: { total: rupees(sale.total) } };
+    const next = { ...base, question, asked: { kind: "payment", index: idx }, shown: t(lang, "q_payment", question.params) };
     await updateState(pending.id, next);
-    return await showStep(user, from, pending.id, next, text, []);
+    return await showStep(user, from, pending.id, next, "", []);
   }
-  const prompts: Record<string, [string, string]> = {
-    quantity: ["edit_quantity", `Kitne ${sale.item_name ?? ""} the? Sirf number likhiye.`],
-    rate: ["edit_rate", `Ek ${sale.item_name ?? ""} ka rate kitna hai? Sirf number likhiye (jaise 200).`],
-    customer: ["edit_customer", "Customer ka naam likhiye."],
+  const prompts: Record<string, [string, Localized]> = {
+    quantity: ["edit_quantity", t(lang, "askEditQuantity", { item: sale.item_name ?? "" })],
+    rate: ["edit_rate", t(lang, "askEditRate", { item: sale.item_name ?? "" })],
+    customer: ["edit_customer", t(lang, "askEditCustomer")],
   };
   const pr = prompts[field];
-  if (!pr) return await sendText(from, SORRY, user.id);
+  if (!pr) return await sendText(from, t(lang, "sorry"), user.id);
   await updateState(pending.id, { ...base, asked: { kind: pr[0], index: idx }, shown: pr[1] });
   return await sendText(from, pr[1], user.id);
 }
 
 // A bare number after Badlo / on the confirmation screen: ask what it is
 async function askWhichNumber(user: User, from: string, pending: PendingRow, num: number) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
-  if (state.sales.length > 1) {
-    return await sendText(from, `${num} kis sale ka hai aur kya hai? Jaise: "sale 2 quantity ${num}"`, user.id);
-  }
-  const text = `${num} kya hai: quantity, rate ya payment?`;
+  if (state.sales.length > 1) return await sendText(from, t(lang, "numberWhichMulti", { n: num }), user.id);
+  const text = t(lang, "numberWhich", { n: num });
   await updateState(pending.id, { ...state, editing: true, asked: { kind: "number_which", index: 0, value: num }, shown: text });
   await sendButtons(from, text, [
-    { id: `n:${pending.id}:0:quantity`, title: "Quantity" },
-    { id: `n:${pending.id}:0:rate`, title: "Rate" },
-    { id: `n:${pending.id}:0:payment`, title: "Payment" },
-  ], user.id, `${text}\n(quantity, rate ya payment likhiye)`);
+    { id: `n:${pending.id}:0:quantity`, title: t(lang, "btnQuantity") },
+    { id: `n:${pending.id}:0:rate`, title: t(lang, "btnRate") },
+    { id: `n:${pending.id}:0:payment`, title: t(lang, "btnPayment") },
+  ], user.id, lines(text, t(lang, "fbWhich")), t(lang, "allCorrect"));
 }
 
 // Put a number into one field, then show the result (with the usual code checks)
 async function applyNumber(user: User, from: string, pending: PendingRow, field: string, num: number, text: string | null, waId: string | null) {
+  const lang = langOf(user);
   const state = pending.extracted_json;
   const idx = Math.max(state.asked.index, 0);
   const items = await loadItems();
-  if (!items) return await sendText(from, SORRY, user.id);
+  if (!items) return await sendText(from, t(lang, "sorry"), user.id);
   const entries = clone(state.entries);
   const e = entries[idx];
-  if (!e) return await sendText(from, SORRY, user.id);
+  if (!e) return await sendText(from, t(lang, "sorry"), user.id);
   const reply = text ?? `[${field} ${num}]`;
   const base = { ...state, editing: true };
 
@@ -707,18 +816,19 @@ async function applyNumber(user: User, from: string, pending: PendingRow, field:
   return await present(user, from, { ...withReply(base, fixed, reply, waId), conflict }, pending, items);
 }
 
+// A typed field name in any language ("rate", "पेमेंट", "Quantity")
 function fieldFromWord(word: string): string | null {
-  return EDIT_FIELDS.find((f) => f.words.includes(word) || f.title.toLowerCase() === word)?.key ?? null;
+  return EDIT_FIELDS.find((f) => f.words.includes(word) || LANGS.some((l) => t(l, f.title).toLowerCase() === word))?.key ?? null;
 }
 
 // ---------------------------------------------------------------------
 // Small database helpers
 // ---------------------------------------------------------------------
 
-// The user's waiting entry (newest, under 24 hours old). Older waiting rows
-// are marked "expired" (they show up in the owner's nightly report, Stage 7).
+// The user's waiting entry (newest, under 24 hours old). Older waiting rows, and rows
+// in an older storage format, are marked "expired" (owner's nightly report, Stage 7).
 async function getAwaiting(userId: number): Promise<PendingRow | null> {
-  const { data, error } = await supabase.from("pending_entries")
+  const { data: rows0, error } = await supabase.from("pending_entries")
     .select("id, extracted_json, created_at")
     .eq("user_id", userId).eq("status", "awaiting")
     .order("id", { ascending: false });
@@ -727,8 +837,10 @@ async function getAwaiting(userId: number): Promise<PendingRow | null> {
     return null;
   }
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const rows = (data ?? []) as PendingRow[];
-  const current = rows.find((r) => new Date(r.created_at).getTime() >= cutoff && Array.isArray(r.extracted_json?.entries)) ?? null;
+  const rows = (rows0 ?? []) as PendingRow[];
+  const usable = (r: PendingRow) => Array.isArray(r.extracted_json?.entries) &&
+    (r.extracted_json.question == null || typeof r.extracted_json.question.key === "string");
+  const current = rows.find((r) => new Date(r.created_at).getTime() >= cutoff && usable(r)) ?? null;
   const toExpire = rows.filter((r) => r !== current).map((r) => r.id);
   if (toExpire.length) {
     await supabase.from("pending_entries").update({ status: "expired" }).in("id", toExpire).eq("status", "awaiting");
@@ -740,10 +852,10 @@ async function getAwaiting(userId: number): Promise<PendingRow | null> {
 // that was just saved (e.g. Save tapped at the same moment) is never undone.
 // Returns true if it really was cancelled.
 async function cancelIfWaiting(id: number): Promise<boolean> {
-  const { data, error } = await supabase.from("pending_entries").update({ status: "expired" })
+  const { data: rows, error } = await supabase.from("pending_entries").update({ status: "expired" })
     .eq("id", id).eq("status", "awaiting").select("id");
   if (error) console.error(`Could not cancel pending ${id}:`, error);
-  return (data?.length ?? 0) > 0;
+  return (rows?.length ?? 0) > 0;
 }
 
 async function setStatus(id: number, status: string) {
@@ -757,12 +869,12 @@ async function updateState(id: number, state: PendingState) {
 }
 
 async function loadItems(): Promise<Item[] | null> {
-  const { data, error } = await supabase.from("items").select("id, name, category").order("id");
+  const { data: rows, error } = await supabase.from("items").select("id, name, category").order("id");
   if (error) {
     console.error("Could not load items:", error);
     return null;
   }
-  return data ?? [];
+  return rows ?? [];
 }
 
 // ---------------------------------------------------------------------
@@ -787,9 +899,10 @@ function normalize(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?।,]+$/u, "").replace(/\s+/g, " ");
 }
 
-// "2000", "₹2,000", "Rs 2000", "2000 rupaye" -> 2000. Anything else -> null.
+// "2000", "₹2,000", "Rs 2000", "2000 rupaye", "२०००" -> 2000. Anything else -> null.
 function parseNumber(text: string): number | null {
-  const m = text.trim().match(/^(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:rs|rupees?|rupaye|rupay|रुपये|रुपए|रु)?\.?$/iu);
+  const tx = text.trim().replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const m = tx.match(/^(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:rs|rupees?|rupaye|rupay|रुपये|रुपए|रु)?\.?$/iu);
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(n) ? n : null;

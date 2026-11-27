@@ -1,0 +1,62 @@
+// =====================================================================
+// tests/messages_test.ts: checks every bot text in all 3 languages (no Gemini).
+// Run: deno test tests/messages_test.ts
+// =====================================================================
+
+import { ALL_KEYS, LANGS, type MsgKey, rupees, t } from "../supabase/functions/whatsapp-webhook/messages.ts";
+
+// Worst-case values: the biggest realistic amount and the longest names
+const WORST = {
+  amount: rupees(1000000), total: rupees(1000000), paid: rupees(999999), balance: rupees(999999),
+  rate: rupees(99999), calc: rupees(1000000), qty: 9999, n: 1000000, item: "Magic Mug", words: "steel bottle",
+  names: "White Mug ya Magic Mug", old: "9999 Magic Mug @ ₹99,999 = ₹10,00,000", line: "9999 Magic Mug @ ₹99,999 = ₹10,00,000",
+  summary: "…", ex: "…", what: "…", hint: "…", date: "30 नवंबर", date_iso: "2026-11-30", owner: 1,
+};
+
+// WhatsApp limits: reply-button titles and the list's menu button <= 20, list rows <= 24
+const BUTTON_KEYS = ALL_KEYS.filter((k) => k.startsWith("btn") || k.startsWith("menu") || k.startsWith("lang") && /^lang(English|Hinglish|Hindi)$/.test(k));
+const ROW_KEYS = ALL_KEYS.filter((k) => k.startsWith("field") || k === "saleRow");
+
+Deno.test("every message renders in every language (no missing values)", () => {
+  for (const k of ALL_KEYS) for (const l of LANGS) {
+    const s = t(l, k, WORST);
+    if (!s.trim() || /undefined|NaN|\[object|\$\{/.test(s)) throw new Error(`${k} (${l}) renders badly: ${s}`);
+  }
+});
+
+Deno.test("button titles are at most 20 characters, in every language", () => {
+  const bad: string[] = [];
+  for (const k of BUTTON_KEYS) for (const l of LANGS) {
+    const s = t(l, k, WORST);
+    if (s.length > 20) bad.push(`${k} (${l}) = "${s}" (${s.length})`);
+  }
+  if (bad.length) throw new Error("Too long:\n" + bad.join("\n"));
+});
+
+Deno.test("list rows are at most 24 characters, in every language", () => {
+  const bad: string[] = [];
+  for (const k of ROW_KEYS) for (const l of LANGS) {
+    const s = t(l, k, { ...WORST, n: 9 });
+    if (s.length > 24) bad.push(`${k} (${l}) = "${s}" (${s.length})`);
+  }
+  if (bad.length) throw new Error("Too long:\n" + bad.join("\n"));
+});
+
+Deno.test("Hindi is simple spoken Hindi (no formal / Sanskritised words)", () => {
+  const FORMAL = ["भुगतान", "प्राप्त", "शेष", "इकाई", "विक्रय", "कृपया", "धनराशि", "राशि", "उत्पाद", "ग्राहक", "संख्या", "मूल्य", "कृत", "सुनिश्चित"];
+  const bad: string[] = [];
+  for (const k of ALL_KEYS) {
+    const s = t("hindi", k, WORST);
+    for (const w of FORMAL) if (s.includes(w)) bad.push(`${k}: "${w}" in "${s}"`);
+  }
+  if (bad.length) throw new Error("Formal words found:\n" + bad.join("\n"));
+});
+
+Deno.test("Hindi texts are written in Devanagari (not left in Hinglish)", () => {
+  const LATIN_OK = new Set<MsgKey>(["unregistered", "langAsk", "langAskFallback", "langEnglish", "langHinglish", "langHindi", "btnSave"]);
+  const bad = ALL_KEYS.filter((k) => !LATIN_OK.has(k) && !/[ऀ-ॿ]/.test(t("hindi", k, WORST).replace(/30 नवंबर|…/g, "")));
+  // Keys whose Hindi is only values/symbols are fine:
+  const valuesOnly = new Set<MsgKey>(["saleNo", "btnKeepRate", "btnYesTotal"]);
+  const real = bad.filter((k) => !valuesOnly.has(k) && !/^[\s\d₹,.:@=…"()/+-]*$/.test(t("hindi", k, WORST)));
+  if (real.length) throw new Error("Not in Devanagari: " + real.join(", "));
+});

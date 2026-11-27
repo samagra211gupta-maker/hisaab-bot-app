@@ -13,6 +13,7 @@
 import { supabase } from "./db.ts";
 import { sendText } from "./whatsapp.ts";
 import { handleUserMessage } from "./conversation.ts";
+import { type Lang, t } from "./messages.ts";
 
 // Secrets (set with `supabase secrets set`, never written in code)
 const WHATSAPP_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
@@ -157,14 +158,14 @@ async function handleMessage(msg: any) {
   // 0. Who is this? Match the sender's number to an active registered user.
   const { data: user, error: userError } = await supabase
     .from("users")
-    .select("id, name, role")
+    .select("id, name, role, language, language_chosen, held_message")
     .eq("phone", from)
     .eq("active", true)
     .maybeSingle();
 
   if (userError) {
     console.error("User lookup failed:", userError);
-    await sendText(from, "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.", null, false);
+    await sendText(from, t("hinglish", "sorry"), null, false);
     return;
   }
 
@@ -173,12 +174,7 @@ async function handleMessage(msg: any) {
     // The log line shows only the last 4 digits, for privacy.
     console.log(`Unregistered number ...${from.slice(-4)} (${msg.type}): nothing stored`);
     if (!SILENT_TYPES.includes(msg.type)) {
-      await sendText(
-        from,
-        "Namaste 🙏 Yeh number Print Guru ke system mein registered nahi hai. Kripya owner se sampark karein.",
-        null,
-        false,
-      );
+      await sendText(from, t("hinglish", "unregistered"), null, false); // Hinglish + English (no setting yet)
     }
     return;
   }
@@ -205,7 +201,7 @@ async function handleMessage(msg: any) {
   if (error) {
     // Don't fail silently: tell the sender so the message is not lost (PRD reliability rule)
     console.error("Could not log message:", error);
-    await sendText(from, "Maaf kijiye, abhi message save nahi ho paya. Thodi der mein dobara bhejiye.", user.id);
+    await sendText(from, t((user.language ?? "hinglish") as Lang, "logFailed"), user.id);
     return;
   }
   if (!inserted || inserted.length === 0) {

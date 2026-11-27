@@ -87,6 +87,70 @@ const scenarios: Scenario[] = [
     c.expect("'10 बोतल 2000'", "payment buttons shown", (t, r) => c.isPaymentQuestion(t, r));
   }],
 
+  // ---------------- Languages (step 3.3b) ----------------
+  ["LANG first message asks, then handles it", async (c) => {
+    c.setUser({ language_chosen: false });
+    await c.say("10 bottle 2000");
+    c.expect("first message", "language buttons English / Hinglish / हिंदी, nothing else yet",
+      (t, r) => ["English", "Hinglish", "हिंदी"].every((x) => r?.choices.some((ch) => ch.title === x)) && !c.isPaymentQuestion(t, r));
+    await c.tap("English");
+    c.expect("tap English", "English confirmation, then the held sale's payment question in English",
+      (t, r) => /reply in English/.test(t) && /Of ₹2,000, how much was paid/.test(t) && c.isPaymentQuestion(t, r) &&
+        !!r?.choices.some((x) => x.title === "Fully paid"));
+    c.expect("saved choice", "user language saved as english", () => c.user.language === "english" && c.user.language_chosen === true);
+  }],
+
+  ["LANG language name typed at first contact", async (c) => {
+    c.setUser({ language_chosen: false });
+    await c.say("hindi");
+    c.expect("typed 'hindi'", "Hindi confirmation, language saved", (t) => /हिंदी में बात करूँगा/.test(t) && c.user.language === "hindi");
+  }],
+
+  ["LANG Hindi user, full flow", async (c) => {
+    c.setUser({ language: "hindi" });
+    await c.say("10 bottle 2000");
+    c.expect("'10 bottle 2000'", "Hindi payment question + Hindi buttons",
+      (t, r) => /₹2,000 में से कितना पेमेंट मिला/.test(t) && c.isPaymentQuestion(t, r) && !!r?.choices.some((x) => x.title === "पूरा मिला"));
+    await c.tap("पूरा मिला");
+    c.expect("tap पूरा मिला", "Hindi confirmation: '✅ सेव करें, … ✏️ बदलें' + [✅ सेव करें] [✏️ बदलें]",
+      (t, r) => /10 Bottle @ ₹200/.test(t) && /पूरा मिला ✅/.test(t) && /सही है तो ✅ सेव करें, गलत हो तो ✏️ बदलें।/.test(t) &&
+        ["✅ सेव करें", "✏️ बदलें"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    await c.tap("✏️ बदलें");
+    c.expect("tap बदलें", "Hindi edit menu", (_t, r) => r?.kind === "list" && ["प्रोडक्ट", "पीस", "रेट", "कस्टमर", "पेमेंट"].every((x) => r.choices.some((ch) => ch.title === x)));
+    await c.tap("पीस");
+    await c.say("4");
+    c.expect("पीस > '4' (total was given)", "'बदला: 4 Bottle' + 'रेट ₹200 ही है? … ₹800' with Hindi buttons",
+      (t, r) => /बदला: 4 Bottle/.test(t) && /रेट ₹200 ही है/.test(t) && ["हाँ, ₹800", "टोटल ₹2,000 ही"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    await c.tap("हाँ, ₹800");
+    c.expect("tap 'हाँ, ₹800'", "'बदला: 4 Bottle @ ₹200 = ₹800' + payment buttons",
+      (t, r) => /बदला: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));
+  }],
+
+  ["LANG English PRD example", async (c) => {
+    c.setUser({ language: "english" });
+    await c.say("25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh");
+    c.expect("PRD example (Hinglish input)", "English reply: ₹2,000 received, ₹3,000 due (30 Nov)",
+      all(has(/25 White Mug/), has(/₹2,000 received/), has(/₹3,000 due \(30 Nov\)/), has(/✅ Save/)));
+  }],
+
+  ["LANG 'language' re-shows the waiting entry", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.say("language");
+    c.expect("typed 'language'", "language buttons", (_t, r) => ["English", "Hinglish", "हिंदी"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    await c.tap("हिंदी");
+    c.expect("tap हिंदी", "Hindi confirmation + the same payment question, now in Hindi",
+      (t, r) => /हिंदी में बात करूँगा/.test(t) && /₹2,000 में से कितना पेमेंट मिला/.test(t) && c.isPaymentQuestion(t, r));
+    await c.tap("Poora mila");
+    c.expect("tap the OLD Hinglish 'Poora mila'", "refused as an old button (in Hindi)", has(/पुराना बटन/));
+    await c.tap("पूरा मिला");
+    c.expect("tap the new 'पूरा मिला'", "Hindi confirmation", has(/पूरा मिला ✅/));
+  }],
+
+  ["LANG udhaar wording", async (c) => {
+    await c.say("10 bottle 2000 Gupta ji ko udhaar");
+    c.expect("udhaar", "says 'kuch nahi mila' instead of '₹0 mila'", all(has(/kuch nahi mila/), not(/₹0 mila/), has(/₹2,000 baaki/)));
+  }],
+
   // ---------------- New sale while an entry waits at a question (bug from 27 Nov, 3:56) ----------------
   ["NEW SALE at payment question (diff qty)", async (c) => {
     await c.say("10 bottle 200 ka ek poora paid");
@@ -274,8 +338,8 @@ const scenarios: Scenario[] = [
     c.expect("Badlo > Quantity > '4'", "'Badla: 4 Bottle' then 'Rate ₹200 hi hai? ... ₹800'",
       all(has(/Badla: 4 Bottle/), has(/Rate ₹200 hi hai/), has(/₹800/)));
     await c.tap("Haan, ₹800");
-    c.expect("tap 'Haan, ₹800'", "4 Bottle @ ₹200, ₹800; payment asked again",
-      (t, r) => /₹800/.test(t) && !/₹500/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("tap 'Haan, ₹800'", "'Badla: 4 Bottle @ ₹200 = ₹800'; payment asked again",
+      (t, r) => /Badla: 4 Bottle @ ₹200 = ₹800/.test(t) && !/₹500/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["'Kuch baaki hai' then full total", async (c) => {

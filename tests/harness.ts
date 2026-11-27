@@ -66,9 +66,9 @@ globalThis.fetch = (async (input: any, init?: any) => {
   throw new Error(`Test blocked an unexpected network call to ${url}`);
 }) as typeof fetch;
 
-// ---------- The fake user (owner, Hinglish) ----------
-const USER = { id: 1, name: "Samagra", role: "owner" };
+// ---------- The fake user (read fresh from the fake DB for every message, like the webhook does) ----------
 const PHONE = "910000000000";
+const currentUser = () => structuredClone(T.users[0]);
 let msgCounter = 0;
 
 // ---------- Results ----------
@@ -93,14 +93,14 @@ export class Chat {
   async say(text: string) {
     this.stepStart = replies.length;
     this.log(`👤 ${text}`);
-    await handleUserMessage(USER, PHONE, { id: `wamid.in${++msgCounter}`, type: "text", text: { body: text } });
+    await handleUserMessage(currentUser(), PHONE, { id: `wamid.in${++msgCounter}`, type: "text", text: { body: text } });
     this.showStep();
   }
 
   async voiceNote() {
     this.stepStart = replies.length;
     this.log(`👤 [voice note]`);
-    await handleUserMessage(USER, PHONE, { id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: "media1" } });
+    await handleUserMessage(currentUser(), PHONE, { id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: "media1" } });
     this.showStep();
   }
 
@@ -118,7 +118,7 @@ export class Chat {
     }
     this.log(`👤 [tap "${choice.title}"${olderBy ? " on an OLD message" : ""}]`);
     const type = msg!.kind === "list" ? "list_reply" : "button_reply";
-    await handleUserMessage(USER, PHONE, {
+    await handleUserMessage(currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "interactive",
       interactive: { type, [type]: { id: choice.id, title: choice.title } },
     });
@@ -134,11 +134,14 @@ export class Chat {
     this.log(`   ${ok ? "✅" : "❌"} ${expectation}`);
   }
 
-  /** Is the latest reply the payment question with its 3 buttons? */
-  isPaymentQuestion(text: string, r?: Reply) {
-    return /kitna payment mila/i.test(text) &&
-      ["Poora mila", "Kuch baaki hai", "Kuch nahi mila"].every((t) => r?.choices.some((c) => c.title === t));
+  /** Is the latest reply the payment question with its 3 buttons? (any language: checks the button ids) */
+  isPaymentQuestion(_text: string, r?: Reply) {
+    return ["full", "part", "none"].every((v) => r?.choices.some((c) => new RegExp(`^p:\\d+:\\d+:${v}$`).test(c.id)));
   }
+
+  /** Change the test user (e.g. language) before the next message */
+  setUser(patch: Record<string, unknown>) { Object.assign(T.users[0], patch); }
+  get user() { return T.users[0]; }
 
   pendingStatuses() { return T.pending_entries.map((p) => p.status); }
 

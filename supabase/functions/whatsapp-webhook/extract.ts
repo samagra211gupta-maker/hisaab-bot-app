@@ -10,6 +10,7 @@
 // =====================================================================
 
 import { generateJson, type GeminiPart } from "./gemini.ts";
+import { type MsgKey, rupees } from "./messages.ts";
 
 export const ENTRY_TYPES = [
   "sale", "stock_received", "expense", "payment_received",
@@ -64,9 +65,11 @@ export type QuestionKind =
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
   | "number_which"        // a typed number wasn't used: quantity, rate or payment?
   | "unused_number";      // same, when there are several sales (typed answer)
+// key + params: the message (messages.ts) that asks it, shown in the user's language
 export interface Question {
   kind: QuestionKind;
-  text: string;
+  key: MsgKey;
+  params: Record<string, string | number>;
   options?: Item[]; // for kind "item": the products to choose from
 }
 
@@ -430,26 +433,26 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   };
 
   // Ask about the FIRST problem only (one short question at a time)
+  // (texts are in messages.ts; here only WHICH question and its values)
   let question: Question | null = null;
-  const q = (kind: QuestionKind, text: string, opts?: Item[]) => ({ kind, text, ...(opts ? { options: opts } : {}) });
-  if (!raw.item_words && options.length === 0) question = q("item", "Kaunsa item becha?", items);
-  else if (!item && options.length > 1) question = q("item", `Kaunsa? ${options.map((i) => i.name).join(" ya ")}?`, options);
-  else if (!item) {
-    const hint = isOwner ? "(Naya item jodna Stage 4 mein aayega.)" : "(Naya item sirf owner jod sakte hain.)";
-    question = q("item", `"${raw.item_words}" list mein nahi hai. Inme se kaunsa tha?\n${hint}`, items);
-  }
-  else if (!qty || qty <= 0) question = q("quantity", `Kitne ${item.name} beche? Sirf number likhiye.`);
+  const q = (kind: QuestionKind, key: MsgKey, params: Question["params"] = {}, opts?: Item[]): Question =>
+    ({ kind, key, params, ...(opts ? { options: opts } : {}) });
+  if (!raw.item_words && options.length === 0) question = q("item", "q_item_missing", {}, items);
+  else if (!item && options.length > 1) question = q("item", "q_item_choice", {}, options);
+  else if (!item) question = q("item", "q_item_unknown", { words: raw.item_words ?? "", owner: isOwner ? 1 : 0 }, items);
+  else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
   else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid) {
-    question = q("paid_is_total", `${rupees(raw.amount_paid)} poora total tha (aur poora mila)?`);
-  } else if (unit == null && total == null) question = q("price", `${qty} ${item.name} kis rate pe beche? (ek ka rate ya total bataiye)`);
+    question = q("paid_is_total", "q_paid_is_total", { amount: rupees(raw.amount_paid) });
+  } else if (unit == null && total == null) question = q("price", "q_price", { qty, item: item.name });
   else if (raw.unit_price != null && raw.total != null && round2(raw.unit_price * qty) !== round2(raw.total)) {
-    question = q("total_mismatch", `Rate ${rupees(raw.unit_price)} × ${qty} = ${rupees(raw.unit_price * qty)} hota hai, par total ${rupees(raw.total)} bola. Sahi total kitna hai?`);
-  } else if (paid == null) question = q("payment", `${rupees(total!)} mein se kitna payment mila?`);
-  else if (paid > total!) question = q("overpaid", `Payment ${rupees(paid)} total ${rupees(total!)} se zyada hai. Kitna mila? Sirf amount likhiye.`);
+    question = q("total_mismatch", "q_total_mismatch",
+      { rate: rupees(raw.unit_price), qty, calc: rupees(raw.unit_price * qty), total: rupees(raw.total) });
+  } else if (paid == null) question = q("payment", "q_payment", { total: rupees(total!) });
+  else if (paid > total!) question = q("overpaid", "q_overpaid", { paid: rupees(paid), total: rupees(total!) });
   else if (raw.due_date && balance! <= 0) {
     // Contradiction: everything paid, yet "baaki ... tak" was said. Ask, don't drop it.
-    question = q("paid_but_due", `${rupees(total!)} poora mil gaya, to "baaki ${shortDate(raw.due_date)} tak" kis cheez ka? Sahi kya hai?`);
-  } else if (balance! > 0 && !raw.customer_name) question = q("customer", `${rupees(balance!)} baaki kis customer ka hai? Naam bataiye.`);
+    question = q("paid_but_due", "q_paid_but_due", { total: rupees(total!), date_iso: raw.due_date });
+  } else if (balance! > 0 && !raw.customer_name) question = q("customer", "q_customer", { balance: rupees(balance!) });
 
   return { sale, question };
 }
@@ -515,55 +518,7 @@ function similarItems(name: string, items: Item[]): Item[] {
   return items.filter((i) => i.name.toLowerCase().includes(n) || n.includes(i.name.toLowerCase()));
 }
 
-// ---------- Hinglish confirmation text ----------
-export function saleLine(s: Sale): string {
-  const who = s.customer_name ? `, ${s.customer_name}` : "";
-  const rate = s.unit_price != null ? ` @ ${rupees(s.unit_price)}` : "";
-  let money = `${rupees(s.total!)} total`;
-  if (s.balance_due && s.balance_due > 0) {
-    const due = s.due_date ? ` (${shortDate(s.due_date)})` : "";
-    money += `, ${rupees(s.amount_paid!)} mila, ${rupees(s.balance_due)} baaki${due}`;
-  } else {
-    money += ", poora mila ✅";
-  }
-  const note = s.notes ? `\nNote: ${s.notes}` : "";
-  return `${s.quantity} ${s.item_name}${rate}${who}\n${money}${note}`;
-}
-
-// One short line for "Badla: 4 Bottle @ ₹200 = ₹800, Verma ji, ₹500 mila"
-export function shortLine(s: Sale): string {
-  let line = `${s.quantity ?? "?"} ${s.item_name ?? "?"}`;
-  if (s.unit_price != null) line += ` @ ${rupees(s.unit_price)}`;
-  if (s.total != null) line += ` = ${rupees(s.total)}`;
-  if (s.customer_name) line += `, ${s.customer_name}`;
-  if (s.amount_paid != null && s.total != null) {
-    line += s.amount_paid >= s.total ? ", poora mila" : s.amount_paid === 0 ? ", kuch nahi mila" : `, ${rupees(s.amount_paid)} mila`;
-  }
-  return line;
-}
-
-// footer: the instruction line under the summary (differs for buttons vs typed 1/2)
-export function confirmationText(sales: Sale[], footer?: string): string {
-  if (sales.length === 1) {
-    return `Sale: ${saleLine(sales[0])}\n\n${footer ?? "Save karne ke liye 1, badalne ke liye 2."}`;
-  }
-  const lines = sales.map((s, i) => `${i + 1}. ${saleLine(s)}`).join("\n\n");
-  return `${sales.length} sales:\n\n${lines}\n\n${footer ?? "Sab save karne ke liye 1, badalne ke liye 2."}`;
-}
-
-// ---------- Small helpers ----------
-export function rupees(n: number): string {
-  // Indian grouping: ₹1,50,000. Show paise (2 digits) only when there are any.
-  const hasPaise = Math.round(n * 100) % 100 !== 0;
-  const digits = hasPaise ? 2 : 0;
-  return "₹" + new Intl.NumberFormat("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
-}
-
-function shortDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
-}
+// (Sale summaries, money and date formatting live in messages.ts)
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
