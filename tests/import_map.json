@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "../supabase/functions/whatsapp-webhook/db.ts": "./fake_db.ts"
+  }
+}

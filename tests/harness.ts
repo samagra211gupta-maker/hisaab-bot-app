@@ -1,0 +1,181 @@
+// =====================================================================
+// tests/harness.ts: a "fake phone" for the bot.
+//
+// - Runs the REAL bot logic (conversation.ts, extract.ts, gemini.ts) with REAL
+//   Gemini calls (key from the git-ignored .env file).
+// - WhatsApp sending is intercepted: replies are captured here, never sent.
+// - The database is the in-memory fake (tests/fake_db.ts), fresh per scenario.
+// - Gemini calls are spaced out so the free tier's per-minute limit isn't hit.
+// =====================================================================
+
+// deno-lint-ignore-file no-explicit-any
+
+import { handleUserMessage } from "../supabase/functions/whatsapp-webhook/conversation.ts";
+import { resetDb, T } from "./fake_db.ts";
+
+// ---------- Captured bot replies ----------
+export interface Reply {
+  kind: "text" | "buttons" | "list";
+  text: string;
+  choices: { id: string; title: string }[];
+}
+const replies: Reply[] = [];
+let geminiCalls = 0;
+let geminiTokens = 0;
+
+// ---------- Intercept network calls ----------
+const realFetch = globalThis.fetch;
+const GEMINI_GAP_MS = Number(Deno.env.get("TEST_GEMINI_GAP_MS") ?? 4500); // ~13 calls/minute max
+let lastGemini = 0;
+
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input instanceof Request ? input.url : input);
+
+  if (url.includes("generativelanguage.googleapis.com")) {
+    const wait = lastGemini + GEMINI_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastGemini = Date.now();
+    geminiCalls++;
+    const res = await realFetch(input, init);
+    const copy = res.clone();
+    copy.json().then((j: any) => { geminiTokens += j?.usageMetadata?.totalTokenCount ?? 0; }).catch(() => {});
+    return res;
+  }
+
+  if (url.includes("graph.facebook.com")) {
+    // Capture what the bot WOULD send to WhatsApp
+    const body = JSON.parse(init.body);
+    if (body.type === "text") {
+      replies.push({ kind: "text", text: body.text.body, choices: [] });
+    } else if (body.interactive?.type === "button") {
+      replies.push({
+        kind: "buttons",
+        text: body.interactive.body.text,
+        choices: body.interactive.action.buttons.map((b: any) => ({ id: b.reply.id, title: b.reply.title })),
+      });
+    } else if (body.interactive?.type === "list") {
+      replies.push({
+        kind: "list",
+        text: body.interactive.body.text,
+        choices: body.interactive.action.sections.flatMap((s: any) => s.rows.map((r: any) => ({ id: r.id, title: r.title }))),
+      });
+    }
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.test${replies.length}` }] }), { status: 200 });
+  }
+
+  throw new Error(`Test blocked an unexpected network call to ${url}`);
+}) as typeof fetch;
+
+// ---------- The fake user (owner, Hinglish) ----------
+const USER = { id: 1, name: "Samagra", role: "owner" };
+const PHONE = "910000000000";
+let msgCounter = 0;
+
+// ---------- Results ----------
+export interface Check { scenario: string; step: string; expect: string; ok: boolean; got: string }
+export const results: Check[] = [];
+
+export class Chat {
+  private start = 0;
+  constructor(public scenario: string) {
+    resetDb();
+    this.start = replies.length;
+  }
+
+  /** All replies in this scenario so far */
+  get replies(): Reply[] { return replies.slice(this.start); }
+  /** The most recent reply */
+  get last(): Reply | undefined { return replies.at(-1); }
+  /** Replies produced by the latest step only */
+  private stepStart = 0;
+  get stepReplies(): Reply[] { return replies.slice(this.stepStart); }
+
+  async say(text: string) {
+    this.stepStart = replies.length;
+    this.log(`👤 ${text}`);
+    await handleUserMessage(USER, PHONE, { id: `wamid.in${++msgCounter}`, type: "text", text: { body: text } });
+    this.showStep();
+  }
+
+  async voiceNote() {
+    this.stepStart = replies.length;
+    this.log(`👤 [voice note]`);
+    await handleUserMessage(USER, PHONE, { id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: "media1" } });
+    this.showStep();
+  }
+
+  /** Tap a button / list row by its label on the LATEST message that has it.
+   *  olderBy=1 taps it on the message before that (to test old buttons). */
+  async tap(titleStart: string, olderBy = 0) {
+    const withChoice = this.replies.filter((r) => r.choices.some((c) => c.title.startsWith(titleStart)));
+    const msg = withChoice.at(-1 - olderBy);
+    const choice = msg?.choices.find((c) => c.title.startsWith(titleStart));
+    this.stepStart = replies.length;
+    if (!choice) {
+      this.log(`👤 [tap "${titleStart}"] -- NOT FOUND on any message`);
+      results.push({ scenario: this.scenario, step: `tap "${titleStart}"`, expect: "button exists", ok: false, got: "no such button" });
+      return;
+    }
+    this.log(`👤 [tap "${choice.title}"${olderBy ? " on an OLD message" : ""}]`);
+    const type = msg!.kind === "list" ? "list_reply" : "button_reply";
+    await handleUserMessage(USER, PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "interactive",
+      interactive: { type, [type]: { id: choice.id, title: choice.title } },
+    });
+    this.showStep();
+  }
+
+  /** Check the latest step's reply */
+  expect(step: string, expectation: string, test: (text: string, r: Reply | undefined) => boolean) {
+    const r = this.stepReplies.at(-1);
+    const text = this.stepReplies.map((x) => x.text).join("\n---\n");
+    const ok = !!r && test(text, r);
+    results.push({ scenario: this.scenario, step, expect: expectation, ok, got: oneLine(text || "(no reply)") });
+    this.log(`   ${ok ? "✅" : "❌"} ${expectation}`);
+  }
+
+  /** Is the latest reply the payment question with its 3 buttons? */
+  isPaymentQuestion(text: string, r?: Reply) {
+    return /kitna payment mila/i.test(text) &&
+      ["Poora mila", "Kuch baaki hai", "Kuch nahi mila"].every((t) => r?.choices.some((c) => c.title === t));
+  }
+
+  pendingStatuses() { return T.pending_entries.map((p) => p.status); }
+
+  private showStep() {
+    for (const r of this.stepReplies) {
+      const btn = r.choices.length ? `  [${r.choices.map((c) => c.title).join("] [")}]` : "";
+      this.log(`   🤖 ${oneLine(r.text)}${btn}`);
+    }
+  }
+  private log(s: string) { if (VERBOSE) console.log(s); }
+}
+
+const VERBOSE = Deno.args.includes("--verbose");
+const oneLine = (s: string) => s.replace(/\n+/g, " / ").slice(0, 140);
+
+// ---------- Report ----------
+export function report(started: number) {
+  const pad = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s.padEnd(n));
+  console.log("\n" + pad("Scenario", 38) + " | " + pad("Step", 30) + " | Result");
+  console.log("-".repeat(38) + "-+-" + "-".repeat(30) + "-+-------");
+  for (const r of results) {
+    console.log(pad(r.scenario, 38) + " | " + pad(r.step, 30) + " | " + (r.ok ? "✅ PASS" : "❌ FAIL"));
+  }
+  const failed = results.filter((r) => !r.ok);
+  if (failed.length) {
+    console.log("\nFAILURES (what the bot actually replied):");
+    for (const f of failed) console.log(`- ${f.scenario} / ${f.step}\n  expected: ${f.expect}\n  got:      ${f.got}`);
+  }
+  const secs = Math.round((Date.now() - started) / 1000);
+  console.log(`\nRESULT: ${results.length - failed.length}/${results.length} checks passed` +
+    ` | ${geminiCalls} real Gemini calls, ${geminiTokens} tokens | ${secs}s`);
+  return failed.length;
+}
+
+export function requireKey() {
+  if (!Deno.env.get("GEMINI_API_KEY")) {
+    console.error("GEMINI_API_KEY not found. Store it first (see tests/README.md), then rerun.");
+    Deno.exit(2);
+  }
+}

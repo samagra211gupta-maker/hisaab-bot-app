@@ -37,12 +37,84 @@ The unknown-number and switched-off-user replies were tested only in a simulatio
 **Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
 Phone numbers are added directly to the database and never written into code or git.
 
-## Stage 3 notes (in progress)
+## Stage 3 notes (in progress: 3.1–3.3 done; next 3.3b languages, 3.4 voice, 3.5 photos)
 
 - Step 3.1 ✅: GEMINI_API_KEY is stored, and the model is `gemini-3.5-flash-lite` (it can be overridden with a GEMINI_MODEL secret). Each text message uses about 700 tokens.
 - Step 3.2 ✅ (27 Nov, phone tests passed): typed sales are extracted, checked in code, stored as `pending_entries` (awaiting), and confirmed in Hinglish.
   - Fixed 27 Nov: plain "mug" defaulted to White Mug. The item is now decided in code from the words as written, plus every match the AI lists, plus a guard for items of the same type. Payment-only notes are dropped.
-- **Step 3.3 must cover:** "1" to confirm, "2" to edit, typed corrections, AND **answers to the bot's questions** (e.g. "Poora" after "kitna payment mila?" currently gets "Samajh nahi aaya").
+- Step 3.3 ✅ (27 Nov, founder confirmed on phone + 54/54 automated checks with real Gemini): buttons, answers, corrections, Badlo menu.
+  - **Confirm/edit:** [✅ Save] [✏️ Badlo] buttons; typed backups (1/haan/ok/हाँ, 2/nahi/badlo/नहीं). Product choice by buttons (≤3) or a list. Payment by [Poora mila] [Kuch baaki hai] [Kuch nahi mila].
+  - **Badlo** opens a menu: Product / Quantity / Rate / Customer / Payment / Poori entry cancel karo. Typed corrections still work. Every edit first shows "Badla: 4 Bottle @ ₹200 = ₹800".
+  - **Hard rules in code (not Gemini):**
+    1. A number is kept only if the user typed it.
+    2. Every typed number is used or asked about (a number that only lands in a note is asked about).
+    3. Payment is never assumed: payment info counts only with payment words, a payment button or an answer, and only for the same total. If the total changes, payment is asked again.
+    4. An edit can change only what the reply mentions.
+    5. A bare number is never guessed ("4 kya hai: quantity, rate ya payment?").
+    6. A message with its own product + quantity is a NEW sale at any question; the waiting entry is cancelled with a notice.
+    7. A rate is never carried to another product.
+    8. Contradictions get one short question.
+    9. A saved entry is never undone by a simultaneous message.
+    10. Old buttons are refused.
+  - The audit trail: each change is a new `pending_entries` row; the old one is marked "edited".
+  - "✅ Save" only marks the entry "confirmed"; writing the sale and stock is Stage 4. Test confirmations from 27 Nov will not be imported.
+- **Automated tests:** `./tests/run-bot-tests.sh` runs the real bot logic with real Gemini and captures replies instead of sending them (in-memory database). It needs GEMINI_API_KEY in the git-ignored `.env`. Run it before every deploy; every bug found on the phone gets a scenario.
+
+## Planned: step 3.3b, reply language (APPROVED 27 Nov with the defaults below; build after the step 3.3 retest passes, before 3.4)
+
+- **One messages file** (`messages.ts`) holds every reply text and button label, in hinglish, english and hindi. Code asks for a message by name, e.g. `t(lang, "askPayment", { total })`.
+  - The type check fails if any message is missing in any language.
+  - The send functions accept only text produced by `t()`, so a hard-coded reply fails the type check.
+- **A language per user:** `users.language` (default `hinglish`) and `users.language_chosen`.
+  - At a user's first message (including the current owner), the bot asks with buttons [English] [Hinglish] [हिंदी]. The message is held and processed automatically after they choose, so nothing needs resending.
+  - Typing "language", "bhasha" or "भाषा" at any time shows the buttons again. If an entry is waiting, the bot shows it again in the new language.
+- **Input** stays any language. Only replies follow the setting. Gemini's instructions stay in English.
+- **Automatic length tests** with worst-case values (e.g. ₹10,00,000, the longest product name): button titles ≤20 characters, list rows ≤24, button message ≤1024, in all three languages.
+- **Unchanged:** product names and customer names stay as stored. Amounts keep Indian grouping (₹1,50,000) with ordinary digits. Dates show as "30 Nov" or "30 नवं".
+- **Unregistered numbers:** they have no setting yet, so they get one short Hinglish + English reply.
+- **For Stage 7:** WhatsApp report templates must be approved per language, so there will be one template per language.
+- **Approved defaults:** Hindi in Devanagari with ordinary digits (₹2,000); product names stay in English in all languages; I draft the English and Hindi texts and the founder reviews the Hindi on his phone.
+- **Hindi style (founder's rule):** simple spoken Hindi, the way shop staff talk. Not formal or Sanskritised. Everyday words, including common English ones written in Devanagari, are fine:
+  "पेमेंट मिला?" not "भुगतान प्राप्त हुआ?"; "कितने बेचे?" not "कितनी इकाइयों का विक्रय हुआ?"; "सेव करें" / "बदलो"; "बाकी" not "शेष राशि"; "आइटम", "रेट", "टोटल", "कस्टमर" are fine.
+
+## Planned: multi-business (SaaS) support (plan only; build after Stage 3, BEFORE Stage 4)
+
+Why before Stage 4: Stage 4 starts writing real sales and stock. Adding `business_id` before any real data exists is a small change; adding it afterwards means migrating live data.
+Note: PRD section 6 lists multi-business as "later". The founder moved it forward on 27 Nov. CLAUDE.md's table list will be updated when this is built.
+
+**1. Tables**
+- New `businesses(id, name, short_description, timezone default 'Asia/Kolkata', currency default 'INR', whatsapp_phone_number_id, active, created_at)`.
+- A `business_id` (not null, foreign key) on **every** business table, not only users/items/sales/pending: `users, items, sales, stock_movements, receivables, payments, expenses, expense_categories, pending_entries, messages_log, alerts_log`.
+- Uniqueness becomes per business: `items(business_id, name)` and `expense_categories(business_id, name)` (each business has its own categories).
+- **Cross-business links are impossible at database level:** composite foreign keys such as `sales(business_id, item_id) → items(business_id, id)`, so a sale can never point at another business's item, even if the code has a bug.
+- Existing data: create business #1 "Print Guru", fill in business_id = 1 on every row, then make the column NOT NULL. This is one migration, run with the founder's OK.
+
+**2. Identifying users: phone → business + role**
+- `users` gets `unique(business_id, phone)`.
+- **Decision needed at build time:** while all businesses share ONE bot number, a phone must belong to only one business (otherwise the bot can't tell which business a message is for). Proposed v1 rule: phone is unique across all businesses. Later, when each business has its own WhatsApp number, the incoming `phone_number_id` picks the business, and the same person can then work for two businesses.
+- The webhook looks up the user, gets `business_id` + role, and every later step uses that business_id.
+
+**3. Row-level security (honest version)**
+- The bot runs with Supabase's service-role key, and **the service role bypasses RLS**. So RLS alone does NOT keep the bot's own queries separate. Two layers are needed:
+  - **For the bot:** (a) the composite foreign keys above; (b) one database helper `forBusiness(id)` that every query goes through, which always adds `business_id = …` (no raw `supabase.from(...)` elsewhere, checked by an automatic test that searches the code); (c) the Stage 4 save function checks that every referenced row belongs to the same business before writing.
+  - **For anything else that reads data** (a future owner dashboard, or app logins): RLS policies on every table, `business_id = (auth.jwt() ->> 'business_id')::bigint`, so a logged-in user only ever sees their own business. Anonymous access stays blocked, as now.
+- An automatic test sets up two fake businesses and checks that neither can read or change the other's rows.
+
+**4. Things that are Print Guru-specific today and must become per-business**
+- Channels: `dhruv_direct` is hard-coded. Replace it with `users.default_channel` (owner_direct / staff_direct / walk_in), set per user.
+- Gemini's instructions say "Print Guru … mugs, bottles". Take the name and description from `businesses`.
+- The unregistered-number reply mentions "Print Guru". Make it generic, since an unknown number has no business.
+- Reports, alerts and cron jobs (Stage 7) loop over active businesses, each using its own timezone.
+- Cost tracking (Stage 10) records cost per business.
+
+**5. WhatsApp limits to plan for**
+- The free test number allows only 5 recipients in total, so real multi-business use needs a production number (or one per business).
+- Message templates are approved per WhatsApp Business Account (and per language), so each business's own number needs its own templates.
+
+
+## Later (after Stage 4)
+
+- **Discount as a proper field:** e.g. "10 bottle 2000, 300 discount". Today the bot asks "300 kya hai: quantity, rate ya payment?" because there is no discount field. Plan: `sales.discount` (rupees), extraction + a "Discount" option in the Badlo menu and the number question, total after discount used for dues and profit (profit = (unit_price × qty − discount) − cost × qty).
 
 **Leftovers**
 - An old Meta access token was pasted into the verify-token box on 25 Nov and appears in the Supabase request logs. It is not the bot's token, and it has probably expired, but it is worth revoking if it was a permanent one.

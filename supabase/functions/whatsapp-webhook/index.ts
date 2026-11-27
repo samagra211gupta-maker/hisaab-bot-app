@@ -1,33 +1,24 @@
 // =====================================================================
-// whatsapp-webhook: the bot's front door (Build Stage 3, step 3.2)
+// whatsapp-webhook: the bot's front door (Build Stage 3, step 3.3)
 //
 // GET  -> Meta checks this URL once when you connect the webhook.
 // POST -> Meta sends every incoming WhatsApp message here.
 //
-// Flow: check Meta signature -> identify sender (unknown numbers: polite reply,
-// nothing stored) -> log message (duplicates ignored) -> for text, extract
-// sales with Gemini, check them in code, store as a pending entry and send a
-// Hinglish confirmation. Nothing is saved as a sale here.
+// This file only does the "front door" work: check the Meta signature,
+// identify the sender (unknown numbers: polite reply, nothing stored),
+// log the message (duplicates ignored), then hand it to conversation.ts,
+// which handles extraction, questions, buttons and confirmation.
 // =====================================================================
 
-import { createClient } from "npm:@supabase/supabase-js@2";
-import { checkSale, confirmationText, extractEntries, type RawEntry } from "./extract.ts";
-import { GeminiBusyError } from "./gemini.ts";
+import { supabase } from "./db.ts";
+import { sendText } from "./whatsapp.ts";
+import { handleUserMessage } from "./conversation.ts";
 
 // Secrets (set with `supabase secrets set`, never written in code)
-const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
 const WHATSAPP_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
 const WHATSAPP_VERIFY_TOKEN = Deno.env.get("WHATSAPP_VERIFY_TOKEN") ?? "";
 // Meta App Secret: used to prove each POST really came from Meta
 const META_APP_SECRET = Deno.env.get("META_APP_SECRET") ?? "";
-
-// Supabase provides these automatically inside every Edge Function
-const supabase = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-);
-
-const GRAPH_API = "https://graph.facebook.com/v23.0";
 
 Deno.serve(async (req) => {
   if (req.method === "GET") return verifyWebhook(req);
@@ -157,8 +148,10 @@ const SILENT_TYPES = ["reaction", "system", "unsupported", "request_welcome"];
 // deno-lint-ignore no-explicit-any
 async function handleMessage(msg: any) {
   const from: string = msg.from; // sender's number, e.g. "919876543210"
-  const type = ["text", "audio", "image"].includes(msg.type) ? msg.type : "other";
-  const body: string | null = msg.text?.body ?? msg.image?.caption ?? null;
+  const type = ["text", "audio", "image", "interactive"].includes(msg.type) ? msg.type : "other";
+  // For a button tap / list choice, log the title the user tapped
+  const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
+  const body: string | null = msg.text?.body ?? msg.image?.caption ?? tapped?.title ?? null;
   const mediaId: string | null = msg.audio?.id ?? msg.image?.id ?? null;
 
   // 0. Who is this? Match the sender's number to an active registered user.
@@ -226,143 +219,6 @@ async function handleMessage(msg: any) {
     return;
   }
 
-  // 2. Only text is understood in step 3.2 (voice in 3.4, photos in 3.5)
-  if (type !== "text" || !body?.trim()) {
-    const what = type === "audio" ? "Voice note" : type === "image" ? "Photo" : "Yeh message";
-    await sendText(from, `${what} abhi samajh nahi sakta (jaldi aayega). Abhi sale text mein bhejiye, jaise:\n"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"`, user.id);
-    return;
-  }
-
-  // 3. "1" / "2" replies to a waiting entry: handled in step 3.3
-  const trimmed = body.trim();
-  if (trimmed === "1" || trimmed === "2") {
-    await sendText(from, "Confirm (1) aur badalna (2) agle step (3.3) mein aayega. Abhi koi nayi sale bhejiye.", user.id);
-    return;
-  }
-
-  // 4. Read the message with Gemini, check it, and send a confirmation
-  await handleTextEntry(user, from, trimmed, msg.id);
-}
-
-type User = { id: number; name: string; role: string };
-
-// Which channel a sale belongs to, from who sent it (CLAUDE.md rule)
-const DEFAULT_CHANNEL: Record<string, string> = {
-  owner: "owner_direct",
-  sales_stock: "dhruv_direct",
-  accounts: "walk_in",
-};
-
-// Entry types we will support in later stages, and owner-only types
-const LATER_STAGE: Record<string, string> = {
-  stock_received: "Stock aane ki entry",
-  expense: "Kharcha (expense) entry",
-  payment_received: "Payment aane ki entry",
-  stock_correction: "Stock count sahi karna",
-  question: "Report ke sawaal",
-  setup: "Item / price setup",
-};
-const OWNER_ONLY = ["stock_correction", "question", "setup"];
-const EXAMPLE = '"25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh"';
-
-async function handleTextEntry(user: User, from: string, text: string, waMessageId: string) {
-  // Current item list (only names go to Gemini; never cost prices)
-  const { data: items, error: itemsError } = await supabase.from("items").select("id, name, category").order("id");
-  if (itemsError) {
-    console.error("Could not load items:", itemsError);
-    await sendText(from, "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.", user.id);
-    return;
-  }
-
-  let entries: RawEntry[];
-  try {
-    entries = await extractEntries([{ text }], { userName: user.name, role: user.role, items: items ?? [] });
-  } catch (err) {
-    console.error("Extraction failed:", err);
-    const msg = err instanceof GeminiBusyError
-      ? "AI abhi busy hai 🙏 1-2 minute baad message dobara bhejiye."
-      : "Maaf kijiye, message samajh nahi paya. Thodi der mein dobara bhejiye.";
-    await sendText(from, msg, user.id);
-    return;
-  }
-  console.log("Extracted:", JSON.stringify(entries));
-
-  const sales = entries.filter((e) => e.entry_type === "sale");
-  const others = entries.filter((e) => e.entry_type !== "sale");
-
-  // Nothing we can use yet: explain briefly
-  if (sales.length === 0) {
-    const first = others[0]?.entry_type ?? "unknown";
-    let reply: string;
-    if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = "Yeh sirf owner kar sakte hain.";
-    else if (LATER_STAGE[first]) reply = `${LATER_STAGE[first]} jaldi aayegi. Abhi sirf sale bhej sakte hain, jaise:\n${EXAMPLE}`;
-    else reply = `Samajh nahi aaya 🙏 Sale aise bhejiye:\n${EXAMPLE}`;
-    await sendText(from, reply, user.id);
-    return;
-  }
-
-  // Check each sale with plain code; ask about the first problem only
-  const checked = sales.map((e) => checkSale(e, items ?? [], DEFAULT_CHANNEL[user.role] ?? "owner_direct"));
-  const firstProblem = checked.findIndex((c) => c.question);
-  const question = firstProblem >= 0
-    ? (checked.length > 1 ? `Sale ${firstProblem + 1}: ` : "") + checked[firstProblem].question
-    : null;
-
-  // Keep the entry as "waiting" (NOT saved as a sale). Step 3.3 uses this for 1 / 2 / answers.
-  const { error: pendingError } = await supabase.from("pending_entries").insert({
-    user_id: user.id,
-    entry_type: "sale",
-    extracted_json: {
-      sales: checked.map((c) => c.sale),
-      question,
-      raw_entries: entries,
-      source_message_id: waMessageId,
-      original_text: text,
-    },
-    status: "awaiting",
-  });
-  if (pendingError) {
-    console.error("Could not store pending entry:", pendingError);
-    await sendText(from, "Maaf kijiye, abhi entry save nahi ho payi. Thodi der mein dobara bhejiye.", user.id);
-    return;
-  }
-
-  let reply = question ?? confirmationText(checked.map((c) => c.sale));
-  if (others.length) reply += "\n\n(Is message mein sale ke alawa bhi kuch tha; woh abhi save nahi hoga.)";
-  await sendText(from, reply, user.id);
-}
-
-// ---------- Send a WhatsApp text message (and log it, unless told not to) ----------
-// userId: the registered user we're replying to (null if unknown).
-// log=false is used for unregistered numbers, so nothing about them is stored.
-async function sendText(to: string, text: string, userId: number | null, log = true) {
-  const res = await fetch(`${GRAPH_API}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${WHATSAPP_TOKEN}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to,
-      type: "text",
-      text: { body: text },
-    }),
-  });
-
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    console.error("WhatsApp send failed:", res.status, JSON.stringify(result));
-    return;
-  }
-
-  if (!log) return;
-  await supabase.from("messages_log").insert({
-    user_id: userId,
-    from_phone: to,
-    direction: "out",
-    wa_message_id: result?.messages?.[0]?.id ?? null,
-    type: "text",
-    body: text,
-  });
+  // 2. Everything else (extraction, questions, buttons, confirm) lives in conversation.ts
+  await handleUserMessage(user, from, msg);
 }
