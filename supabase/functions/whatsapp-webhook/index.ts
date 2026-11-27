@@ -1,10 +1,12 @@
 // =====================================================================
-// whatsapp-webhook: the bot's front door (Build Stage 1: echo bot)
+// whatsapp-webhook: the bot's front door (Build Stage 2: users and roles)
 //
 // GET  -> Meta checks this URL once when you connect the webhook.
 // POST -> Meta sends every incoming WhatsApp message here.
 //
-// Stage 1 behaviour: log every message, ignore duplicates, echo text back.
+// Stage 2 behaviour: identify the sender by number; unknown numbers get a
+// polite reply and nothing is stored; registered users' messages are logged
+// (duplicates ignored) and echoed back with their name and role.
 // =====================================================================
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -156,12 +158,42 @@ async function handleMessage(msg: any) {
   const body: string | null = msg.text?.body ?? msg.image?.caption ?? null;
   const mediaId: string | null = msg.audio?.id ?? msg.image?.id ?? null;
 
+  // 0. Who is this? Match the sender's number to an active registered user.
+  const { data: user, error: userError } = await supabase
+    .from("users")
+    .select("id, name, role")
+    .eq("phone", from)
+    .eq("active", true)
+    .maybeSingle();
+
+  if (userError) {
+    console.error("User lookup failed:", userError);
+    await sendText(from, "Maaf kijiye, abhi kuch problem hai. Thodi der mein dobara bhejiye.", null, false);
+    return;
+  }
+
+  if (!user) {
+    // Unknown number: reply politely and store NOTHING (not even in messages_log).
+    // The log line shows only the last 4 digits, for privacy.
+    console.log(`Unregistered number ...${from.slice(-4)} (${msg.type}): nothing stored`);
+    if (!SILENT_TYPES.includes(msg.type)) {
+      await sendText(
+        from,
+        "Namaste 🙏 Yeh number Print Guru ke system mein registered nahi hai. Kripya owner se sampark karein.",
+        null,
+        false,
+      );
+    }
+    return;
+  }
+
   // 1. Save the original message. wa_message_id is unique, so if Meta sends
   //    the same message twice the insert is skipped and we stop here.
   const { data: inserted, error } = await supabase
     .from("messages_log")
     .upsert(
       {
+        user_id: user.id,
         from_phone: from,
         direction: "in",
         wa_message_id: msg.id,
@@ -177,7 +209,7 @@ async function handleMessage(msg: any) {
   if (error) {
     // Don't fail silently: tell the sender so the message is not lost (PRD reliability rule)
     console.error("Could not log message:", error);
-    await sendText(from, "Maaf kijiye, abhi message save nahi ho paya. Thodi der mein dobara bhejiye.");
+    await sendText(from, "Maaf kijiye, abhi message save nahi ho paya. Thodi der mein dobara bhejiye.", user.id);
     return;
   }
   if (!inserted || inserted.length === 0) {
@@ -191,18 +223,28 @@ async function handleMessage(msg: any) {
     return;
   }
 
-  // 2. Stage 1: echo back so we can test the full round-trip
+  // 2. Stage 2 test reply: greet by name + role to prove the sender was recognised
+  const greeting = `Namaste ${user.name} 👋 (${ROLE_LABELS[user.role] ?? user.role})`;
   let reply: string;
-  if (type === "text") reply = `Echo: ${body}`;
-  else if (type === "audio") reply = "Voice note mil gaya ✅ (Stage 1 test)";
-  else if (type === "image") reply = "Photo mil gayi ✅ (Stage 1 test)";
-  else reply = "Message mil gaya ✅ (Stage 1 test)";
+  if (type === "text") reply = `${greeting}\nEcho: ${body}`;
+  else if (type === "audio") reply = `${greeting}\nVoice note mil gaya ✅`;
+  else if (type === "image") reply = `${greeting}\nPhoto mil gayi ✅`;
+  else reply = `${greeting}\nMessage mil gaya ✅`;
 
-  await sendText(from, reply);
+  await sendText(from, reply, user.id);
 }
 
-// ---------- Send a WhatsApp text message and log it ----------
-async function sendText(to: string, text: string) {
+// Friendly names for roles, shown in replies
+const ROLE_LABELS: Record<string, string> = {
+  owner: "owner",
+  sales_stock: "sales + stock",
+  accounts: "accounts",
+};
+
+// ---------- Send a WhatsApp text message (and log it, unless told not to) ----------
+// userId: the registered user we're replying to (null if unknown).
+// log=false is used for unregistered numbers, so nothing about them is stored.
+async function sendText(to: string, text: string, userId: number | null, log = true) {
   const res = await fetch(`${GRAPH_API}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     method: "POST",
     headers: {
@@ -223,7 +265,9 @@ async function sendText(to: string, text: string) {
     return;
   }
 
+  if (!log) return;
   await supabase.from("messages_log").insert({
+    user_id: userId,
     from_phone: to,
     direction: "out",
     wa_message_id: result?.messages?.[0]?.id ?? null,

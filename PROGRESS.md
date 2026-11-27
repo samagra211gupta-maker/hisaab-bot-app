@@ -3,8 +3,8 @@
 | Stage | Status | Completed |
 |---|---|---|
 | 1. Setup: Supabase, tables, secrets, webhook verified, echo bot | ✅ Complete | 27 Nov 2026 |
-| 2. Users and roles | Next | |
-| 3. Extraction + confirmation for sales | | |
+| 2. Users and roles | ✅ Complete | 27 Nov 2026 |
+| 3. Extraction + confirmation for sales | In progress | |
 | 4. Commit sales, items setup | | |
 | 5. Stock received, correction, alerts | | |
 | 6. Payments, expenses, due reminders | | |
@@ -28,6 +28,14 @@
 - New Supabase projects do not grant table access to API roles automatically, so migration `20261127000001` grants it to `service_role` only, including tables created later.
 - Meta's dashboard **Test** button reaches the webhook even when real messages don't. Real messages also need the business account subscribed to the app.
 - Meta error 190 when sending means the token has expired or been revoked. The 24-hour token from the API Setup page must not be used.
+
+## Stage 2 notes
+
+**Verified on 27 Nov 2026:** the owner's "hello" got the reply "Namaste Samagra 👋 (owner)", and the message was saved under user_id 1. Reactions are saved without a reply.
+The unknown-number and switched-off-user replies were tested only in a simulation on the Mac, not yet from a phone.
+
+**Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
+Phone numbers are added directly to the database and never written into code or git.
 
 **Leftovers**
 - An old Meta access token was pasted into the verify-token box on 25 Nov and appears in the Supabase request logs. It is not the bot's token, and it has probably expired, but it is worth revoking if it was a permanent one.
