@@ -37,6 +37,7 @@ export interface RawEntry {
   // Set ONLY by our code, never by Gemini (not in the schema):
   payment_stated?: boolean;       // the payment info came from the user (payment words / button / answer)
   paid_for_total?: number | null; // the total the user's payment info was given for
+  full_word_conflict?: boolean;   // "poora" AND an amount in the same message: asked if the amount < total
   due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
   due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
   due_month?: number | null;     // the month number, only if a month was said
@@ -74,6 +75,7 @@ export type QuestionKind =
   | "paid_but_due"        // fully paid, yet a due date was given
   | "rate_after_qty"      // quantity changed: keep the rate or keep the total? (conversation.ts)
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
+  | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
   | "number_which"        // a typed number wasn't used: quantity, rate or payment?
   | "unused_number";      // same, when there are several sales (typed answer)
@@ -432,6 +434,13 @@ const PAYMENT_WORDS_RE = new RegExp(
   "|पेमेंट|भुगतान|पूरा|पूरे|मिला|मिले|मिल|दिया|दिए|नकद|कैश|एडवांस|उधार|बाकी|बाक़ी",
   "iu",
 );
+// Words that say "fully paid"
+const FULL_PAID_RE = /\b(poora|pura|poore|pure|full|fully|sab mil gaya|sab mila)\b|पूरा|पूरे|पूरी/iu;
+// HARD RULE helper: the message says "poora" AND gives a paid amount itself. If that amount is
+// less than the total, the bot must ask which is true, never pick one (see checkSale).
+function fullWordConflict(text: string, e: RawEntry): boolean {
+  return FULL_PAID_RE.test(text) && e.amount_paid != null && e.amount_paid > 0 && numbersIn(text).has(e.amount_paid);
+}
 const NOTHING_PAID_RE = /\b(udhaar|udhar|credit|kuch nahi|nahi mila|nhi mila|baad mein)\b|उधार|नहीं मिला|कुछ नहीं/iu;
 export const hasPaymentWords = (text: string) => PAYMENT_WORDS_RE.test(text);
 
@@ -570,6 +579,7 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     }
     c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null);
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
+    c.full_word_conflict = paymentStated && fullWordConflict(text, c);
     // A due day must be a number the user said, like every other number
     if (c.due_day != null && !nums.has(c.due_day)) c.due_day = null;
     // A sale date must be written as a date in the message
@@ -609,6 +619,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       c.fully_paid = o.fully_paid;
       c.payment_stated = o.payment_stated ?? false;
       c.paid_for_total = o.paid_for_total ?? null; // still tied to the old total
+      c.full_word_conflict = o.full_word_conflict ?? false;
     } else {
       // "udhaar" / "nahi mila" with no amount = nothing received now
       if (c.amount_paid == null && !c.fully_paid && NOTHING_PAID_RE.test(reply)) {
@@ -617,6 +628,8 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       }
       c.payment_stated = c.amount_paid != null || c.fully_paid != null;
       c.paid_for_total = null; // the user spoke about payment now: re-lock to the new total
+      // Only if THIS reply says "poora" and gives the amount itself (a plain "poora" answer is clear)
+      c.full_word_conflict = fullWordConflict(reply, c as unknown as RawEntry);
     }
     // A changed due day must be a number said in this reply
     if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
@@ -759,6 +772,10 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
     question = q("total_mismatch", "q_total_mismatch",
       { rate: rupees(raw.unit_price), qty, calc: rupees(raw.unit_price * qty), total: rupees(raw.total) });
   } else if (paid == null) question = q("payment", "q_payment", { total: rupees(total!) });
+  else if (raw.full_word_conflict && raw.amount_paid != null && raw.amount_paid < total!) {
+    // "poora" AND a smaller amount: never pick one, ask
+    question = q("full_or_part", "q_full_or_part", { qty: qty!, item: item.name, total: rupees(total!), paid: rupees(raw.amount_paid) });
+  }
   else if (paid > total!) question = q("overpaid", "q_overpaid", { paid: rupees(paid), total: rupees(total!) });
   else if (raw.due_date && balance! <= 0) {
     // Contradiction: everything paid, yet "baaki ... tak" was said. Ask, don't drop it.
