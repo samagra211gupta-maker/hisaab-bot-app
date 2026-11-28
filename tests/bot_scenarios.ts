@@ -229,6 +229,8 @@ const scenarios: Scenario[] = [
   }],
   ["FOUNDER real audio: note 1 then correction note 2", async (c) => {
     await c.voiceNote("founder_note1.ogg");
+    // The robot voice is sometimes heard as "white mud": then the item is ASKED (never guessed) -> choose it
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "White Mug") && /list mein nahi/.test(c.stepReplies.map((r) => r.text).join(" "))) await c.tap("White Mug");
     c.expect("🎤 note 1 (real audio)", "25 White Mug (no '?'), and 30000 asked with 'bola'",
       all(has(/25 White Mug/), not(/\? White Mug/), has(/30000 bhi bola tha/)));
     await c.voiceNote("founder_note2.ogg");
@@ -585,7 +587,7 @@ const scenarios: Scenario[] = [
     await c.say("3 bottle 600 udhaar sharma");
     c.expect("'… sharma'", "asked again (₹2,500 baaki now)", has(/Sharma ji hain \(pehle wale, ₹2,500 baaki\)/));
     await c.tap("Naya customer");
-    c.expect("tap 'Naya customer'", "keeps the new name", (t) => /sharma/.test(t) && /Save/.test(t));
+    c.expect("tap 'Naya customer'", "keeps the new name (not 'Sharma ji')", (t) => /\bsharma\b/i.test(t) && !/Sharma ji/.test(t) && /Save/.test(t));
   }],
   ["STAGE4 owner adds an unknown item from the question", async (c) => {
     await c.say("30 pen 2000 advance");
@@ -936,7 +938,7 @@ const scenarios: Scenario[] = [
   ["LANG language name typed at first contact", async (c) => {
     c.setUser({ language_chosen: false });
     await c.say("hindi");
-    c.expect("typed 'hindi'", "Hindi confirmation, language saved", (t) => /हिंदी में बात करूँगा/.test(t) && c.user.language === "hindi");
+    c.expect("typed 'hindi'", "Hindi confirmation, language saved", (t) => /अब बात हिंदी में होगी/.test(t) && c.user.language === "hindi");
   }],
 
   ["LANG Hindi user, full flow", async (c) => {
@@ -972,7 +974,7 @@ const scenarios: Scenario[] = [
     c.expect("typed 'language'", "language buttons", (_t, r) => ["English", "Hinglish", "हिंदी"].every((x) => r?.choices.some((ch) => ch.title === x)));
     await c.tap("हिंदी");
     c.expect("tap हिंदी", "Hindi confirmation + the same payment question, now in Hindi",
-      (t, r) => /हिंदी में बात करूँगा/.test(t) && /₹2,000 में से कितना पेमेंट मिला/.test(t) && c.isPaymentQuestion(t, r));
+      (t, r) => /अब बात हिंदी में होगी/.test(t) && /₹2,000 में से कितना पेमेंट मिला/.test(t) && c.isPaymentQuestion(t, r));
     await c.tap("Poora mila");
     c.expect("tap the OLD Hinglish 'Poora mila'", "refused as an old button (in Hindi)", has(/पुराना बटन/));
     await c.tap("पूरा मिला");

@@ -289,6 +289,12 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Hosting:** Supabase serves function responses as JSON, not as web pages, so the page goes on Netlify (free). One-time founder login: `npx netlify-cli@latest login`, then `./dashboard/publish.sh`, then set the `DASHBOARD_URL` secret. Until then the bot answers "Dashboard abhi set nahi hua hai."
 - **Tests:** `tests/dashboard_test.ts` (quick, no Gemini): link → one-time login → only this business's data; staff refused; demoted owner refused; expired/used links refused; business 2 sees only its own. Full suite 254/254.
 
+## Step 6: team + polish (28 Nov)
+- **Registered (in the database only; nobody was messaged):** Surya Prakash, 919000000101, owner (owner_direct); Dhruv, 919000000102, staff / sales_stock (staff_direct). Both have language_chosen = false, so their first message gets the language question. They can only receive bot replies once the founder adds them to Meta's allowed recipient list (test number).
+- **Gender-neutral bot:** "Ab baat Hinglish mein hogi"; "message padha nahi ja saka"; "koi entry padhi nahi ja saki". A quick test fails if any text gives the bot a gender (noun agreement is fine).
+- **Final full suite 28 Nov:** 249/254; the 5 misses were 3 tests (old wording / capital letters / a robot-voice mishearing "white mud" that the bot correctly ASKED about), fixed and rerun 11/11. Live = the tested code.
+- **Test data deleted** (after backup `2026-11-28_1924-before-cleanup`, restore test ALL PASSED): all sales, dues, payments, expenses, purchases and stock movements. Stock reset to "not set" (0) so the founder re-sends the real opening stock. Kept: items (incl. Pen), cost prices, "magic cup" = Magic Mug. Every waiting / set-aside entry was voided (can never be saved).
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
