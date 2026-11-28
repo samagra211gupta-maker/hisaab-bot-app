@@ -29,7 +29,8 @@ Not in scope: GST invoicing, Tally replacement, staff task assignment, customer-
 - EVERY table below also has business_id (not null). All bot queries go through tenant.ts forBusiness(id); composite foreign keys block cross-business links.
 - users(id, business_id, name, phone, role, default_channel, active)  // phone unique across businesses (v1)
 - items(id, name, category, unit, cost_price, default_sell_price, stock_qty, warning_level, reorder_level, warning_alert_sent, reorder_alert_sent)
-- sales(id, date, item_id, quantity, unit_price, total, amount_paid, balance_due, due_date, customer_name, customer_phone, sold_by_user_id, channel [owner_direct | staff_direct | walk_in], cost_price_at_sale, notes, source_message_id)
+- variants(id, item_id, name, is_general, cost_price, stock_qty, stock_set_at, active)  // Stage 4: stock + cost live HERE; every item has a "General" variant; items.aliases = other names
+- sales(id, date, item_id, variant_id, status [active | deleted | replaced], quantity, unit_price, total, amount_paid, balance_due, due_date, customer_name, customer_phone, sold_by_user_id, channel [owner_direct | staff_direct | walk_in], cost_price_at_sale, notes, source_message_id)
 - stock_movements(id, date, item_id, change_qty, type [received | sold | correction], user_id, sale_id, source_message_id)
 - receivables(id, sale_id nullable, customer_name, customer_phone, amount, amount_received, due_date, status [pending | partial | paid], created_by)
 - payments(id, receivable_id, amount, date, received_by_user_id, source_message_id)

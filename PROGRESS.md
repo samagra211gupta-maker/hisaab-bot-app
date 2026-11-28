@@ -190,23 +190,50 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **ONE prompt for all set-aside entries:** one entry gives "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]. Several give "2 pichli entries save nahi hui hain: 1. … 2. … Sab save karein?" [Sab save karo] [Dekho / chuniye]. A typed "haan" saves all; "cancel" keeps all cancelled.
 - Tests: the founder's exact cases (PHONE3 scenarios); quick 41/41; real-Gemini 148/149 on the final code (the 1 miss was an old test that expected the outdated "cancel"; updated, 1/1). Deployed 28 Nov.
 
-## Stage 4: save sales, reduce stock (built 28 Nov)
-- **✅ Save** runs one database transaction (`save_sale`, migration 20261129000004). It writes the sales rows (with cost price at sale), a "sold" stock movement, the stock count, a due if money is still owed, and marks the entry confirmed. A double tap saves nothing twice. Photos with several sales are all-or-nothing. The reply shows stock left ("📦 Stock: Bottle 190 bache").
-- **Below zero:** allowed (the sale happened), and warned on the confirmation first ("⚠️ Stock mein sirf 5 Thermos hain"). Staff sales tell the owner(s). Items whose stock was never set show "(stock set nahi hai)" and are not warned about.
-- **Warnings before Save:** a rate under half or over double the usual (the set rate, else the average of the last 10 sales); a rate below cost (owners only). A staff sale below cost is reported to the owner after Save.
-- **Same customer:** "Sharmaji" / "sharma" vs "Sharma ji" (honorifics and spaces ignored, plus a sound check) asks "Sharma ji hain (pehle wale, ₹X baaki)?" [Haan, Sharma ji] [Naya customer]. The same name in other capitals uses the existing spelling silently.
-- **Owner setup** (shown back for ✅ Save first; staff get "sirf owner"): `stock: white mug 550, bottle 200`, `rate: bottle 200`, `cost: bottle 120`, `naya item: steel bottle 350`. Unclear item words (e.g. "mug") save nothing and list the item names. Opening stock is a "correction" stock movement (audit).
-- **New item from a sale:** the owner gets "➕ Naya: pen" in the "list mein nahi hai" question.
-- **Correct / delete a saved sale:** "sale delete", "sale badlo", "pichli sale galat thi" lists recent sales: owner all, staff only their own from today.
-  - Delete: stock comes back, the due is cancelled, the sale is kept as "deleted". If money was already received against its due, only the owner can delete, after a confirm.
-  - Badlo: a new entry with the sale's values. The old sale is replaced only on ✅ Save, in the same transaction.
-- **Code:** `records.ts` (save, warnings, customers, setup, corrections); database functions are called only through `forBusiness(id).rpc`, and only service_role may run them.
-- **Tests:** `tests/sql_functions_test.ts` (8, real Postgres in memory); the fake DB mirrors the functions; STAGE4 scenarios with real Gemini.
+## Stage 4: save sales, variants, reduce stock (28 Nov)
+- **Variants:** stock and cost price live on the VARIANT (table `variants`), not the item. Every item has a "General" variant (= "General / mixed"). Migration 20261129000004 moved each item's stock and cost into its General.
+  - When variants are added later (Bottle 200ml / 300ml / 500ml), General stays, so old sales keep pointing to it: an item can be split without breaking anything.
+  - Sales and stock movements record the variant. The database itself ensures the variant belongs to the sale's item and business.
+- **During a sale:**
+  - One variant: saved directly.
+  - Variant named ("10 bottle 500 ml 2000 paid"): matched in code. The size number is never read as money or quantity.
+  - Several variants, none named: "Kaunsi Bottle?" buttons/list. More than 10: the 8 most-sold + General / mixed + "Koi aur (naam likhiye)" (WhatsApp lists hold 10 rows).
+  - Stock is NEVER asked during a sale. It just goes down; "⚠️ Stock mein sirf 5 hain" is an info line; below zero is allowed.
+- **✅ Save** runs one database transaction (`save_sale`): sales rows (with the variant's cost at sale), a "sold" movement, the variant's stock, a due if money is owed, and the entry confirmed. A double tap saves nothing twice; several sales are all-or-nothing. The reply shows stock left ("📦 Stock: Bottle 500ml 60 bache"). Staff sales below zero tell the owner(s).
+- **Warnings before Save:**
+  - No fixed selling prices. The price warning uses the average of the variant's last 10 sales, only once it has at least 5, and fires under half or over double.
+  - Loss: a rate below the variant's cost, owners only. A staff sale below cost is reported to the owner after Save.
+- **Same customer:** "Sharmaji" / "sharma" vs "Sharma ji" asks "Sharma ji hain (pehle wale, ₹X baaki)?" [Haan, Sharma ji] [Naya customer].
+- **Owner setup** (shown back for ✅ Save first; staff: "sirf owner"):
+  - `naya item: pen`
+  - `naam: magic cup = magic mug`
+  - `stock: white mug 600, bottle 500ml 285` (sets the count; also any later correction)
+  - `cost: white mug 38, bottle 500ml 95`
+  - `variant: bottle 200ml, 300ml, 500ml`: the bot then asks ONCE for the new variants' stock and cost.
+  - **No double counting:** when new variants get their counts, the confirmation says "Bottle General mein 200 the. Naye variants mein 200 daale, General ab 0. Theek hai?" [Haan] [General mein kitne?] [Cancel].
+- **New item from a sale:** the owner gets "➕ Naya: pen" in the "list mein nahi hai" question (it gets its General variant).
+- **Correct / delete a saved sale:** "sale delete", "sale badlo", "pichli sale galat thi". Owner: any sale; staff: their own, same day.
+  - Delete: stock back, due cancelled, the sale kept as "deleted". If money was received against it, only the owner, after a confirm.
+  - Badlo: the old sale is replaced only on ✅ Save, in the same transaction.
+- **Code:** `records.ts`; database functions only through `forBusiness(id).rpc`, and only service_role may run them.
+- **Deployed 28 Nov** after: quick 41/41 + database 9/9; real-Gemini 196/197 (1 miss: Gemini mis-copied a Hindi word once and the bot safely asked; 3/3 on rerun); backup `2026-11-28_1447` + restore test ALL PASSED before the migration.
+- **Tests:**
+  - `tests/sql_functions_test.ts` (9, real Postgres in memory, including the migration moving stock/cost and the split without double counting);
+  - the fake DB mirrors the functions;
+  - STAGE4 scenarios with real Gemini (the founder's real setup messages, variants, the General split, more than 10 variants, warnings, customers, corrections, permissions).
+- **Later:** with more than 9 items, the "list mein nahi hai" product list would need paging (WhatsApp lists hold 10 rows).
 
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
 - **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.
+
+## Stage 5 plan: purchase bills (founder, 28 Nov; NOT built yet)
+- **Opening setup from bills:** the owner photographs supplier purchase bills. The bot reads each bill's items, variants and cost prices.
+- **Merging:** the same item named differently across bills ("Magic cup" / "Magic Mug 11oz") is shown as ONE merged list for the owner to confirm. It never merges silently.
+- **Counts:** the bot then asks ONCE for the current count per variant (this is the only stock question, as in Stage 4).
+- **Stock received:** the same bill reader is used later for "stock received". A new purchase bill ADDS to stock, no questions; cost prices are updated from the bill.
+- Builds on Stage 4: variants (stock + cost on the variant), aliases ("naam: … = …"), `set_stock` and stock movements (type "received").
 
 ## Notes for Stage 7 (reports)
 - **Unsaved entries in the owner's daily report (founder, 28 Nov):** list every entry left unsaved that day: set aside and never saved, cancelled because unfinished, or expired after 24 h. Show who sent it and the sale line.

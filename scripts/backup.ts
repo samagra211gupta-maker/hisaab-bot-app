@@ -17,7 +17,7 @@ const out = Deno.args[0];
 if (!out) throw new Error("usage: deno run -A scripts/backup.ts backups/<folder>");
 
 // Parents before children (foreign keys), so restore.sql inserts in a valid order
-export const TABLE_ORDER = ["businesses", "users", "items", "sales", "stock_movements", "receivables", "payments",
+export const TABLE_ORDER = ["businesses", "users", "items", "variants", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 const keyOf = (t: string) => (t === "expense_categories" ? "name" : "id");
 
