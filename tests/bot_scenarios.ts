@@ -188,8 +188,8 @@ const scenarios: Scenario[] = [
   }],
   ["PHOTO with no writing", async (c) => {
     await c.photo("blank_photo.jpg");
-    c.expect("📷 a photo with no text", "'padh nahi paya', nothing made up, nothing waiting",
-      (t) => /padh nahi paya/.test(t) && !/Maine padha/.test(t) && c.pendingStatuses().length === 0);
+    c.expect("📷 a photo with no text", "'koi entry padhi nahi ja saki', nothing made up, nothing waiting",
+      (t) => /padhi nahi ja saki/.test(t) && !/Maine padha/.test(t) && c.pendingStatuses().length === 0);
   }],
   ["PHOTO with a caption", async (c) => {
     await c.photo("caption_line.jpg", "poora paid");

@@ -10,7 +10,7 @@ const WORST = {
   amount: rupees(1000000), total: rupees(1000000), paid: rupees(999999), balance: rupees(999999),
   rate: rupees(99999), calc: rupees(1000000), qty: 9999, n: 1000000, item: "Magic Mug", words: "steel bottle",
   names: "White Mug ya Magic Mug", old: "9999 Magic Mug @ ₹99,999 = ₹10,00,000", line: "9999 Magic Mug @ ₹99,999 = ₹10,00,000",
-  summary: "…", ex: "…", what: "…", hint: "…", text: "das bottle do hazaar poora payment", date: "30 नवंबर", guess: "Keychain", when: "28 नवंबर", body: "…", sales: "₹3,150", dues: "₹500", gross: "₹800", net: "₹600", pending: "₹1,000", cat: "packing", before: "₹1,600", after: "₹700", head: " (Sharma Traders, 28 नवंबर)", extra: "Bill total: ₹8,650", sum: "₹8,650", new: "₹85", alias: "magic cup", moved: 200, left: 0, typed: "Sharmaji", name: "Sharma ji", due: "₹1,500", who: "Dhruv", cost: "₹120", usual: "₹200", lines: "• pen 5", stock: "📦 Stock: Bottle 190 bache", list: "1. 3 Thermos = ₹1,200, poora mila", date_iso: "2026-11-30", owner: 1,
+  summary: "…", ex: "…", what: "…", hint: "…", text: "das bottle do hazaar poora payment", date: "30 नवंबर", guess: "Keychain", link: "https://dash.example/#t=abc", when: "28 नवंबर", body: "…", sales: "₹3,150", dues: "₹500", gross: "₹800", net: "₹600", pending: "₹1,000", cat: "packing", before: "₹1,600", after: "₹700", head: " (Sharma Traders, 28 नवंबर)", extra: "Bill total: ₹8,650", sum: "₹8,650", new: "₹85", alias: "magic cup", moved: 200, left: 0, typed: "Sharmaji", name: "Sharma ji", due: "₹1,500", who: "Dhruv", cost: "₹120", usual: "₹200", lines: "• pen 5", stock: "📦 Stock: Bottle 190 bache", list: "1. 3 Thermos = ₹1,200, poora mila", date_iso: "2026-11-30", owner: 1,
 };
 
 // WhatsApp limits: reply-button titles and the list's menu button <= 20, list rows <= 24
@@ -59,4 +59,12 @@ Deno.test("Hindi texts are written in Devanagari (not left in Hinglish)", () => 
   const valuesOnly = new Set<MsgKey>(["saleNo", "btnKeepRate", "btnYesTotal"]);
   const real = bad.filter((k) => !valuesOnly.has(k) && !/^[\s\d₹,.:@=…"()/+-]*$/.test(t("hindi", k, WORST)));
   if (real.length) throw new Error("Not in Devanagari: " + real.join(", "));
+});
+
+Deno.test("the bot never gives itself a gender (noun agreement is fine)", () => {
+  // Bot-as-subject verbs: "karunga/karungi", "main … raha/rahi hoon", "padh nahi paya/payi" (I couldn't read)
+  const GENDERED = /\b(karunga|karungi|karoonga|karoongi|dunga|dungi|sakta hoon|sakti hoon|raha hoon|rahi hoon|padh nahi paya|padh nahi payi)\b|करूँगा|करूँगी|दूँगा|दूँगी|सकता हूँ|सकती हूँ|रहा हूँ|रही हूँ|पढ़ नहीं पाया|पढ़ नहीं पाई/u;
+  const bad: string[] = [];
+  for (const k of ALL_KEYS) for (const l of LANGS) { const s = t(l, k, WORST); if (GENDERED.test(s)) bad.push(`${k} (${l}): ${s.slice(0, 80)}`); }
+  if (bad.length) throw new Error("Gendered:\n" + bad.join("\n"));
 });

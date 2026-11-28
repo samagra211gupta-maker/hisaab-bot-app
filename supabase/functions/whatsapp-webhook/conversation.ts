@@ -19,7 +19,7 @@
 // reducing stock is Stage 4.
 // =====================================================================
 
-import { forBusiness } from "./tenant.ts";
+import { createDashboardToken, forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
@@ -248,6 +248,11 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
     return await sendText(from, t(lang, "mediaOther", { ex: t(lang, "example") }), user);
   }
 
+  // "dashboard": a one-time login link for the owner's web dashboard (15 minutes, one use)
+  if (/^(dashboard|dashbord|dashboard link|dashboard bhejo|dashboard kholo|डैशबोर्ड)$/iu.test(word)) {
+    return await sendDashboardLink(user, from);
+  }
+
   // "pichli save kar do": save the entry that was put aside when a new sale came in
   if (asksToSavePrevious(text) && !mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
     return await savePreviousByText(user, from, pending);
@@ -268,6 +273,19 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
 
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
+}
+
+// The owner's dashboard link: a random one-time token (only its hash is stored)
+async function sendDashboardLink(user: User, from: string) {
+  const lang = langOf(user);
+  if (user.role !== "owner") return await sendText(from, t(lang, "ownerOnly"), user);
+  const base = Deno.env.get("DASHBOARD_URL");
+  if (!base) return await sendText(from, t(lang, "dashboardNotSet"), user);
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!await createDashboardToken(user.business_id, user.id, hash)) return await sendText(from, t(lang, "sorry"), user);
+  return await sendText(from, t(lang, "dashboardLink", { link: data(`${base.replace(/\/$/, "")}/#t=${token}`) }), user);
 }
 
 // ---------------------------------------------------------------------

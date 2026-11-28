@@ -26,7 +26,7 @@ const STARTING_ITEMS = [
 // Every item has a "General" variant (stock + cost live on variants), ids 11-15
 const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
   cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
-const BUSINESS_TABLES = ["payments", "purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
+const BUSINESS_TABLES = ["dashboard_tokens", "dashboard_sessions", "payments", "purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 
 export const T: Record<string, any[]> = {};
@@ -48,6 +48,8 @@ export function resetDb() {
   T.ai_calls = [];
   T.purchases = [];
   T.payments = [];
+  T.dashboard_tokens = [];
+  T.dashboard_sessions = [];
   T.expenses = [];
   T.expense_categories = ["raw_material", "courier_transport", "rent", "salary", "electricity", "marketing", "other"].map((name) => ({ business_id: 1, name }));
   T.purchase_items = [];
@@ -70,13 +72,14 @@ function builder(table: string) {
     in: (k: string, v: any[]) => { filters.push(["in", k, v]); return b; },
     lt: (k: string, v: any) => { filters.push(["lt", k, v]); return b; },
     gte: (k: string, v: any) => { filters.push(["gte", k, v]); return b; },
+    is: (k: string, v: any) => { filters.push(["eq", k, v]); return b; },
     lte: (k: string, v: any) => { filters.push(["lte", k, v]); return b; },
     single: () => { single = true; return b; },
     maybeSingle: () => { maybe = true; return b; },
     then: (res: any, rej: any) => Promise.resolve().then(() => {
       const rows = (T[table] ??= []);
       const match = (r: any) => filters.every(([f, k, v]) =>
-        f === "eq" ? r[k] === v : f === "lt" ? String(r[k] ?? "") < String(v)
+        f === "eq" ? (v === null ? r[k] == null : r[k] === v) : f === "lt" ? String(r[k] ?? "") < String(v)
           : f === "gte" ? String(r[k] ?? "") >= String(v) : f === "lte" ? String(r[k] ?? "") <= String(v) : v.includes(r[k]));
       let out: any[];
       if (op === "insert") {

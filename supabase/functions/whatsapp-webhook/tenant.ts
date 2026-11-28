@@ -64,3 +64,40 @@ export async function findUserByPhone(phone: string, phoneNumberId: string | nul
   if (!ok) return { user: null, business: null, error: null };
   return { user, business: business as Business, error: null };
 }
+
+// ---------------------------------------------------------------------
+// Owner web dashboard login (Step 5). Tokens and sessions are stored only as SHA-256 hashes.
+// These look a token/session up BEFORE we know the business (like findUserByPhone).
+// ---------------------------------------------------------------------
+export async function createDashboardToken(businessId: number, userId: number, tokenHash: string) {
+  const { error } = await forBusiness(businessId).from("dashboard_tokens")
+    .insert({ user_id: userId, token_hash: tokenHash, expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString() });
+  return !error;
+}
+// One-time: the token becomes a 7-day session, only if unused, not expired, and the user is an active owner
+export async function useDashboardToken(tokenHash: string, sessionHash: string): Promise<{ name: string; business: string } | null> {
+  const { data: tk } = await supabase.from("dashboard_tokens").select("id, business_id, user_id, expires_at, used_at").eq("token_hash", tokenHash).maybeSingle();
+  if (!tk || tk.used_at || Date.parse(tk.expires_at) < Date.now()) return null;
+  const db = forBusiness(tk.business_id);
+  const { data: claimed } = await db.from("dashboard_tokens").update({ used_at: new Date().toISOString() }).eq("id", tk.id).is("used_at", null).select("id");
+  if (!claimed?.length) return null;
+  const { data: u } = await db.from("users").select("name, role, active").eq("id", tk.user_id).maybeSingle();
+  if (!u || !u.active || u.role !== "owner") return null;
+  const { error } = await db.from("dashboard_sessions")
+    .insert({ user_id: tk.user_id, session_hash: sessionHash, expires_at: new Date(Date.now() + 7 * 86400000).toISOString() });
+  if (error) return null;
+  const { data: b } = await supabase.from("businesses").select("name").eq("id", tk.business_id).maybeSingle();
+  return { name: u.name, business: b?.name ?? "" };
+}
+export async function findDashboardSession(sessionHash: string): Promise<{ business_id: number; user_id: number } | null> {
+  if (!sessionHash) return null;
+  const { data: s } = await supabase.from("dashboard_sessions").select("business_id, user_id, expires_at").eq("session_hash", sessionHash).maybeSingle();
+  if (!s || Date.parse(s.expires_at) < Date.now()) return null;
+  return { business_id: s.business_id, user_id: s.user_id };
+}
+
+// The business's own name (the businesses table has no business_id column to filter on)
+export async function businessName(businessId: number): Promise<string> {
+  const { data: b } = await supabase.from("businesses").select("name").eq("id", businessId).maybeSingle();
+  return b?.name ?? "";
+}

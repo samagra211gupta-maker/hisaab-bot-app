@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Business Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e6e8ee; --brand:#1f6feb; --good:#1a7f37; --bad:#cf222e; --warn:#bf8700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 18px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  h1 { font-size: 18px; margin:0; } h1 small { display:block; font-weight:400; color:var(--muted); font-size:13px; }
+  .filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  .chip.on { background: var(--brand); color:#fff; border-color: var(--brand); }
+  .filters input { border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
+  html, body { overflow-x: hidden; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+  .card .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .card .v { font-size:24px; font-weight:650; margin-top:4px; }
+  .card .s { color:var(--muted); font-size:12px; margin-top:2px; }
+  /* minmax(0, …): a wide table scrolls inside its panel instead of widening the page */
+  .grid { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap:12px; margin-bottom:16px; }
+  .grid2 { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:12px; margin-bottom:16px; }
+  @media (max-width: 860px) { .grid, .grid2 { grid-template-columns: minmax(0,1fr); } }
+  @media (max-width: 480px) { .cards { grid-template-columns: repeat(2, minmax(0,1fr)); } .card .v { font-size:20px; } main { padding:10px; } .filters input { width: 132px; } }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; min-width:0; }
+  .panel h2 { font-size:15px; margin:0 0 10px; }
+  .chart { position:relative; height:260px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.num, th.num { text-align:right; }
+  .scroll { overflow-x:auto; }
+  tr.low td { background:#fff4f4; } .tag { font-size:11px; padding:2px 7px; border-radius:999px; background:#ffe5e5; color:var(--bad); margin-left:6px; }
+  .muted { color:var(--muted); } .good { color:var(--good); } .bad { color:var(--bad); }
+  #login { max-width:420px; margin:12vh auto; text-align:center; } #login .panel { padding:28px; }
+  .hidden { display:none !important; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; }
+</style>
+</head>
+<body>
+<div id="login" class="hidden"><div class="panel">
+  <h2 style="font-size:20px">🔒 Owner dashboard</h2>
+  <p class="muted" id="loginMsg">Send <b>dashboard</b> to the business WhatsApp bot. It replies with a login link (valid 15 minutes, one use). Open it on this device.</p>
+</div></div>
+
+<div id="app" class="hidden">
+<header>
+  <h1 id="biz">Dashboard<small id="sub">Read-only · owners only</small></h1>
+  <div class="filters">
+    <button class="chip" data-p="today">Today</button>
+    <button class="chip" data-p="week">This week</button>
+    <button class="chip" data-p="month">This month</button>
+    <input type="date" id="from"> <span class="muted">–</span> <input type="date" id="to">
+    <button class="chip" id="apply">Apply</button>
+    <button class="chip" id="logout" title="Log out">⎋</button>
+  </div>
+</header>
+<main>
+  <div class="cards">
+    <div class="card"><div class="k">Sales</div><div class="v" id="cSales">–</div><div class="s" id="cSalesN"></div></div>
+    <div class="card"><div class="k">Collected</div><div class="v" id="cColl">–</div><div class="s">sales paid + dues received</div></div>
+    <div class="card"><div class="k">Expenses</div><div class="v" id="cExp">–</div><div class="s" id="cNet"></div></div>
+    <div class="card"><div class="k">Gross profit</div><div class="v" id="cProfit">–</div><div class="s" id="cProfitS"></div></div>
+    <div class="card"><div class="k">Pending dues</div><div class="v" id="cDues">–</div><div class="s" id="cDuesS"></div></div>
+  </div>
+  <div class="grid">
+    <div class="panel"><h2>Daily sales · last 30 days</h2><div class="chart"><canvas id="chDaily"></canvas></div></div>
+    <div class="panel"><h2>Top items</h2><div class="chart"><canvas id="chTop"></canvas></div></div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h2>Expenses by category</h2><div class="chart"><canvas id="chExp"></canvas></div></div>
+    <div class="panel"><h2>Stock</h2><div class="scroll"><table id="tStock"></table></div></div>
+  </div>
+  <div class="panel" style="margin-bottom:16px"><h2>Recent sales</h2><div class="scroll"><table id="tSales"></table></div></div>
+  <div class="grid2">
+    <div class="panel"><h2>Dues by customer <span class="muted" style="font-weight:400">(oldest first)</span></h2><div class="scroll"><table id="tDues"></table></div></div>
+    <div class="panel"><h2>Recent purchases</h2><div class="scroll"><table id="tPur"></table></div></div>
+  </div>
+</main>
+<footer>Data from the WhatsApp assistant · read-only · <span id="updated"></span></footer>
+</div>
+
+<script>
+const API = "https://bblczmjfeocphnmdjtzu.supabase.co/functions/v1/dashboard-api";
+const inr = (n) => n == null ? "–" : "₹" + Math.round(n).toLocaleString("en-IN");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dFmt = (d) => d ? new Date(d + (d.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+const $ = (id) => document.getElementById(id);
+let charts = {}, range = { p: "today" };
+
+function istToday() { return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); }
+function rangeFor(p) {
+  const t = istToday(), d = new Date(t + "T00:00:00Z");
+  if (p === "week") { const dow = (d.getUTCDay() + 6) % 7; return { from: new Date(d - dow * 864e5).toISOString().slice(0, 10), to: t }; }
+  if (p === "month") return { from: t.slice(0, 8) + "01", to: t };
+  return { from: t, to: t };
+}
+
+async function login() {
+  const m = location.hash.match(/t=([A-Za-z0-9_-]+)/);
+  if (m) {
+    history.replaceState(null, "", location.pathname); // the token is used once; never keep it in the address
+    const r = await fetch(API + "/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: m[1] }) });
+    if (r.ok) localStorage.setItem("dash_session", (await r.json()).session);
+    else $("loginMsg").innerHTML = "This login link has expired or was already used. Send <b>dashboard</b> to the bot again.";
+  }
+  return localStorage.getItem("dash_session");
+}
+
+async function load() {
+  const s = localStorage.getItem("dash_session");
+  const { from, to } = range.p === "custom" ? range : rangeFor(range.p);
+  $("from").value = from; $("to").value = to;
+  document.querySelectorAll(".chip[data-p]").forEach((b) => b.classList.toggle("on", b.dataset.p === range.p));
+  const r = await fetch(`${API}/data?from=${from}&to=${to}`, { headers: { Authorization: "Bearer " + s } });
+  if (r.status === 401) { localStorage.removeItem("dash_session"); return show(false); }
+  const d = await r.json();
+  show(true);
+  $("biz").childNodes[0].nodeValue = d.business || "Dashboard";
+  $("sub").textContent = `${d.owner} · ${from === to ? dFmt(from) : dFmt(from) + " – " + dFmt(to)} · read-only`;
+  const c = d.cards;
+  $("cSales").textContent = inr(c.sales); $("cSalesN").textContent = `${c.salesCount} sale${c.salesCount === 1 ? "" : "s"}`;
+  $("cColl").textContent = inr(c.collected);
+  $("cExp").textContent = inr(c.expenses); $("cNet").innerHTML = `Net cash <b class="${c.netCash >= 0 ? "good" : "bad"}">${inr(c.netCash)}</b>`;
+  $("cProfit").textContent = inr(c.profit);
+  $("cProfitS").innerHTML = c.profit == null ? "add cost prices to see profit" : `after expenses <b class="${c.netProfit >= 0 ? "good" : "bad"}">${inr(c.netProfit)}</b>` + (c.costMissing ? ` · ${c.costMissing} sale(s) without cost` : "");
+  $("cDues").textContent = inr(c.pendingDues); $("cDuesS").textContent = `${c.pendingCustomers} customer${c.pendingCustomers === 1 ? "" : "s"} · new ${inr(c.newDues)}`;
+  chart("chDaily", "line", d.daily.map((x) => dFmt(x.date)), d.daily.map((x) => x.total), { fill: true, tension: .3 });
+  chart("chTop", "bar", d.topItems.map((x) => x.name), d.topItems.map((x) => x.qty), { indexAxis: "y", label: "Qty" });
+  chart("chExp", "doughnut", d.expensesByCategory.map((x) => x.category.replace(/_/g, " ")), d.expensesByCategory.map((x) => x.amount));
+  table("tStock", ["Item", "Stock", "Cost"], d.stock.map((x) => ({ cls: x.low ? "low" : "", cells: [esc(x.item) + (x.low ? '<span class="tag">low</span>' : ""), x.set ? x.stock : '<span class="muted">not set</span>', x.cost == null ? '<span class="muted">–</span>' : inr(x.cost)] })), [1, 2]);
+  table("tSales", ["Date", "Item", "Qty", "Total", "Paid", "Due", "Customer", "By"], d.recentSales.map((x) => ({ cells: [dFmt(x.date), esc(x.item), x.qty, inr(x.total), inr(x.paid), x.due > 0 ? `<span class="bad">${inr(x.due)}</span>` : "–", esc(x.customer ?? ""), esc(x.by)] })), [2, 3, 4, 5], "No sales in this period");
+  table("tDues", ["Customer", "Due", "Since", "Pay by"], d.dues.map((x) => ({ cells: [esc(x.customer), `<b>${inr(x.due)}</b>`, dFmt(x.oldest.slice(0, 10)), x.nextDue ? dFmt(x.nextDue) : "–"] })), [1], "Nobody owes anything 👍");
+  table("tPur", ["Date", "Supplier", "Total"], d.purchases.map((x) => ({ cells: [dFmt(x.date), esc(x.supplier ?? "–"), inr(x.total)] })), [2], "No purchases yet");
+  $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+}
+
+function table(id, head, rows, numCols = [], empty = "–") {
+  const th = head.map((h, i) => `<th class="${numCols.includes(i) ? "num" : ""}">${h}</th>`).join("");
+  const body = rows.length ? rows.map((r) => `<tr class="${r.cls ?? ""}">${r.cells.map((c, i) => `<td class="${numCols.includes(i) ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")
+    : `<tr><td colspan="${head.length}" class="muted">${empty}</td></tr>`;
+  $(id).innerHTML = `<thead><tr>${th}</tr></thead><tbody>${body}</tbody>`;
+}
+function chart(id, type, labels, data, o = {}) {
+  charts[id]?.destroy();
+  const palette = ["#1f6feb", "#2da44e", "#bf8700", "#cf222e", "#8250df", "#0a7ea4", "#bc4c00", "#57606a"];
+  charts[id] = new Chart($(id), {
+    type, data: { labels, datasets: [{ label: o.label ?? "₹", data, borderColor: "#1f6feb", backgroundColor: type === "line" ? "rgba(31,111,235,.12)" : palette, fill: o.fill, tension: o.tension, borderWidth: type === "doughnut" ? 0 : 2, pointRadius: 2 }] },
+    options: { maintainAspectRatio: false, indexAxis: o.indexAxis ?? "x", plugins: { legend: { display: type === "doughnut", position: "bottom" } },
+      scales: type === "doughnut" ? {} : { y: { beginAtZero: true, grid: { color: "#eef0f4" } }, x: { grid: { display: false } } } },
+  });
+}
+function show(app) { $("app").classList.toggle("hidden", !app); $("login").classList.toggle("hidden", app); }
+
+document.querySelectorAll(".chip[data-p]").forEach((b) => b.onclick = () => { range = { p: b.dataset.p }; load(); });
+$("apply").onclick = () => { if ($("from").value && $("to").value) { range = { p: "custom", from: $("from").value, to: $("to").value }; load(); } };
+$("logout").onclick = () => { localStorage.removeItem("dash_session"); show(false); };
+(async () => { (await login()) ? load() : show(false); })();
+</script>
+</body>
+</html>

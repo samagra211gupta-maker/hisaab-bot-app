@@ -41,9 +41,9 @@ const M = {
     hindi: () => "AI अभी बिज़ी है 🙏 1-2 मिनट बाद मैसेज फिर से भेजिए।",
   },
   aiLimit: {
-    hinglish: () => "⚠️ AI ki limit ya credits abhi khatam hain, isliye yeh message padh nahi paya. Entry save NAHI hui 🙏 Thodi der baad dobara bhejiye.",
+    hinglish: () => "⚠️ AI ki limit ya credits abhi khatam hain, isliye yeh message padha nahi ja saka. Entry save NAHI hui 🙏 Thodi der baad dobara bhejiye.",
     english: () => "⚠️ The AI limit or credits have run out, so I couldn't read this message. The entry was NOT saved 🙏 Please send it again later.",
-    hindi: () => "⚠️ AI की लिमिट या क्रेडिट अभी खत्म हैं, इसलिए यह मैसेज पढ़ नहीं पाया। एंट्री सेव नहीं हुई 🙏 थोड़ी देर बाद फिर से भेजिए।",
+    hindi: () => "⚠️ AI की लिमिट या क्रेडिट अभी खत्म हैं, इसलिए यह मैसेज पढ़ा नहीं जा सका। एंट्री सेव नहीं हुई 🙏 थोड़ी देर बाद फिर से भेजिए।",
   },
   aiLimitOwnerHint: {
     hinglish: (p) => p.reason === "credits"
@@ -261,6 +261,13 @@ const M = {
     english: (p) => `➕ New item added: ${p.name}. (Cost later: "cost: ${p.name} 150")`,
     hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (कॉस्ट बाद में: "cost: ${p.name} 150")`,
   },
+  // ---------- Step 5: dashboard ----------
+  dashboardLink: {
+    hinglish: (p) => `📊 Aapka dashboard (sirf aapke liye, 15 minute mein ek baar khulega):\n${p.link}`,
+    english: (p) => `📊 Your dashboard (for you only; opens once within 15 minutes):\n${p.link}`,
+    hindi: (p) => `📊 आपका डैशबोर्ड (सिर्फ़ आपके लिए, 15 मिनट में एक बार खुलेगा):\n${p.link}`,
+  },
+  dashboardNotSet: { hinglish: () => "Dashboard abhi set nahi hua hai.", english: () => "The dashboard isn't set up yet.", hindi: () => "डैशबोर्ड अभी सेट नहीं हुआ है।" },
   // ---------- Step 4: report ----------
   repTitle: { hinglish: (p) => `📊 Hisaab (${p.when})\n${p.body}`, english: (p) => `📊 Account (${p.when})\n${p.body}`, hindi: (p) => `📊 हिसाब (${p.when})\n${p.body}` },
   repSales: { hinglish: (p) => `🛒 Sale: ${p.total} (${p.n} sale)`, english: (p) => `🛒 Sales: ${p.total} (${p.n} sales)`, hindi: (p) => `🛒 सेल: ${p.total} (${p.n} सेल)` },
@@ -609,9 +616,9 @@ const M = {
     hindi: (p) => `📷 मैंने पढ़ा:\n"${p.text}"`,
   },
   photoUnclear: {
-    hinglish: () => "📷 Photo mein koi entry padh nahi paya 🙏 Saaf photo bhejiye (poora page, achhi roshni mein), ya likh kar bhejiye.",
+    hinglish: () => "📷 Photo mein koi entry padhi nahi ja saki 🙏 Saaf photo bhejiye (poora page, achhi roshni mein), ya likh kar bhejiye.",
     english: () => "📷 I couldn't read any entry in the photo 🙏 Please send a clear photo (whole page, good light), or type it.",
-    hindi: () => "📷 फोटो में कोई एंट्री पढ़ नहीं पाया 🙏 साफ़ फोटो भेजिए (पूरा पेज, अच्छी रोशनी में), या लिखकर भेजिए।",
+    hindi: () => "📷 फोटो में कोई एंट्री पढ़ी नहीं जा सकी 🙏 साफ़ फोटो भेजिए (पूरा पेज, अच्छी रोशनी में), या लिखकर भेजिए।",
   },
   photoDownloadFailed: {
     hinglish: () => "📷 Photo khul nahi payi 🙏 Dobara bhejiye.",
@@ -623,9 +630,9 @@ const M = {
   langAsk: same("Bot kis bhasha mein baat kare?\nWhich language should the bot use?\nबॉट किस भाषा में बात करे?"),
   langAskFallback: same("English / Hinglish / हिंदी likhiye (type one)"),
   langSet: {
-    hinglish: () => 'Theek hai, ab main Hinglish mein baat karunga 👍\n(Bhasha badalni ho to "language" likhiye.)',
+    hinglish: () => 'Theek hai, ab baat Hinglish mein hogi 👍\n(Bhasha badalni ho to "language" likhiye.)',
     english: () => 'OK, I will reply in English 👍\n(To change the language, type "language".)',
-    hindi: () => 'ठीक है, अब मैं हिंदी में बात करूँगा 👍\n(भाषा बदलनी हो तो "भाषा" लिखिए।)',
+    hindi: () => 'ठीक है, अब बात हिंदी में होगी 👍\n(भाषा बदलनी हो तो "भाषा" लिखिए।)',
   },
 
   // ----- fallbacks (if buttons can't be shown, the user types instead) -----

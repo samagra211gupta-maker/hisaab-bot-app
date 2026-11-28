@@ -275,6 +275,20 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Also: when "poora" comes with a larger amount and Gemini makes total = paid, the total is left open (asked), never picked.
 - Full suite 253/254 (1 test too strict: an ambiguous sentence correctly asked the rate; test updated).
 
+## Step 5: owner web dashboard (API deployed 28 Nov; the page needs one Netlify login)
+- **Login without passwords or accounts:** the OWNER sends "dashboard" to the bot. The bot stores a one-time token (SHA-256 hash only, 15 minutes) and replies with `DASHBOARD_URL/#t=<token>`. The page swaps it for a 7-day session (hash only) and removes it from the address bar. Staff get "sirf owner".
+- **`dashboard-api`** (Supabase function, JSON only):
+  - Every request checks the session AND that the user is still an active owner (a demoted owner loses access at once).
+  - All queries go through forBusiness (only that business). Read-only.
+  - Tables `dashboard_tokens` / `dashboard_sessions` (migration 20261129000009): RLS on, no access with the public key.
+- **`dashboard/index.html`** (one file, Chart.js from a CDN, mobile-friendly; checked in headless Chrome at desktop and 390 px):
+  - cards: sales, collected, expenses + net cash, gross profit (+ after expenses), pending dues;
+  - charts: daily sales over 30 days, top items, expenses by category;
+  - tables: stock (low highlighted), recent sales, dues by customer (oldest first), recent purchases;
+  - filter: Today / This week / This month / custom dates.
+- **Hosting:** Supabase serves function responses as JSON, not as web pages, so the page goes on Netlify (free). One-time founder login: `npx netlify-cli@latest login`, then `./dashboard/publish.sh`, then set the `DASHBOARD_URL` secret. Until then the bot answers "Dashboard abhi set nahi hua hai."
+- **Tests:** `tests/dashboard_test.ts` (quick, no Gemini): link → one-time login → only this business's data; staff refused; demoted owner refused; expired/used links refused; business 2 sees only its own. Full suite 254/254.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
