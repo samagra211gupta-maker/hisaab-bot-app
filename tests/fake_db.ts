@@ -26,7 +26,7 @@ const STARTING_ITEMS = [
 // Every item has a "General" variant (stock + cost live on variants), ids 11-15
 const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
   cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
-const BUSINESS_TABLES = ["ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
+const BUSINESS_TABLES = ["purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 
 export const T: Record<string, any[]> = {};
@@ -46,6 +46,8 @@ export function resetDb() {
   T.stock_movements = [];
   T.receivables = [];
   T.ai_calls = [];
+  T.purchases = [];
+  T.purchase_items = [];
   T.misunderstood_messages = [];
   nextId = 100;
 }
@@ -72,7 +74,12 @@ function builder(table: string) {
         f === "eq" ? r[k] === v : f === "lt" ? String(r[k] ?? "") < String(v) : v.includes(r[k]));
       let out: any[];
       if (op === "insert") {
-        const row = { id: nextId++, created_at: new Date().toISOString(), ...structuredClone(vals) };
+        // Column defaults, like the real database
+        const DEFAULTS: Record<string, any> = {
+          variants: { is_general: false, cost_price: null, stock_qty: 0, stock_set_at: null, active: true },
+          items: { aliases: [], stock_qty: 0 },
+        };
+        const row = { id: nextId++, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}), ...structuredClone(vals) };
         const err = checkRow(table, row);
         if (err) return { data: null, error: { message: err } };
         rows.push(row);
@@ -152,6 +159,26 @@ const RPC: Record<string, (a: any) => any> = {
     }
     if (a.p_replaces) { const old = T.sales.find((x) => x.id === a.p_replaces); if (old) old.replaced_by_sale_id = out[0]?.sale_id; }
     return { sales: out };
+  },
+  receive_stock(a) {
+    const b = a.p_business_id, p = a.p_purchase;
+    const pe = T.pending_entries.find((x) => x.id === a.p_pending_id && x.business_id === b && x.user_id === a.p_user_id && x.status === "awaiting");
+    if (!pe) return null;
+    for (const l of p.lines) variantOf(b, l.variant_id, l.item_id); // all-or-nothing
+    pe.status = "confirmed";
+    const purchase = { id: nextId++, business_id: b, supplier_name: p.supplier_name || null, bill_date: p.bill_date ?? today(), total: p.total ?? null,
+      pending_entry_id: a.p_pending_id, source_message_id: p.source_message_id, created_by: a.p_user_id };
+    T.purchases.push(purchase);
+    const out = p.lines.map((l: any) => {
+      const v = variantOf(b, l.variant_id, l.item_id);
+      const old = v.cost_price;
+      T.purchase_items.push({ id: nextId++, business_id: b, purchase_id: purchase.id, item_id: l.item_id, variant_id: l.variant_id, quantity: l.quantity, unit_cost: l.unit_cost, line_total: l.unit_cost != null ? l.quantity * l.unit_cost : null });
+      T.stock_movements.push({ id: nextId++, business_id: b, item_id: l.item_id, variant_id: l.variant_id, change_qty: l.quantity, type: "received", user_id: a.p_user_id });
+      v.stock_qty += l.quantity;
+      if (p.update_costs && l.unit_cost != null) v.cost_price = l.unit_cost;
+      return { variant_id: l.variant_id, stock_after: v.stock_qty, old_cost: old, new_cost: l.unit_cost };
+    });
+    return { purchase_id: purchase.id, lines: out };
   },
   claim_strong_call(a) {
     const used = T.ai_calls.filter((r) => r.business_id === a.p_business_id && r.ist_date === today()).length;

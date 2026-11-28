@@ -257,10 +257,32 @@ const M = {
   // ---------- Stage 4: new item ----------
   btnNewItem: { hinglish: (p) => `➕ Naya: ${p.words}`, english: (p) => `➕ New: ${p.words}`, hindi: (p) => `➕ नया: ${p.words}` },
   newItemAdded: {
-    hinglish: (p) => `➕ Naya item jod diya: ${p.name}. (Usual rate baad mein: "rate: ${p.name} 200")`,
-    english: (p) => `➕ New item added: ${p.name}. (Usual rate later: "rate: ${p.name} 200")`,
-    hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (आम रेट बाद में: "rate: ${p.name} 200")`,
+    hinglish: (p) => `➕ Naya item jod diya: ${p.name}. (Cost baad mein: "cost: ${p.name} 150")`,
+    english: (p) => `➕ New item added: ${p.name}. (Cost later: "cost: ${p.name} 150")`,
+    hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (कॉस्ट बाद में: "cost: ${p.name} 150")`,
   },
+  // ---------- Step 1: stock received (supplier bills) ----------
+  purchaseAsk: {
+    hinglish: (p) => `📦 Stock aaya${p.head}:\n${p.list}${p.extra ? `\n\n${p.extra}` : ""}\n\nSahi hai to ✅ Save dabaiye.`,
+    english: (p) => `📦 Stock received${p.head}:\n${p.list}${p.extra ? `\n\n${p.extra}` : ""}\n\nIf this is right, tap ✅ Save.`,
+    hindi: (p) => `📦 स्टॉक आया${p.head}:\n${p.list}${p.extra ? `\n\n${p.extra}` : ""}\n\nसही है तो ✅ सेव करें।`,
+  },
+  purchaseTotal: { hinglish: (p) => `Bill total: ${p.total}`, english: (p) => `Bill total: ${p.total}`, hindi: (p) => `बिल टोटल: ${p.total}` },
+  purchaseTotalMismatch: { hinglish: (p) => `⚠️ Lines ka jod ${p.sum}, bill total ${p.total}: ek baar dekh lijiye.`, english: (p) => `⚠️ The lines add up to ${p.sum}, the bill says ${p.total}: please check.`, hindi: (p) => `⚠️ लाइनों का जोड़ ${p.sum}, बिल टोटल ${p.total}: एक बार देख लीजिए।` },
+  purchaseSkipped: { hinglish: (p) => `Chhod diya: ${p.list}`, english: (p) => `Left out: ${p.list}`, hindi: (p) => `छोड़ दिया: ${p.list}` },
+  costChange: { hinglish: (p) => `(cost ${p.old} → ${p.new})`, english: (p) => `(cost ${p.old} → ${p.new})`, hindi: (p) => `(कॉस्ट ${p.old} → ${p.new})` },
+  purchaseGuess: { hinglish: (p) => `${p.line}: kya yeh ${p.item} hai?`, english: (p) => `${p.line}: is this ${p.item}?`, hindi: (p) => `${p.line}: क्या यह ${p.item} है?` },
+  purchaseUnknown: {
+    hinglish: (p) => `${p.line}: "${p.words}" list mein nahi hai.${p.owner ? " Naya item banayein, ya kisi aur item mein daalein?" : " Kisi aur item mein daalein, ya chhod dein?"}`,
+    english: (p) => `${p.line}: "${p.words}" is not in the list.${p.owner ? " Create a new item, or put it under another item?" : " Put it under another item, or leave it out?"}`,
+    hindi: (p) => `${p.line}: "${p.words}" लिस्ट में नहीं है।${p.owner ? " नया आइटम बनाएँ, या किसी और आइटम में डालें?" : " किसी और आइटम में डालें, या छोड़ दें?"}`,
+  },
+  purchasePickItem: { hinglish: (p) => `"${p.words}" kis item mein daalna hai?`, english: (p) => `Which item is "${p.words}"?`, hindi: (p) => `"${p.words}" किस आइटम में डालना है?` },
+  btnOtherItem: { hinglish: () => "Doosra item", english: () => "Another item", hindi: () => "दूसरा आइटम" },
+  btnSkipLine: { hinglish: () => "Chhod do", english: () => "Leave out", hindi: () => "छोड़ दो" },
+  btnNewItemShort: { hinglish: () => "➕ Naya item", english: () => "➕ New item", hindi: () => "➕ नया आइटम" },
+  purchaseNothing: { hinglish: () => "Bill mein koi item aur quantity samajh nahi aayi. Jaise bhejiye: \"100 bottle aaye 8000 ka bill\" ya bill ki saaf photo.", english: () => "I couldn't read any item and quantity. Send like: \"100 bottle aaye 8000 ka bill\" or a clear photo of the bill.", hindi: () => "बिल में कोई आइटम और मात्रा समझ नहीं आई। ऐसे भेजिए: \"100 bottle aaye 8000 ka bill\" या बिल की साफ़ फोटो।" },
+  purchaseSaved: { hinglish: (p) => `✅ Stock add ho gaya!\n${p.list}`, english: (p) => `✅ Stock added!\n${p.list}`, hindi: (p) => `✅ स्टॉक जुड़ गया!\n${p.list}` },
   // ---------- Stage 4: variants ----------
   q_variant: {
     hinglish: (p) => `Kaunsi ${p.item}?`,

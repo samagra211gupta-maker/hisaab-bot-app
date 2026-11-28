@@ -384,6 +384,7 @@ const scenarios: Scenario[] = [
   ["PHONE2 'ki che' guess: tap Keychain", async (c) => {
     await c.voiceSaid("paanch ki che dhai sau mein poora payment", [{ words: "paanch", value: 5 }, { words: "che", value: 6 }, { words: "dhai sau", value: 250 }]);
     if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Keychain")) await c.tap("Keychain");
+    if (/Kitne Keychain/.test(c.stepReplies.map((r) => r.text).join(" "))) await c.say("5"); // asked (never guessed)
     c.expect("(confirm Keychain if asked)", "5 Keychain @ ₹50, ₹250, poora mila", all(has(/5 Keychain @ ₹50/), has(/₹250 total/), has(/poora mila/)));
   }],
   ["PHONE2 number buttons name the number; a tap + a typed number at once get ONE consistent reply each", async (c) => {
@@ -398,9 +399,13 @@ const scenarios: Scenario[] = [
   }],
   ["PHONE2 a different number answers '300 kya hai?'", async (c) => {
     await c.say("5 keychain 250 poora paid 40");
-    c.expect("'... 40'", "'40 bhi likha tha'", has(/40 bhi likha tha/));
+    // Either number can be read as the total; the OTHER one is asked about
+    const n = c.stepReplies.map((r) => r.text).join(" ").match(/Aapne (\d+) bhi likha tha/)?.[1] ?? "";
+    c.expect("'... 40'", "the unused number (40 or 250) is asked about", () => n === "40" || n === "250");
     await c.say("quantity 5 hi hai");
-    c.expect("'quantity 5 hi hai'", "not asked about 40 again: confirmation", all(not(/40 bhi likha/), has(/5 Keychain @ ₹50/), has(/Save/)));
+    c.expect("'quantity 5 hi hai' (changes nothing)", "the same number is STILL asked about (never dropped silently)", has(new RegExp(`${n || "none"} bhi likha tha`)));
+    await c.say(`${n} galti se likha`);
+    c.expect(`'${n} galti se likha'`, "dropped: confirmation", all(not(/bhi likha/), has(/5 Keychain/), has(/Save/)));
   }],
   // ---------------- 28 Nov phone test 3 (founder's exact cases) ----------------
   ["PHONE3 odd total is saved, rate not asked; it is FINISHED and set aside", async (c) => {
@@ -710,8 +715,10 @@ const scenarios: Scenario[] = [
     await c.say("woh 500 wala kaam ho gaya kya");
     c.expect("unclear to both", "tried once, 'Samajh nahi aaya', logged as misunderstood", (t) =>
       (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 2 && /Samajh nahi aaya/.test(t) && T.misunderstood_messages.length === 1 && T.misunderstood_messages[0].reason === "unclear");
+    await c.say("sale delete karo");
+    c.expect("'sale delete karo' unclear to both (fake)", "a short business command DOES get the one stronger try", () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 3);
     await c.say("hi");
-    c.expect("'hi' (not business-like)", "no stronger call, nothing logged", () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 2 && T.misunderstood_messages.length === 1);
+    c.expect("'hi' (not business-like)", "no stronger call, nothing logged", () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 3 && T.misunderstood_messages.length === 2);
   }],
   ["STRONGER model: the cap stops it at 20 per business per day (fake Gemini)", async (c) => {
     const other = { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, taken_back: [], entries: [] };
@@ -721,6 +728,65 @@ const scenarios: Scenario[] = [
     c.expect("22 unclear messages", "exactly 20 stronger calls; the rest 'Samajh nahi aaya' and logged as cap_reached",
       () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 20 && T.ai_calls.length === 20 &&
         T.misunderstood_messages.filter((m) => m.reason === "cap_reached").length === 2 && T.misunderstood_messages.length === 22);
+  }],
+
+  // ---------------- Step 1: stock received (supplier bills) ----------------
+  ["STOCK IN typed: '100 bottle aaye 8000 ka bill'", async (c) => {
+    await c.say("100 bottle aaye 8000 ka bill");
+    c.expect("'100 bottle aaye 8000 ka bill'", "'📦 Stock aaya: +100 Bottle (₹80)' for Save; nothing changed yet",
+      (t, r) => /Stock aaya/.test(t) && /\+100 Bottle \(₹80\)/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save") && T.variants.find((v) => v.id === 13).stock_qty === 0);
+    await c.tap("✅ Save");
+    c.expect("Save", "stock 100, cost ₹80, purchase recorded", (t) => /Stock add ho gaya/.test(t) && /Bottle → 100/.test(t) &&
+      T.variants.find((v) => v.id === 13).stock_qty === 100 && T.variants.find((v) => v.id === 13).cost_price === 80 && T.purchases.length === 1 && T.purchase_items[0].quantity === 100);
+    await c.tap("✅ Save", 0);
+    c.expect("Save again", "nothing twice", () => T.purchases.length === 1 && T.variants.find((v) => v.id === 13).stock_qty === 100);
+  }],
+  ["STOCK IN printed bill photo (Sharma Traders)", async (c) => {
+    await c.say("naya item: pen");
+    await c.tap("✅ Save");
+    await c.photo("purchase_bill.jpg");
+    c.expect("📷 supplier bill", "+100 Bottle (₹80), +50 Pen (₹13), Sharma Traders, bill total ₹8,650",
+      all(has(/Stock aaya/), has(/\+100 Bottle \(₹80\)/), has(/\+50 Pen \(₹13\)/), has(/Sharma Traders/i), has(/Bill total: ₹8,650/)));
+    await c.tap("✅ Save");
+    const pen = T.items.find((i) => i.name === "Pen");
+    c.expect("Save", "both stocks up; supplier + total recorded", () => T.variants.find((v) => v.id === 13).stock_qty === 100 &&
+      T.variants.find((v) => v.item_id === pen.id).stock_qty === 50 && /sharma/i.test(T.purchases[0].supplier_name) && T.purchases[0].total === 8650);
+  }],
+  ["STOCK IN bill with an unknown item: asked before creating it", async (c) => {
+    await c.photo("purchase_newitem.jpg");
+    c.expect("📷 bill with 'Steel Jug'", "'Steel Jug list mein nahi hai' + [➕ Naya item] [Doosra item] [Chhod do]; nothing created yet",
+      (t, r) => /Steel Jug/i.test(t) && /list mein nahi hai/.test(t) && ["➕ Naya item", "Doosra item", "Chhod do"].every((x) => r?.choices.some((ch) => ch.title === x)) && !T.items.some((i) => /jug/i.test(i.name)));
+    await c.tap("➕ Naya item");
+    c.expect("tap '➕ Naya item'", "Steel Jug created; summary +20 Thermos (₹180), +10 Steel Jug (₹150)",
+      (t) => T.items.some((i) => /Steel Jug/i.test(i.name)) && /\+20 Thermos \(₹180\)/.test(t) && /\+10 Steel Jug \(₹150\)/i.test(t));
+    await c.tap("✅ Save");
+    c.expect("Save", "both added", () => T.purchase_items.length === 2);
+  }],
+  ["STOCK IN handwritten bill: unsure item is asked; cost change shown", async (c) => {
+    await c.say("cost: white mug 35");
+    await c.tap("✅ Save");
+    await c.photo("purchase_hand.jpg");
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Haan, Magic Mug")) await c.tap("Haan, Magic Mug"); // "magic cup" = Magic Mug?
+    c.expect("📷 Gupta Supplies bill", "+200 White Mug (₹38) with '(cost ₹35 → ₹38)', +50 Magic Mug (₹52)",
+      all(has(/\+200 White Mug \(₹38\)/), has(/cost ₹35 → ₹38/), has(/\+50 Magic Mug \(₹52\)/)));
+    await c.tap("✅ Save");
+    c.expect("Save", "White Mug cost now ₹38", () => T.variants.find((v) => v.id === 11).cost_price === 38 && T.variants.find((v) => v.id === 11).stock_qty === 200);
+  }],
+  ["STOCK IN variant asked; staff never see or change cost", async (c) => {
+    await c.say("variant: bottle 500ml, 1 litre");
+    await c.tap("✅ Save");
+    await c.say("100 bottle aaye 9000 ka bill");
+    c.expect("bottle with variants, none said", "'Kaunsi 100 Bottle?'", (t, r) => /Kaunsi 100 Bottle/.test(t) && !!r?.choices.some((x) => x.title === "500ml"));
+    await c.tap("500ml");
+    c.expect("pick 500ml", "+100 Bottle 500ml (₹90)", has(/\+100 Bottle 500ml \(₹90\)/));
+    await c.tap("✅ Save");
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("50 bottle 500 ml aaye 5000 ka bill");
+    c.expect("staff: stock in", "+50 Bottle 500ml, no cost shown", (t) => /\+50 Bottle 500ml/.test(t) && !/₹100|₹90|cost/.test(t));
+    await c.tap("✅ Save");
+    const v500 = T.variants.find((v) => v.name === "500ml");
+    c.expect("staff Save", "stock 150; cost stays ₹90 (staff bills don't change cost)", () => v500.stock_qty === 150 && v500.cost_price === 90);
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

@@ -172,3 +172,28 @@ Deno.test("claim_strong_call: at most the daily cap per business; other business
   eq(other != null, true, "business 2 has its own cap");
   eq((await one(db, `select has_function_privilege('anon', 'public.claim_strong_call(bigint, bigint, text, text, text, integer)', 'execute') as ok`)).ok, false, "anon can't");
 });
+
+Deno.test("receive_stock: purchase + lines + stock up + cost updated (owner) in one go; double tap does nothing", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  await setStock(db, b.id, 10);
+  const pid = await pending(db);
+  const purchase = (lines: unknown[], update = true) => JSON.stringify({ supplier_name: "Sharma Traders", bill_date: "2026-11-28", total: 8000, source_message_id: "w", update_costs: update, lines });
+  const r = (await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [pid, purchase([{ item_id: b.item_id, variant_id: b.id, quantity: 100, unit_cost: 85 }])])).r;
+  eq([r.lines[0].stock_after, Number(r.lines[0].old_cost), Number(r.lines[0].new_cost)], [110, 120, 85], "result");
+  eq(await one(db, `select stock_qty, cost_price::int from variants where id = $1`, [b.id]), { stock_qty: 110, cost_price: 85 }, "variant");
+  eq(await one(db, `select supplier_name, total::int, bill_date::text from purchases`), { supplier_name: "Sharma Traders", total: 8000, bill_date: "2026-11-28" }, "purchase");
+  eq(await one(db, `select quantity, unit_cost::int, line_total::int from purchase_items`), { quantity: 100, unit_cost: 85, line_total: 8500 }, "line");
+  eq(await one(db, `select change_qty, type from stock_movements where type = 'received'`), { change_qty: 100, type: "received" }, "movement");
+  eq((await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [pid, purchase([{ item_id: b.item_id, variant_id: b.id, quantity: 100, unit_cost: 85 }])])).r, null, "double tap");
+  // Staff (update_costs false): stock added, cost unchanged
+  const pid2 = await pending(db, 2);
+  await one(db, `select receive_stock(1, $1, 2, $2::jsonb) as r`, [pid2, purchase([{ item_id: b.item_id, variant_id: b.id, quantity: 5, unit_cost: 99 }], false)]);
+  eq(await one(db, `select stock_qty, cost_price::int from variants where id = $1`, [b.id]), { stock_qty: 115, cost_price: 85 }, "staff: no cost change");
+  // Another business's variant: nothing at all saved
+  const ladoo = await one(db, `select id, item_id from variants where business_id = 2`);
+  let failed = false;
+  try { await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [await pending(db), purchase([{ item_id: b.item_id, variant_id: b.id, quantity: 1, unit_cost: 1 }, { item_id: ladoo.item_id, variant_id: ladoo.id, quantity: 1, unit_cost: 1 }])]); } catch { failed = true; }
+  eq(failed, true, "cross-business refused");
+  eq((await one(db, `select count(*)::int n from purchases`)).n, 2, "the failed one left nothing");
+});

@@ -143,16 +143,31 @@ const TARGET_SCHEMA = {
   required: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
   propertyOrdering: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
 };
+// stock_received: the supplier bill's header (only as written)
+export interface BillInfo { supplier_name: string | null; bill_total: number | null; bill_day: number | null; bill_month: number | null }
+const BILL_SCHEMA = {
+  type: "OBJECT",
+  description: "stock_received only: the supplier bill's header, as written; else all null",
+  properties: {
+    supplier_name: nullableString("The supplier / seller name on the bill"),
+    bill_total: { type: "NUMBER", nullable: true, description: "The bill's grand total, only if written" },
+    bill_day: { type: "INTEGER", nullable: true, description: "Day of the bill date, only if written" },
+    bill_month: { type: "INTEGER", nullable: true, description: "Month of the bill date, only if written" },
+  },
+  required: ["supplier_name", "bill_total", "bill_day", "bill_month"],
+  propertyOrdering: ["supplier_name", "bill_total", "bill_day", "bill_month"],
+};
 const buildSchema = (items: Item[]) => ({
   type: "OBJECT",
   properties: {
     intent: { type: "STRING", enum: [...INTENTS] },
     target: TARGET_SCHEMA,
+    bill: BILL_SCHEMA,
     taken_back: TAKEN_BACK,
     entries: { type: "ARRAY", items: entrySchema(items) },
   },
-  required: ["intent", "target", "taken_back", "entries"],
-  propertyOrdering: ["intent", "target", "taken_back", "entries"],
+  required: ["intent", "target", "bill", "taken_back", "entries"],
+  propertyOrdering: ["intent", "target", "bill", "taken_back", "entries"],
 });
 
 // Same shape plus "relation": is the reply a change to the waiting entry, or a new message?
@@ -239,6 +254,10 @@ intent (what the sender WANTS, one per message):
   put the corrected values in entries (one entry, only the values stated).
 - payment_received: a customer paid an old due ("Sharma ji ne 3000 de diye"); stock_received: goods to SELL
   came in from a supplier ("100 bottle aaye").
+- stock_received details: a supplier's purchase bill / invoice (photo text or typed: "100 bottle aaye 8000 ka
+  bill") lists goods BOUGHT to sell. One entry per bill line with entry_type "stock_received": item_words as
+  written ("Water Bottle", "Ball Pen"), variant_words, quantity, unit_price = cost per unit if written, total =
+  the line amount if written. Fill bill (supplier name, grand total, date) only as written.
 - expense: money SPENT by the business, including things it buys to USE, not to sell: packing (tape, box,
   cartons, bubble wrap, ribbon, gum), ink, paper, banners, rent, salary, electricity, courier, auto/petrol/
   transport, repairs, tea. "500 ka cello tape", "cartons 750", "auto 120", "flex banner 900" are expenses.
@@ -442,7 +461,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 // ---------- Ask Gemini ----------
-export interface Extraction { intent: Intent; target: Target; entries: RawEntry[]; takenBack: number[]; raw: unknown }
+export interface Extraction { intent: Intent; target: Target; bill: BillInfo; entries: RawEntry[]; takenBack: number[]; raw: unknown }
 const EMPTY_TARGET: Target = { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null };
 
 // model: the cheap model by default; conversation.ts decides (in code) when to use the stronger one
@@ -458,7 +477,8 @@ export async function extractEntries(
   let intent: Intent = INTENTS.includes(json?.intent) ? json.intent : "other";
   // Older-style answers: a sale entry without an intent is a sale
   if (intent === "other" && entries.some((e) => e.entry_type === "sale")) intent = "sale";
-  return { intent, target: { ...EMPTY_TARGET, ...(json?.target ?? {}) }, entries, takenBack: numberList(json?.taken_back), raw: json };
+  const bill: BillInfo = { supplier_name: null, bill_total: null, bill_day: null, bill_month: null, ...(json?.bill ?? {}) };
+  return { intent, target: { ...EMPTY_TARGET, ...(json?.target ?? {}) }, bill, entries, takenBack: numberList(json?.taken_back), raw: json };
 }
 
 const numberList = (x: unknown): number[] =>
@@ -901,6 +921,12 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
 
   // "500 paid, 500 baaki": the total is paid + baaki (worked out in code, not asked)
   const said = raw.payment_stated === true;
+  // "10 bottle 2000 paid" (paid IN FULL, no total or rate stated): that amount is the whole sale.
+  // (Not fully paid -> "Kya poori sale ₹X ki thi?" is asked instead.)
+  // (Never when "poora" comes with another amount: that conflict is always asked about.)
+  if (said && raw.fully_paid === true && !raw.full_word_conflict && total == null && unit == null && raw.amount_paid != null && raw.amount_paid > 0 && raw.balance == null) {
+    total = raw.amount_paid;
+  }
   if (said && !raw.fully_paid && total == null && unit == null && raw.amount_paid != null && raw.balance != null) {
     total = round2(raw.amount_paid + raw.balance);
   }
@@ -991,7 +1017,7 @@ export function paymentIsStated(raw: RawEntry, total: number | null): boolean {
 // So plain "mug" (matches White Mug AND Magic Mug) always gets a question.
 //  3. Our code didn't recognise the words at all, but the AI names ONE item (often a mishearing,
 //     "ki che" -> Keychain): that is only a GUESS, and the user is asked to confirm it.
-function matchItem(raw: RawEntry, items: Item[]): { item: Item | null; options: Item[]; guess?: Item } {
+export function matchItem(raw: RawEntry, items: Item[]): { item: Item | null; options: Item[]; guess?: Item } {
   const words = raw.item_words?.trim().toLowerCase() ?? "";
   const exact = words ? items.find((i) => i.name.toLowerCase() === words) : undefined;
   if (exact) return { item: exact, options: [exact] };

@@ -241,6 +241,15 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
   - `./tests/run-intent-suite.sh` (450 sentences, 50 per intent; ~450 cheap calls, run sparingly): first run 442/450. After clarifying expenses (things bought to USE: tape, cartons, auto…), expense 50/50, stock 49/50, sale + delete + correct 149/150. The 2 left are honestly ambiguous ("50 thermos ka order aa gaya") or would get the stronger retry.
   - UNDERSTAND + STRONGER scenarios: the founder's exact sentences; a fake Gemini proves 0 stronger calls for sales/answers/buttons, exactly 1 for an unclear message, and a cap of 20.
 
+## Step 1: stock received by bill photo or text (deployed 28 Nov 17:34 IST)
+- Owner (or staff) sends a supplier bill photo, or text ("100 bottle aaye 8000 ka bill"). Gemini reads the lines (item, quantity, cost per unit, line total) and the header (supplier, date, grand total).
+- Code matches each line to an item: name, other names, sound. An AI-only guess ("magic cup" → Magic Mug?) is asked; an unknown item ("Steel Jug") is asked BEFORE anything is created: [➕ Naya item] (owner) [Doosra item] [Chhod do]. An item with several variants asks "Kaunsi 100 Bottle?".
+- Summary: "📦 Stock aaya (Sharma Traders, 28 Nov): +100 Bottle (₹80) (cost ₹120 → ₹80)…", plus the bill total and a warning if the lines don't add up. [✅ Save] [❌ Cancel]; nothing changes before Save.
+- Save = `receive_stock` (migration 20261129000006): `purchases` + `purchase_items`, a "received" stock movement, stock up. The variant's cost is updated from the bill only for owners; staff never see or change costs.
+- Only numbers written in the message are used. A one-line bill without a line cost uses the bill total ÷ quantity.
+- Also: "10 bottle 2000 paid" read as "paid in full, no total" → the paid amount is the total (never with "poora" + another amount). "5 bhi likha" is dropped only if the reply really changed a value. Short business commands ("sale delete karo") get the one stronger try if the cheap model says "other".
+- Tests: receive_stock on Postgres (11/11 database tests); 3 generated bill photos (printed, handwritten, with an unknown item) + typed + variant + staff scenarios; full suite 231/231.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

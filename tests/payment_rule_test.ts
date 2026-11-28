@@ -90,3 +90,10 @@ Deno.test("odd rate: ₹1,400 for 3 is saved as the total, never shown as ₹466
   eq(r.sale.unit_price, null, "no decimal rate"); eq(r.sale.total, 1400, "total kept"); eq(r.question, null, "nothing asked: finished");
   eq(checkSale(raw({ item_words: "thermos", item_candidates: ["Thermos"], quantity: 3, total: 1200, fully_paid: true, payment_stated: true }), ALL, "owner_direct").sale.unit_price, 400, "₹1,200 / 3 = ₹400");
 });
+
+Deno.test("'10 bottle 2000 paid' read as 'paid in full, no total': the paid amount IS the total (not with 'poora' + another amount)", () => {
+  const r = checkSale(keepStatedNumbers([raw({ total: null, amount_paid: 2000, fully_paid: true })], "10 bottle 2000 paid")[0], ITEMS, "owner_direct");
+  eq(r.sale.total, 2000, "total"); eq(r.question, null, "nothing asked");
+  const c = checkSale(keepStatedNumbers([raw({ total: null, amount_paid: 1500, fully_paid: true })], "10 bottle 2000, poora payment, 1500 mile")[0], ITEMS, "owner_direct");
+  eq(c.sale.total, null, "'poora' + 2000 + 1500: no total picked");
+});

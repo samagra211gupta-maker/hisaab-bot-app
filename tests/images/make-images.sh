@@ -12,3 +12,7 @@ make no_payment      register "Noteworthy" 46 2.2 "10 bottle   2000"
 make blank_photo     blank    "Menlo" 10 0 ""
 make caption_line    register "Bradley Hand" 46 -1.0 "7 thermos   3500"
 make register_yesterday register "Bradley Hand" 44 1.5 "27/11   4 thermos   1600   paid"
+# Supplier purchase bills (Step 1: stock received)
+make purchase_bill   bill     "Menlo" 28 -1.0 "SHARMA TRADERS - TAX INVOICE      Date: 28/11/2026\n----------------------------------------------\nItem                 Qty    Rate     Amount\nWater Bottle         100    80.00    8000.00\nBall Pen              50    13.00     650.00\n----------------------------------------------\nGRAND TOTAL                          8650.00"
+make purchase_hand   register "Bradley Hand" 40 1.2 "Gupta Supplies   27/11\nwhite mug  200 x 38 = 7600\nmagic cup  50 x 52 = 2600\ntotal 10200"
+make purchase_newitem bill    "Menlo" 28 0.8 "MEHTA & SONS                 29-11-2026\n-----------------------------------------\nThermos 500ml          20 x 180 =  3600\nSteel Jug              10 x 150 =  1500\n-----------------------------------------\nTotal                               5100"

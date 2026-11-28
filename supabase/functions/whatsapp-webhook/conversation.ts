@@ -20,13 +20,14 @@
 // =====================================================================
 
 import { forBusiness } from "./tenant.ts";
+import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import {
   addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  type BizInfo, checkSale, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  type BillInfo, type BizInfo, checkSale, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
   audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
@@ -527,7 +528,11 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
       : t(lang, "laterStage", { what: t(lang, "label_question"), ex: t(lang, "example") });
     return await sendText(from, paras(prefix, reply, still), user);
   }
-  const later: Partial<Record<string, MsgKey>> = { payment_received: "label_payment_received", stock_received: "label_stock_received", expense: "label_expense" };
+  // Stock received (supplier bill photo or "100 bottle aaye 8000 ka bill"): its own flow
+  if (intent === "stock_received") {
+    return await startPurchase(user, lang, from, text, waId, entries, u.bill, items, paras(prefix, still) || "");
+  }
+  const later: Partial<Record<string, MsgKey>> = { payment_received: "label_payment_received", expense: "label_expense" };
   if (later[intent]) return await sendText(from, paras(prefix, t(lang, "laterStage", { what: t(lang, later[intent]!), ex: t(lang, "example") }), still), user);
   if (intent === "setup") return await sendText(from, paras(prefix, t(lang, user.role === "owner" ? "setupHint" : "ownerOnly"), still), user);
 
@@ -597,14 +602,14 @@ async function askAboutParked(user: User, from: string) {
 // check, and only within the business's daily cap. Still not understood -> logged.
 // ---------------------------------------------------------------------
 export const STRONG_DAILY_CAP = 20;
-type Understood = { intent: Intent; target: Target; entries: RawEntry[]; back: number[] };
+type Understood = { intent: Intent; target: Target; bill: BillInfo; entries: RawEntry[]; back: number[] };
 
 // Why the cheap answer can't be used as it is (null = fine)
 export function unclearReason(got: Extraction | null, text: string, items: Item[]): string | null {
   if (!got) return "invalid";
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   if (got.intent === "other") {
-    const looksBusiness = numbersIn(text).size > 0 || mentionsAnyItem(text, items) || words >= 6;
+    const looksBusiness = numbersIn(text).size > 0 || mentionsAnyItem(text, items) || words >= 6 || BUSINESS_WORDS.test(text);
     return looksBusiness ? "unclear" : null;
   }
   if (got.intent === "sale") {
@@ -613,6 +618,8 @@ export function unclearReason(got: Extraction | null, text: string, items: Item[
   }
   return null;
 }
+// Words that only come up when someone means business (a short "sale delete karo" is not chit-chat)
+const BUSINESS_WORDS = /\b(sale|sales|bikri|becha|beche|delete|hatao|hata|cancel|entry|stock|maal|payment|paise|bill|baaki|baki|udhaar|udhar|kharcha|hisaab|hisab|report|profit|due|dues)\b|सेल|बिक्री|स्टॉक|माल|पेमेंट|बिल|बाकी|उधार|खर्चा|हिसाब|हटा/iu;
 function mentionsAnyItem(text: string, items: Item[]): boolean {
   const t0 = text.toLowerCase();
   return items.some((i) => [i.name, i.category ?? "", ...(i.aliases ?? [])].some((w) => w && t0.includes(w.toLowerCase()))) ||
@@ -656,12 +663,14 @@ async function understand(user: User, text: string, waId: string, items: Item[],
         user_id: user.id, message_id: waId, kind: voice ? "audio" : "text", text,
         cheap_result: cheap?.raw ?? null, strong_result: strong?.raw ?? null, reason: callId ? why : "cap_reached",
       });
-      if (!cheap) return { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, entries: [], back: [] };
+      if (!cheap) return { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, bill: { supplier_name: null, bill_total: null, bill_day: null, bill_month: null }, entries: [], back: [] };
     }
   }
   const g = got!;
   const back = takenBackNumbers(text, g.takenBack);
-  return { intent: g.intent, target: g.target, entries: dropTakenBack(keepStatedNumbers(g.entries, text), text, back), back };
+  // (stock lines keep their numbers as read; purchase.ts checks them against the message itself)
+  const entries = g.intent === "stock_received" ? g.entries : dropTakenBack(keepStatedNumbers(g.entries, text), text, back);
+  return { intent: g.intent, target: g.target, bill: g.bill, entries, back };
 }
 
 // "शर्मा जी की 3 बॉटल 600 उधार हटा दो": find the saved sale, confirm before deleting; a
@@ -862,8 +871,12 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   //     before stay open unless this reply took them back (a correction can answer the question)
   // At "5000 kya hai?", a reply with OTHER numbers ("quantity 5") answers it: the user gave the
   // right value instead, so 5000 is not asked again
+  // ...but only if the reply really CHANGED a value with its number ("quantity 5" when it was 4);
+  // "quantity 5 hi hai" (already 5) changes nothing, so the asked number is still asked about
   const replyNums = numbersIn(text);
-  const answeredInstead = asked === "number_which" && state.asked.value != null && replyNums.size > 0 && !replyNums.has(state.asked.value)
+  const changedByReply = entries.some((e, i) => (["quantity", "unit_price", "total", "amount_paid"] as const)
+    .some((f) => e[f] != null && e[f] !== state.entries[i]?.[f] && replyNums.has(e[f] as number)));
+  const answeredInstead = asked === "number_which" && state.asked.value != null && changedByReply && !replyNums.has(state.asked.value)
     ? [state.asked.value] : [];
   const before = openNumbersOf(state).filter((o) => !back.includes(o.n) && !answeredInstead.includes(o.n));
   const fresh = unusedNumbers(text, entries, back).filter((n) => !before.some((o) => o.n === n)).map((n) => ({ n, voice }));
@@ -947,6 +960,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "d") {
     if (value === "edit") return await startEditSale(user, from, rowId, pending);
     return await handleFixChoice(user, lang, from, rowId, value, await loadItems(user) ?? []);
