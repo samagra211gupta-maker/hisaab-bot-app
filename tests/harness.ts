@@ -203,6 +203,16 @@ export class Chat {
     return ["full", "part", "none"].every((v) => r?.choices.some((c) => new RegExp(`^p:\\d+:\\d+:${v}$`).test(c.id)));
   }
 
+  /** Tap a button by its raw id (e.g. an old message's button that is no longer shown) */
+  async tapId(id: string, title = "button") {
+    this.stepStart = replies.length;
+    this.log(`👤 [tap id ${id}]`);
+    await handleUserMessage(await currentUser(), PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "interactive", interactive: { type: "button_reply", button_reply: { id, title } },
+    });
+    this.showStep();
+  }
+
   /** Send the next messages from another registered phone (e.g. a user of another business) */
   from(phone: string) { PHONE = phone; }
 

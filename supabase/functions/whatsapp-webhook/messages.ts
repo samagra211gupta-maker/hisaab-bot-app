@@ -157,6 +157,11 @@ const M = {
     english: () => "OK, entry cancelled. Send a new entry.",
     hindi: () => "ठीक है, एंट्री कैंसल कर दी। नई एंट्री भेजिए।",
   },
+  oldTestEntry: {
+    hinglish: () => "Yeh purani test entry thi (Stage 4 se pehle ki), isliye save nahi hogi. Nayi entry bhejiye.",
+    english: () => "This was an old test entry (from before Stage 4), so it won't be saved. Please send a new entry.",
+    hindi: () => "यह पुरानी टेस्ट एंट्री थी (स्टेज 4 से पहले की), इसलिए सेव नहीं होगी। नई एंट्री भेजिए।",
+  },
   alreadySaved: {
     hinglish: () => "Yeh entry pehle hi save ho chuki hai ✅",
     english: () => "This entry is already saved ✅",

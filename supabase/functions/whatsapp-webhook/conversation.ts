@@ -81,6 +81,7 @@ interface PendingState {
   parked_cancelled?: boolean;   // the user said "Cancel" to saving it
   warnings?: Warning[];         // Stage 4: low stock / unusual rate / loss lines on the confirmation
   replaces_sale_id?: number | null; // Stage 4: this entry corrects a saved sale (replaced on Save)
+  voided?: string;              // "before_stage4": an old test entry, never saved
   parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row (-1 = about all of them)
 }
 interface OpenNumber { n: number; voice: boolean }
@@ -136,6 +137,12 @@ const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
   { key: "payment", title: "fieldPayment", words: ["payment", "paisa", "paise", "पेमेंट"] },
   { key: "cancel", title: "fieldCancel", words: ["cancel", "cancel karo", "hatao", "रद्द", "कैंसल", "कैंसल करें"] },
 ];
+
+// Entries from before real saving started (Stage 4 went live) were tests: never saved as sales.
+// (They were also cancelled in the database on 28 Nov; this rule refuses anything that was missed.)
+export const STAGE4_LIVE_AT = "2026-11-28T09:19:03Z";
+const isOldTestEntry = (r: { created_at?: string; extracted_json?: { voided?: string } }) =>
+  !!r.extracted_json?.voided || (!!r.created_at && Date.parse(r.created_at) < Date.parse(STAGE4_LIVE_AT));
 
 const langOf = (u: User): Lang => (u.language && LANGS.includes(u.language) ? u.language : "hinglish");
 
@@ -303,7 +310,7 @@ async function savePreviousByText(user: User, from: string, pending: PendingRow 
 // Entries put aside in the last 30 minutes that are still waiting (not saved, not cancelled), newest first
 function parkedWaiting(rows: PendingRow[]): PendingRow[] {
   const cutoff = Date.now() - 30 * 60 * 1000;
-  return rows.filter((r) => r.extracted_json?.parked_at && Date.parse(r.extracted_json.parked_at) >= cutoff && !r.extracted_json.parked_cancelled)
+  return rows.filter((r) => r.extracted_json?.parked_at && Date.parse(r.extracted_json.parked_at) >= cutoff && !r.extracted_json.parked_cancelled && !isOldTestEntry(r))
     .sort((a, b) => b.id - a.id);
 }
 
@@ -356,6 +363,7 @@ async function resolveParked(user: User, from: string, rowId: number, action: st
   if (!row) return await sendText(from, t(lang, "sorry"), user);
   if (row.status === "confirmed") return await sendText(from, t(lang, "alreadySaved"), user);
   const s = row.extracted_json as PendingState;
+  if (isOldTestEntry(row)) return await sendText(from, t(lang, "oldTestEntry"), user);
   const old = (s.sales ?? []).map((x) => shortLine(lang, x)).join("; ");
   const recent = !!s.parked_at && Date.now() - Date.parse(s.parked_at) < 24 * 60 * 60 * 1000;
   if (row.status !== "expired" || !recent) return await sendText(from, t(lang, "oldButton"), user);
@@ -1233,6 +1241,10 @@ async function confirm(user: User, from: string, pending: PendingRow) {
     // Still missing something: ask again instead of saving
     return await present(user, from, { ...state, conflict: state.question }, pending, await loadItems(user) ?? [], t(lang, "beforeSave"));
   }
+  if (isOldTestEntry(pending)) {
+    await cancelIfWaiting(user, pending.id);
+    return await sendText(from, t(lang, "oldTestEntry"), user);
+  }
   // Stage 4: one database transaction writes the sale(s), stock, dues; a double tap saves nothing twice
   const items = await loadItems(user) ?? [];
   const r = await saveEntry(user, lang, pending.id, state, items);
@@ -1408,7 +1420,7 @@ async function getAwaiting(user: User): Promise<PendingRow | null> {
   }
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const rows = (rows0 ?? []) as PendingRow[];
-  const usable = (r: PendingRow) => Array.isArray(r.extracted_json?.entries) &&
+  const usable = (r: PendingRow) => !isOldTestEntry(r) && Array.isArray(r.extracted_json?.entries) &&
     (r.extracted_json.question == null || typeof r.extracted_json.question.key === "string");
   const current = rows.find((r) => new Date(r.created_at).getTime() >= cutoff && usable(r)) ?? null;
   const toExpire = rows.filter((r) => r !== current).map((r) => r.id);

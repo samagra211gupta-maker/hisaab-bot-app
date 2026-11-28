@@ -462,6 +462,23 @@ const scenarios: Scenario[] = [
     await c.tap("✅ Save");
     c.expect("Save", "'Magic Mug 95 bache'", (t) => /Magic Mug 95 bache/.test(t) && g("Magic Mug").stock_qty === 95 && T.sales[0].variant_id === g("Magic Mug").id);
   }],
+  ["STAGE4 old test entries (before go-live) can never be saved", async (c) => {
+    const sale = { item_id: 3, variant_id: 13, item_name: "Bottle", quantity: 10, unit_price: 200, total: 2000, amount_paid: 2000, balance_due: 0,
+      due_date: null, sale_date: null, customer_name: null, customer_phone: null, channel: "owner_direct", notes: null };
+    const state = { entries: [], sales: [sale], question: null, asked: { kind: "confirm", index: -1 }, shown: "", original_text: "", replies: [], source_message_ids: [], previous_id: null };
+    // Still waiting from the morning (before Stage 4), and one set aside earlier
+    T.pending_entries.push({ id: 700, business_id: 1, user_id: 1, entry_type: "sale", status: "awaiting", created_at: "2026-11-28T08:00:00Z", extracted_json: state });
+    T.pending_entries.push({ id: 701, business_id: 1, user_id: 1, entry_type: "sale", status: "expired", created_at: new Date().toISOString(),
+      extracted_json: { ...state, parked_at: new Date().toISOString(), parked_complete: true, voided: "before_stage4" } });
+    await c.tapId("s:700", "✅ Save");
+    c.expect("old Save button (entry from before go-live)", "refused, no sale", (t) => !/Save ho gaya/.test(t) && T.sales.length === 0);
+    await c.tapId("k:701:0:save", "Haan, save");
+    c.expect("old 'Haan, save' on a cancelled test entry", "refused: 'purani test entry'", (t) => /purani test entry/.test(t) && T.sales.length === 0);
+    await c.tapId("k:0:0:all", "Sab save karo");
+    c.expect("old 'Sab save karo'", "nothing saved", () => T.sales.length === 0);
+    await c.say("pichli save kar do");
+    c.expect("'pichli save kar do'", "nothing to save", (t) => /koi bina-save entry nahi mili/.test(t) && T.sales.length === 0);
+  }],
   ["STAGE4 Save writes sale + stock + due; double tap does nothing", async (c) => {
     await c.say("stock: bottle 200");
     await c.tap("✅ Save");

@@ -221,6 +221,7 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
   - `tests/sql_functions_test.ts` (9, real Postgres in memory, including the migration moving stock/cost and the split without double counting);
   - the fake DB mirrors the functions;
   - STAGE4 scenarios with real Gemini (the founder's real setup messages, variants, the General split, more than 10 variants, warnings, customers, corrections, permissions).
+- **Old test entries voided (28 Nov, founder's request):** after backup `2026-11-28_1501-before-void` (restore test ALL PASSED), all 24 unsaved entries from before Stage 4 went live (14:49 IST) were cancelled in the database: status expired, `voided: before_stage4`, nothing set aside left saveable. The code also refuses any entry created before `STAGE4_LIVE_AT` (Save, "Haan, save", "Sab save karo", "pichli save karo"). The 30 old test confirmations were never sales. Full suite 198/201: 3 misses from 2 Gemini misreadings, both passing on rerun.
 - **Later:** with more than 9 items, the "list mein nahi hai" product list would need paging (WhatsApp lists hold 10 rows).
 
 ## Notes for Stage 4
