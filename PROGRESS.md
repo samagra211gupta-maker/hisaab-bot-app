@@ -115,6 +115,18 @@ Phone numbers are added directly to the database and never written into code or 
   - Results: quick 28/28; real-Gemini 110/110 (incl. a second business "Sharma Sweets").
 - Still open for later stages: reports/cron loop per business (Stage 7); cost per business (Stage 10); same person in two businesses needs per-business WhatsApp numbers.
 
+### Switch-over runbook (do only with the founder's OK)
+0. **Backup right before:** `deno run -A scripts/backup.ts backups/<date-time>` (read-only, about 1 minute), then `deno run -A scripts/restore_test.ts backups/<date-time>`. It must say ALL PASSED. Backups are git-ignored (they contain phone numbers and messages).
+1. Apply `20261129000001_multi_business.sql` (`supabase db push --remote … --dry-run` first, then for real). It runs as ONE transaction, about 1 second on today's data; if anything fails, Postgres undoes all of it. The old live code keeps working (temporary default business_id = 1).
+2. Deploy the `multi-business` code (about 30 seconds). Both old and new code work on the migrated database, so there is no gap.
+3. Phone test. If all is well: apply `supabase/later/20261129000002_multi_business_drop_defaults.sql`.
+- **Undo:**
+  - **Code:** redeploy main.
+  - **Database:** `supabase/later/rollback_multi_business.sql` (keeps all data; refuses once a second business exists), then redeploy main.
+  - **Last resort:** `restore.sql` from the backup (it empties the tables, then puts every row back exactly).
+  - All three paths are rehearsed by `scripts/restore_test.ts` on a throwaway Postgres.
+- Rows written between the backup and the switch (new messages) are not in that backup: take it right before step 1.
+
 ## Multi-business plan (approved 27 Nov; build after Stage 3, BEFORE Stage 4)
 
 Why before Stage 4: Stage 4 starts writing real sales and stock. Adding `business_id` before any real data exists is a small change; adding it afterwards means migrating live data.
