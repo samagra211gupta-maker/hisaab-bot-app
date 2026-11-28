@@ -236,6 +236,11 @@ const M = {
     english: (p) => `Quantity changed to ${p.qty}. Is the rate still ${p.rate}? Then the total is ${p.total}.`,
     hindi: (p) => `पीस ${p.qty} कर दिए। रेट ${p.rate} ही है? तो टोटल ${p.total} होगा।`,
   },
+  q_full_or_part: {
+    hinglish: (p) => `${p.qty} ${p.item}, ${p.total} total. Payment saaf nahi: "poora" bhi aur ${p.paid} bhi. Poora ${p.total} mila, ya sirf ${p.paid}?`,
+    english: (p) => `${p.qty} ${p.item}, ${p.total} total. The payment is unclear: "full" and also ${p.paid}. Was the full ${p.total} paid, or only ${p.paid}?`,
+    hindi: (p) => `${p.qty} ${p.item}, ${p.total} कुल। पेमेंट साफ़ नहीं: "पूरा" भी और ${p.paid} भी। पूरे ${p.total} मिले, या सिर्फ़ ${p.paid}?`,
+  },
   q_full_after_partial: {
     hinglish: (p) => `Aapne "Kuch baaki hai" dabaya, par ${p.amount} to poora total hai. Poora mil gaya?`,
     english: (p) => `You tapped "Some is due", but ${p.amount} is the full total. Was it fully paid?`,
@@ -384,6 +389,7 @@ const M = {
     english: () => "(type quantity, rate or payment)",
     hindi: () => "(पीस, रेट या पेमेंट लिखिए)",
   },
+  fbFullOrPart: { hinglish: () => '("poora" ya "sirf" likhiye)', english: () => '(Type "full" or "only")', hindi: () => '("पूरा" या "सिर्फ़" लिखिए)' },
   fbYesNo: { hinglish: () => "(Haan ya nahi likhiye)", english: () => "(Type yes or no)", hindi: () => "(हाँ या नहीं लिखिए)" },
 
   // ----- button titles (max 20 characters) and list rows (max 24) -----
@@ -399,6 +405,8 @@ const M = {
   btnKeepTotal: { hinglish: (p) => `Total ${p.amount} hi`, english: (p) => `Total ${p.amount} ok`, hindi: (p) => `टोटल ${p.amount} ही` },
   btnYesTotal: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },
   btnNo: { hinglish: () => "Nahi", english: () => "No", hindi: () => "नहीं" },
+  btnFullIs: { hinglish: (p) => `Poora ${p.amount}`, english: (p) => `Full ${p.amount}`, hindi: (p) => `पूरे ${p.amount}` },
+  btnOnlyIs: { hinglish: (p) => `Sirf ${p.amount}`, english: (p) => `Only ${p.amount}`, hindi: (p) => `सिर्फ़ ${p.amount}` },
   btnYesFull: { hinglish: () => "Haan, poora mila", english: () => "Yes, fully paid", hindi: () => "हाँ, पूरा मिला" },
   btnNoChangeAmount: { hinglish: () => "Nahi, amount badlo", english: () => "No, change amount", hindi: () => "नहीं, अमाउंट बदलें" },
   menuItems: { hinglish: () => "Item chuniye", english: () => "Choose item", hindi: () => "आइटम चुनिए" },

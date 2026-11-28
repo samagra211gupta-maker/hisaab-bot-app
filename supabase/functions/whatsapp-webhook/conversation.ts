@@ -396,6 +396,14 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   if (qk === "rate_after_qty" && YES.has(word)) return await resolveChoice(user, from, pending, "r", "rate", text, waId);
   if (qk === "full_after_partial" && YES.has(word)) return await resolveChoice(user, from, pending, "f", "yes", text, waId);
   if (qk === "full_after_partial" && NO.has(word)) return await resolveChoice(user, from, pending, "f", "no", text, waId);
+  // "Poora ₹2,000 mila, ya sirf ₹300?" answered by typing
+  if (qk === "full_or_part") {
+    const paidNow = state.entries[state.question!.index]?.amount_paid;
+    if (/^(poora|pura|full|fully|पूरा|पूरे)\b/u.test(word)) return await resolveChoice(user, from, pending, "w", "full", text, waId);
+    if (/^(sirf|only|सिर्फ़|सिर्फ)/u.test(word) || (paidNow != null && parseNumber(text) === paidNow)) {
+      return await resolveChoice(user, from, pending, "w", "part", text, waId);
+    }
+  }
   if (qk === "paid_is_total" && YES.has(word)) return await resolveChoice(user, from, pending, "t", "yes", text, waId);
   if (qk === "paid_is_total" && NO.has(word)) return await resolveChoice(user, from, pending, "t", "no", text, waId);
 
@@ -604,7 +612,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
     return await present(user, from, withReply(state, entries, `[chose ${item.name}]`, null), pending, items);
   }
 
-  if (kind === "r" || kind === "f" || kind === "t") return await resolveChoice(user, from, pending, kind, value, null, null);
+  if (kind === "r" || kind === "f" || kind === "t" || kind === "w") return await resolveChoice(user, from, pending, kind, value, null, null);
 
   if (kind === "p") {
     if (value === "part") {
@@ -625,6 +633,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 //   r:<row>:<sale#>:rate|total   quantity changed: keep the rate, or keep the total
 //   f:<row>:<sale#>:yes|no       typed the full total after "Kuch baaki hai"
 //   t:<row>:<sale#>:yes|no       "500 paid" only: was ₹500 the full total?
+//   w:<row>:<sale#>:full|part     said "poora" AND a smaller amount: which is true?
 async function resolveChoice(user: User, from: string, pending: PendingRow, kind: string, value: string, text: string | null, waId: string | null) {
   const lang = langOf(user);
   const state = pending.extracted_json;
@@ -647,6 +656,12 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
     }
     await updateState(pending.id, { ...state, asked: { kind: "payment_amount", index: q.index } });
     return await sendText(from, t(lang, "askAmountAgain"), user.id);
+  }
+  if (kind === "w" && q.kind === "full_or_part") {
+    if (value === "full") { e.fully_paid = true; e.due_date = null; } // nothing left to be due
+    else e.fully_paid = false;                                         // only the amount stated
+    userGavePayment(e);
+    return await present(user, from, withReply(state, entries, reply, waId), pending, items);
   }
   if (kind === "t" && q.kind === "paid_is_total") {
     if (value === "yes") {
@@ -829,6 +844,15 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
       btn(`t:${rowId}:${q.index}:yes`, "btnYesTotal", { amount: rupees(amount) }),
       btn(`t:${rowId}:${q.index}:no`, "btnNo"),
     ], user.id, lines(body, t(lang, "fbYesNo")), more);
+  }
+
+  if (q.kind === "full_or_part") {
+    const e = state.entries[q.index];
+    const total = state.sales[q.index]?.total ?? 0;
+    return await sendButtons(from, body, [
+      btn(`w:${rowId}:${q.index}:full`, "btnFullIs", { amount: rupees(total) }),
+      btn(`w:${rowId}:${q.index}:part`, "btnOnlyIs", { amount: rupees(e.amount_paid ?? 0) }),
+    ], user.id, lines(body, t(lang, "fbFullOrPart")), more);
   }
 
   if (q.kind === "full_after_partial") {
@@ -1034,6 +1058,7 @@ function withReply(state: PendingState, entries: RawEntry[], reply: string, waId
 // The user just stated the payment (button tap or typed answer): it counts, for the current total
 function userGavePayment(e: RawEntry) {
   e.payment_stated = true;
+  e.full_word_conflict = false; // the user has just said which one is true
   e.paid_for_total = null; // re-locked to the total in present()
 }
 

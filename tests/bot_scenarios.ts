@@ -252,6 +252,30 @@ const scenarios: Scenario[] = [
       all(has(/10 Bottle/), not(new RegExp(`${asked || "none"} bhi likha tha`))));
   }],
 
+  // ---------------- "poora" + a smaller amount: ask, never pick (founder's rule, 28 Nov) ----------------
+  ["POORA with a smaller amount is asked", async (c) => {
+    await c.say("10 bottle 2000 poora paid 300");
+    c.expect("'10 bottle 2000 poora paid 300'", "asks (no Save button): never picks poora or ₹300 by itself",
+      (_t, r) => !(r?.choices ?? []).some((x) => x.title === "✅ Save"));
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title.startsWith("Sirf"))) {
+      await c.tap("Sirf");
+      c.expect("tap 'Sirf ₹300'", "₹1,700 baaki: asks whose due it is", has(/₹1,700 baaki/));
+      await c.say("Verma ji");
+      c.expect("'Verma ji'", "₹300 mila, ₹1,700 baaki, Verma ji", all(has(/₹300 mila/), has(/₹1,700 baaki/), has(/Verma/)));
+    }
+  }],
+  ["POORA Hindi, tap 'Poora'", async (c) => {
+    await c.say("10 bottle 2000, poora payment, 1500 mile");
+    c.expect("'poora payment, 1500 mile'", "'Poora ₹2,000 mila, ya sirf ₹1,500?' with both buttons",
+      (_t, r) => !!r?.choices.some((x) => x.title === "Poora ₹2,000") && !!r?.choices.some((x) => x.title === "Sirf ₹1,500"));
+    await c.tap("Poora ₹2,000");
+    c.expect("tap 'Poora ₹2,000'", "10 Bottle, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/poora mila/), not(/baaki/)));
+  }],
+  ["POORA clear sale is not asked", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    c.expect("'10 bottle 2000 poora paid'", "straight to confirmation, poora mila", all(has(/poora mila/), has(/Save/)));
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");
