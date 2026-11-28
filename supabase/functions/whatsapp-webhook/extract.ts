@@ -119,11 +119,40 @@ const TAKEN_BACK = {
   type: "ARRAY", items: { type: "NUMBER" },
   description: "Numbers the sender said by mistake and then took back / corrected (else empty)",
 };
+// What the person WANTS (one per message). The code decides what to do with it.
+export const INTENTS = ["sale", "delete_sale", "correct_sale", "payment_received", "stock_received", "expense",
+  "question", "setup", "other"] as const;
+export type Intent = typeof INTENTS[number];
+// For delete_sale / correct_sale: which SAVED sale is meant (only what the message says);
+// for question: what is asked about
+export interface Target {
+  customer_words: string | null; item_words: string | null; variant_words: string | null;
+  quantity: number | null; amount: number | null; question_kind: "stock" | "other" | null;
+}
+const TARGET_SCHEMA = {
+  type: "OBJECT",
+  description: "For delete_sale / correct_sale: the SAVED sale meant, only as stated. For question: what is asked about.",
+  properties: {
+    customer_words: nullableString("Customer name as written, else null"),
+    item_words: nullableString("Item words as written, else null"),
+    variant_words: nullableString("Size/design words as written, else null"),
+    quantity: { type: "INTEGER", nullable: true, description: "Quantity of THAT sale, only if stated" },
+    amount: { type: "NUMBER", nullable: true, description: "An amount of THAT sale (total, paid or due), only if stated" },
+    question_kind: { type: "STRING", nullable: true, enum: ["stock", "other"], description: "question: 'stock' if it asks how many are left / in stock" },
+  },
+  required: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
+  propertyOrdering: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
+};
 const buildSchema = (items: Item[]) => ({
   type: "OBJECT",
-  properties: { taken_back: TAKEN_BACK, entries: { type: "ARRAY", items: entrySchema(items) } },
-  required: ["taken_back", "entries"],
-  propertyOrdering: ["taken_back", "entries"],
+  properties: {
+    intent: { type: "STRING", enum: [...INTENTS] },
+    target: TARGET_SCHEMA,
+    taken_back: TAKEN_BACK,
+    entries: { type: "ARRAY", items: entrySchema(items) },
+  },
+  required: ["intent", "target", "taken_back", "entries"],
+  propertyOrdering: ["intent", "target", "taken_back", "entries"],
 });
 
 // Same shape plus "relation": is the reply a change to the waiting entry, or a new message?
@@ -201,6 +230,25 @@ entry_type:
 - question: a request for a report or number ("is mahine ka profit?")
 - setup: adding or changing items, prices, thresholds or users
 - unknown: anything else (greetings, chit-chat, unclear)
+
+intent (what the sender WANTS, one per message):
+- sale: reporting a NEW sale (also long rambling ones: "Gupta ji ko 10 bottle beche 200 ke hisaab se…")
+- delete_sale: remove / cancel an ALREADY SAVED sale ("Sharma ji ki 3 bottle wali sale hata do, order cancel
+  ho gaya", "kal wali galat entry delete karo"). Then entries = [] and fill target with what identifies it.
+- correct_sale: change an ALREADY SAVED sale ("Verma ji wali sale 4 bottle thi, 3 nahi"). target = which sale;
+  put the corrected values in entries (one entry, only the values stated).
+- payment_received: a customer paid an old due ("Sharma ji ne 3000 de diye"); stock_received: goods to SELL
+  came in from a supplier ("100 bottle aaye").
+- expense: money SPENT by the business, including things it buys to USE, not to sell: packing (tape, box,
+  cartons, bubble wrap, ribbon, gum), ink, paper, banners, rent, salary, electricity, courier, auto/petrol/
+  transport, repairs, tea. "500 ka cello tape", "cartons 750", "auto 120", "flex banner 900" are expenses.
+  A product from the known list with a quantity is a sale or stock, not an expense.
+- question: asking for information ("kitne bottle bache", "aaj ki sale kitni", "profit kitna"). target.question_kind
+  = "stock" if it asks how many are left / in stock.
+- setup: adding or changing items, variants, prices or users in plain words ("pen ka cost 13 hai").
+- other: greetings, chit-chat, or truly unclear.
+A sale that is NOT in the known list is still a sale. When in doubt between a new sale and a change to a saved
+sale, it is a change only if the sender clearly refers to an earlier/saved sale (hata do, cancel, galat thi, badlo).
 
 Rules:
 - One message can contain several entries; return all of them in order.
@@ -394,14 +442,23 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 // ---------- Ask Gemini ----------
+export interface Extraction { intent: Intent; target: Target; entries: RawEntry[]; takenBack: number[]; raw: unknown }
+const EMPTY_TARGET: Target = { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null };
+
+// model: the cheap model by default; conversation.ts decides (in code) when to use the stronger one
 export async function extractEntries(
   parts: GeminiPart[],
   ctx: { biz: BizInfo; userName: string; role: string; items: Item[] },
-): Promise<{ entries: RawEntry[]; takenBack: number[] }> {
+  model?: string,
+): Promise<Extraction> {
   const { date, weekday } = todayIST();
   const prompt = buildPrompt(ctx.biz, ctx.userName, ctx.role, ctx.items, date, weekday);
-  const { json } = await generateJson(prompt, parts, buildSchema(ctx.items));
-  return { entries: Array.isArray(json?.entries) ? json.entries : [], takenBack: numberList(json?.taken_back) };
+  const { json } = await generateJson(prompt, parts, buildSchema(ctx.items), model);
+  const entries: RawEntry[] = Array.isArray(json?.entries) ? json.entries : [];
+  let intent: Intent = INTENTS.includes(json?.intent) ? json.intent : "other";
+  // Older-style answers: a sale entry without an intent is a sale
+  if (intent === "other" && entries.some((e) => e.entry_type === "sale")) intent = "sale";
+  return { intent, target: { ...EMPTY_TARGET, ...(json?.target ?? {}) }, entries, takenBack: numberList(json?.taken_back), raw: json };
 }
 
 const numberList = (x: unknown): number[] =>
@@ -427,7 +484,9 @@ Last thing the bot showed the user: ${JSON.stringify(ctx.shownToUser)}
 Decide relation:
 - "update" if the message answers the bot's question or changes the waiting sale(s), e.g. "Poora",
   "Magic", "quantity 20 hai", "Verma ji", "2000 mila", "rate 250", "nahi, 28 tarikh".
-- "new" ONLY if it is clearly a separate new business message (a different sale, an expense, etc.).
+- "new" ONLY if it is clearly a separate new business message (a different sale, an expense, etc.),
+  OR it is about an EARLIER, already saved sale (to delete or change it: "Sharma ji wali purani sale hata do"),
+  not the waiting one.
   Then return entries = [].
 For "update", return ALL the waiting entries with the change applied, keeping every other value
 exactly as it is (same rules as above). Also:

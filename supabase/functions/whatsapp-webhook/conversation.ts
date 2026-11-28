@@ -21,16 +21,16 @@
 
 import { forBusiness } from "./tenant.ts";
 import {
-  addItem, asksToFixSale, handleFixChoice, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
-  saleForEdit, saleWarnings, saveEntry, startFix, type Warning,
+  addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
+  saleForEdit, saleWarnings, saveEntry, type Warning,
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  type BizInfo, checkSale, correctEntries, matchVariant, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  type BizInfo, checkSale, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
   audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
-import { GeminiBusyError, GeminiLimitError } from "./gemini.ts";
+import { GEMINI_STRONG_MODEL, GeminiBusyError, GeminiLimitError } from "./gemini.ts";
 import { wordsToDigits } from "./numbers.ts";
 import {
   cat, confirmationText, data, type Lang, LANGS, lines, type Localized, type MsgKey, paras, rupees,
@@ -257,10 +257,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   const correctionOnly = !!pending && /^\s*(rates?|cost)\s*[:\-]\s*[₹\d,.\s]+$/iu.test(text);
   if (isSetupMessage(text) && !correctionOnly) return await handleSetup(user, lang, from, text, await loadItems(user) ?? [], msg.id);
 
-  // "sale badlo" / "sale delete" / "pichli sale galat thi": correct or delete a SAVED sale
-  if (!pending && asksToFixSale(text) && !mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
-    return await startFix(user, lang, from, await loadItems(user) ?? []);
-  }
+  // (Deleting / correcting a SAVED sale is understood from the message itself: see the intents
+  // in startNewEntry. No fixed phrases.)
 
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
@@ -508,31 +506,35 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   const items = await loadItems(user);
   if (!items) return await sendText(from, t(lang, "sorry"), user);
 
-  let entries: RawEntry[];
-  let back: number[];
-  try {
-    const got = await extractEntries([{ text }], { biz: bizOf(user), userName: user.name, role: user.role, items });
-    // Self-correction ("do hazaar, nahi nahi dhai hazaar"): the later statement wins
-    back = takenBackNumbers(text, got.takenBack);
-    entries = dropTakenBack(keepStatedNumbers(got.entries, text), text, back);
-  } catch (err) {
-    console.error("Extraction failed:", err);
-    return await sendText(from, aiFailureText(user, err), user);
+  // Understand what the person wants (cheap model; the CODE may retry once with the stronger one)
+  const u = await understand(user, text, waId, items, voice);
+  if ("failure" in u) return await sendText(from, u.failure, user);
+  const { intent, target, back } = u;
+  const entries = u.entries;
+  console.log(`Intent: ${intent}`, JSON.stringify(target), "Extracted:", JSON.stringify(entries));
+  const still = replacing ? t(lang, "stillWaiting") : "";
+  const said = numbersIn(text);
+
+  // Delete / correct a SAVED sale, in plain words: find it, then confirm (never silently)
+  if (intent === "delete_sale" || intent === "correct_sale") {
+    if (replacing && intent === "delete_sale") prefix = paras(prefix, still);
+    return await changeSavedSale(user, from, text, waId, intent, target, entries, said, items, prefix, intent === "correct_sale" ? replacing : null);
   }
-  console.log("Extracted:", JSON.stringify(entries));
+  // "kitne bottle bache?": stock (not secret); other questions come in Stage 8
+  if (intent === "question") {
+    const reply = target.question_kind === "stock" || (target.item_words && /bach|stock|kitne|kitna|left|बच|स्टॉक/iu.test(text))
+      ? stockAnswer(lang, items, target.item_words)
+      : t(lang, "laterStage", { what: t(lang, "label_question"), ex: t(lang, "example") });
+    return await sendText(from, paras(prefix, reply, still), user);
+  }
+  const later: Partial<Record<string, MsgKey>> = { payment_received: "label_payment_received", stock_received: "label_stock_received", expense: "label_expense" };
+  if (later[intent]) return await sendText(from, paras(prefix, t(lang, "laterStage", { what: t(lang, later[intent]!), ex: t(lang, "example") }), still), user);
+  if (intent === "setup") return await sendText(from, paras(prefix, t(lang, user.role === "owner" ? "setupHint" : "ownerOnly"), still), user);
 
   const sales = entries.filter((e) => e.entry_type === "sale");
   const others = entries.filter((e) => e.entry_type !== "sale");
-
-  if (sales.length === 0) {
-    const first = others[0]?.entry_type ?? "unknown";
-    const ex = t(lang, "example");
-    let reply: Localized;
-    if (OWNER_ONLY.includes(first) && user.role !== "owner") reply = t(lang, "ownerOnly");
-    else if (LATER_STAGE[first]) reply = t(lang, "laterStage", { what: t(lang, LATER_STAGE[first]), ex });
-    else reply = t(lang, "notUnderstood", { ex });
-    const still = replacing ? t(lang, "stillWaiting") : "";
-    return await sendText(from, paras(prefix, reply, still), user);
+  if (intent !== "sale" || sales.length === 0) {
+    return await sendText(from, paras(prefix, t(lang, "notUnderstood", { ex: t(lang, "example") }), still), user);
   }
 
   // A real new sale: now (and only now) put the waiting entry aside.
@@ -587,6 +589,97 @@ async function askAboutParked(user: User, from: string) {
     { id: `k:0:0:all`, title: t(lang, "previousAll") },
     { id: `k:0:0:pick`, title: t(lang, "btnPickPrevious") },
   ], user, lines(body, t(lang, "fbPrevious")), t(lang, "previousSaveAskShort"));
+}
+
+// ---------------------------------------------------------------------
+// Understanding a new message: the cheap model first. The CODE (never the AI) decides to try
+// the stronger model ONCE, only if the cheap answer is unclear, invalid or fails a safety
+// check, and only within the business's daily cap. Still not understood -> logged.
+// ---------------------------------------------------------------------
+export const STRONG_DAILY_CAP = 20;
+type Understood = { intent: Intent; target: Target; entries: RawEntry[]; back: number[] };
+
+// Why the cheap answer can't be used as it is (null = fine)
+export function unclearReason(got: Extraction | null, text: string, items: Item[]): string | null {
+  if (!got) return "invalid";
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  if (got.intent === "other") {
+    const looksBusiness = numbersIn(text).size > 0 || mentionsAnyItem(text, items) || words >= 6;
+    return looksBusiness ? "unclear" : null;
+  }
+  if (got.intent === "sale") {
+    const sales = got.entries.filter((e) => e.entry_type === "sale");
+    if (!sales.length || sales.every((e) => !e.item_words && e.quantity == null)) return "safety";
+  }
+  return null;
+}
+function mentionsAnyItem(text: string, items: Item[]): boolean {
+  const t0 = text.toLowerCase();
+  return items.some((i) => [i.name, i.category ?? "", ...(i.aliases ?? [])].some((w) => w && t0.includes(w.toLowerCase()))) ||
+    text.split(/\s+/).some((w) => w.length >= 3 && itemForWords(w, items) != null);
+}
+
+async function understand(user: User, text: string, waId: string, items: Item[], voice: boolean): Promise<Understood | { failure: Localized }> {
+  const ctx = { biz: bizOf(user), userName: user.name, role: user.role, items };
+  let cheap: Extraction | null = null;
+  try {
+    cheap = await extractEntries([{ text }], ctx);
+  } catch (err) {
+    if (err instanceof GeminiBusyError || err instanceof GeminiLimitError) return { failure: aiFailureText(user, err) };
+    console.error("Cheap extraction failed (invalid answer?):", err);
+  }
+  let got = cheap;
+  const why = unclearReason(cheap, text, items);
+  if (why) {
+    let strong: Extraction | null = null;
+    const { data: callId, error } = await db(user).rpc("claim_strong_call", {
+      p_user_id: user.id, p_model: GEMINI_STRONG_MODEL, p_purpose: why, p_message_id: waId, p_limit: STRONG_DAILY_CAP,
+    });
+    if (error) console.error("claim_strong_call failed:", error);
+    if (callId) {
+      console.log(`Cheap answer ${why}: trying ${GEMINI_STRONG_MODEL} once (call ${callId})`);
+      let outcome = "error";
+      try {
+        strong = await extractEntries([{ text }], ctx, GEMINI_STRONG_MODEL);
+        outcome = unclearReason(strong, text, items) ? "still_unclear" : "understood";
+        if (outcome === "understood") got = strong;
+      } catch (err) {
+        console.error("Stronger model failed:", err);
+      }
+      await db(user).from("ai_calls").update({ outcome }).eq("id", callId);
+    } else {
+      console.log(`Cheap answer ${why}, but the stronger-model cap (${STRONG_DAILY_CAP}/day) is reached`);
+    }
+    if (got === cheap) {
+      // Still not understood: keep it so the bot can be fixed for it later
+      await db(user).from("misunderstood_messages").insert({
+        user_id: user.id, message_id: waId, kind: voice ? "audio" : "text", text,
+        cheap_result: cheap?.raw ?? null, strong_result: strong?.raw ?? null, reason: callId ? why : "cap_reached",
+      });
+      if (!cheap) return { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, entries: [], back: [] };
+    }
+  }
+  const g = got!;
+  const back = takenBackNumbers(text, g.takenBack);
+  return { intent: g.intent, target: g.target, entries: dropTakenBack(keepStatedNumbers(g.entries, text), text, back), back };
+}
+
+// "शर्मा जी की 3 बॉटल 600 उधार हटा दो": find the saved sale, confirm before deleting; a
+// correction opens the sale with the change applied (replaced only on ✅ Save)
+async function changeSavedSale(user: User, from: string, text: string, waId: string, intent: Intent, target: Target,
+  entries: RawEntry[], said: Set<number>, items: Item[], prefix: Localized | "", replacing: PendingRow | null) {
+  const lang = langOf(user);
+  const { rows, anyCriteria } = await findSales(user, target, said, items);
+  if (prefix) await sendText(from, prefix, user);
+  if (!rows.length || !anyCriteria) {
+    if (!anyCriteria && rows.length) return await listSales(user, lang, from, rows, items, "fixPickMatches");
+    const recent = await findSales(user, { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null }, said, items);
+    if (!recent.rows.length) return await sendText(from, t(lang, user.role === "owner" ? "fixNone" : "fixNoneStaff"), user);
+    return await listSales(user, lang, from, recent.rows, items, "fixNoMatch");
+  }
+  if (rows.length > 1) return await listSales(user, lang, from, rows, items, "fixPickMatches");
+  if (intent === "delete_sale") return await askDeleteSale(user, lang, from, rows[0], items);
+  return await startEditSale(user, from, rows[0].id, replacing, entries.find((e) => e.entry_type === "sale") ?? null, text, waId);
 }
 
 // The numbers still to be asked about (older waiting rows kept them only in the question)
@@ -685,6 +778,9 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     const f = fieldFromWord(word);
     if (f === "quantity" || f === "rate" || f === "payment") {
       return await applyNumber(user, from, pending, f, state.asked.value!, text, waId);
+    }
+    if (/^(total|kul|टोटल|कुल)$/u.test(word) && askTotalInstead(state.sales[state.asked.index])) {
+      return await applyNumber(user, from, pending, "total", state.asked.value!, text, waId);
     }
   }
   if (asked === "edit" || asked === "confirm" || asked === "number_which") {
@@ -1107,7 +1203,10 @@ function questionText(lang: Lang, q: Conflict, items: Item[], sales: Sale[]): Lo
   }
   if (q.key === "q_item_unknown") p.hint = t(lang, p.owner ? "hintOwnerNewItem" : "hintStaffNewItem");
   if (q.key === "q_paid_but_due") p.date = shortDate(lang, String(p.date_iso));
-  if (q.key === "q_number_which" && sales[q.index]) p.line = shortLine(lang, sales[q.index]);
+  if (q.key === "q_number_which" && sales[q.index]) {
+    p.line = shortLine(lang, sales[q.index]);
+    p.total = askTotalInstead(sales[q.index]) ? 1 : 0;
+  }
   return t(lang, q.key, p);
 }
 
@@ -1197,8 +1296,12 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
   }
 
   if (q.kind === "number_which") {
+    // Quantity known but no total/rate: the number is most likely the total, so offer that instead of quantity
+    const first = askTotalInstead(state.sales[q.index])
+      ? btn(`n:${rowId}:${q.index}:total`, "btnTotal", { amount: rupees(q.value ?? 0) })
+      : btn(`n:${rowId}:${q.index}:quantity`, "btnQuantity", { n: q.value ?? "" });
     return await sendButtons(from, body, [
-      btn(`n:${rowId}:${q.index}:quantity`, "btnQuantity", { n: q.value ?? "" }),
+      first,
       btn(`n:${rowId}:${q.index}:rate`, "btnRate", { amount: rupees(q.value ?? 0) }),
       btn(`n:${rowId}:${q.index}:payment`, "btnPayment", { amount: rupees(q.value ?? 0) }),
     ], user, lines(body, t(lang, "fbWhich")), more);
@@ -1269,7 +1372,10 @@ async function resolveCustomer(user: User, from: string, pending: PendingRow | n
 
 // "✏️ Badlo" on a SAVED sale: a new waiting entry with the sale's values; the old sale is
 // replaced only when this one is saved (in the same transaction)
-async function startEditSale(user: User, from: string, saleId: number, pending: PendingRow | null) {
+// change: the corrected values from a plain-words correction ("4 bottle thi, 3 nahi"), applied with
+// the usual rules (only numbers in the message; a changed quantity never silently changes the rate)
+async function startEditSale(user: User, from: string, saleId: number, pending: PendingRow | null,
+  change: RawEntry | null = null, text = "", waId: string | null = null) {
   const lang = langOf(user);
   const items = await loadItems(user) ?? [];
   const got = await saleForEdit(user, saleId, items);
@@ -1294,8 +1400,22 @@ async function startEditSale(user: User, from: string, saleId: number, pending: 
     customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel === "walk_in" ? "walk_in" : null,
     notes: s.notes, customer_checked: s.customer_name ?? undefined,
   } as RawEntry;
+  let entries = [e];
+  let conflict: Conflict | null = null;
+  if (change) {
+    const merged = { ...e } as Record<string, unknown>;
+    for (const f of ["quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance", "customer_name", "due_day", "due_month", "due_in_days", "due_date", "variant_words", "notes"]) {
+      const v = (change as unknown as Record<string, unknown>)[f];
+      if (v != null) merged[f] = v;
+    }
+    const guarded = guardCorrection([e], [merged as unknown as RawEntry], text);
+    const channel = channelOf(user);
+    const r = reconcile([e], [checkSale(e, items, channel, user.role === "owner").sale], guarded);
+    entries = r.entries; conflict = r.conflict;
+  }
   await present(user, from, {
-    entries: [e], original_text: `[saved sale ${saleId}]`, replies: [], source_message_ids: [], open_numbers: [], replaces_sale_id: saleId,
+    entries, original_text: `[saved sale ${saleId}]`, replies: text ? [text] : [], source_message_ids: waId ? [waId] : [], open_numbers: [],
+    replaces_sale_id: saleId, conflict,
   }, null, items, paras(prefix, t(lang, "fixEditing", { line: shortLine(lang, s) })));
   if (askAfter) await askAboutParked(user, from);
 }
@@ -1388,6 +1508,10 @@ async function applyNumber(user: User, from: string, pending: PendingRow, field:
     e.amount_paid = num; e.fully_paid = false; userGavePayment(e);
     return await present(user, from, withReply(base, entries, reply, waId), pending, items);
   }
+  if (field === "total") {
+    e.total = num; e.unit_price = null;
+    return await present(user, from, withReply(base, entries, reply, waId), pending, items);
+  }
   if (field === "rate") {
     e.unit_price = num; e.total = null;
     return await present(user, from, withReply(base, entries, reply, waId), pending, items);
@@ -1397,6 +1521,9 @@ async function applyNumber(user: User, from: string, pending: PendingRow, field:
   const { entries: fixed, conflict } = reconcile(state.entries, state.sales, entries);
   return await present(user, from, { ...withReply(base, fixed, reply, waId), conflict }, pending, items);
 }
+
+// The sale has its quantity but no total and no rate yet
+const askTotalInstead = (s: Sale | undefined) => !!s && s.quantity != null && s.total == null && s.unit_price == null;
 
 // A typed field name in any language ("rate", "पेमेंट", "Quantity")
 function fieldFromWord(word: string): string | null {

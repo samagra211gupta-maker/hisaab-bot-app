@@ -33,11 +33,27 @@ let lastGemini = 0;
 // is replaced by this one, so the founder's EXACT transcripts can be replayed. Everything after
 // the transcript (extraction, corrections) still uses real Gemini.
 let cannedTranscript: unknown = null;
+// Fake Gemini (for rules that must not depend on a real answer, e.g. the stronger-model cap):
+// return a JSON object to answer a call, or null to use the real Gemini.
+// deno-lint-ignore no-explicit-any
+let fakeGemini: ((model: string, body: any) => unknown | null) | null = null;
+// deno-lint-ignore no-explicit-any
+export function setFakeGemini(f: ((model: string, body: any) => unknown | null) | null) { fakeGemini = f; }
+const callsByModel: Record<string, number> = {};
+export const geminiCallsByModel = () => ({ ...callsByModel });
 
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input instanceof Request ? input.url : input);
 
   if (url.includes("generativelanguage.googleapis.com")) {
+    const model = url.match(/models\/([^:]+):/)?.[1] ?? "?";
+    callsByModel[model] = (callsByModel[model] ?? 0) + 1;
+    if (fakeGemini) {
+      const answer = fakeGemini(model, JSON.parse(String(init?.body ?? "{}")));
+      if (answer != null) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }), { status: 200 });
+      }
+    }
     if (cannedTranscript && String(init?.body ?? "").includes("Transcribe this voice note.")) {
       const text = JSON.stringify(cannedTranscript);
       cannedTranscript = null;
@@ -110,6 +126,7 @@ export class Chat {
   constructor(public scenario: string) {
     resetDb();
     PHONE = "910000000000";
+    fakeGemini = null;
     this.start = replies.length;
   }
 

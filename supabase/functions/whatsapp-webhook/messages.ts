@@ -321,6 +321,21 @@ const M = {
     english: (p) => `✏️ Changing a saved sale (old: ${p.line}). Tap Change or type the correction; the old one is replaced only when you tap ✅ Save.`,
     hindi: (p) => `✏️ सेव सेल बदल रहे हैं (पुरानी: ${p.line})। बदलें दबाइए या सही बात लिखिए; ✅ सेव करने पर ही पुरानी हटेगी।`,
   },
+  fixConfirmDelete: {
+    hinglish: (p) => `Yeh sale hatani hai?\n${p.line}`,
+    english: (p) => `Delete this sale?\n${p.line}`,
+    hindi: (p) => `यह सेल हटानी है?\n${p.line}`,
+  },
+  fixPickMatches: { hinglish: () => "Kaunsi sale? Neeche se chuniye:", english: () => "Which sale? Choose below:", hindi: () => "कौन सी सेल? नीचे से चुनिए:" },
+  fixNoMatch: { hinglish: () => "Aisi koi saved sale nahi mili. Yeh haal ki sales hain:", english: () => "No saved sale like that. These are the recent sales:", hindi: () => "ऐसी कोई सेव सेल नहीं मिली। यह हाल की सेल हैं:" },
+  stockAnswer: { hinglish: (p) => `📦 Abhi ka stock:\n${p.list}`, english: (p) => `📦 Current stock:\n${p.list}`, hindi: (p) => `📦 अभी का स्टॉक:\n${p.list}` },
+  stockNotSetShort: { hinglish: () => "stock set nahi hai", english: () => "stock not set", hindi: () => "स्टॉक सेट नहीं है" },
+  stockTotal: { hinglish: () => "kul", english: () => "total", hindi: () => "कुल" },
+  setupHint: {
+    hinglish: () => 'Setup aise bhejiye:\n• stock: bottle 200\n• cost: bottle 80\n• naya item: pen\n• naam: magic cup = magic mug\n• variant: bottle 200ml, 500ml',
+    english: () => 'Send setup like this:\n• stock: bottle 200\n• cost: bottle 80\n• naya item: pen\n• naam: magic cup = magic mug\n• variant: bottle 200ml, 500ml',
+    hindi: () => 'सेटअप ऐसे भेजिए:\n• stock: bottle 200\n• cost: bottle 80\n• naya item: pen\n• naam: magic cup = magic mug\n• variant: bottle 200ml, 500ml',
+  },
   fixKept: { hinglish: () => "Theek hai, sale waise hi rahegi.", english: () => "OK, the sale stays as it is.", hindi: () => "ठीक है, सेल वैसे ही रहेगी।" },
   fixAlready: { hinglish: () => "Yeh sale pehle hi hat chuki hai ya badal chuki hai.", english: () => "This sale was already deleted or changed.", hindi: () => "यह सेल पहले ही हट चुकी है या बदल चुकी है।" },
   fixReplaced: { hinglish: () => "(Purani sale hata kar nayi save ki.)", english: () => "(The old sale was replaced by this one.)", hindi: () => "(पुरानी सेल हटाकर नई सेव की।)" },
@@ -428,9 +443,10 @@ const M = {
   },
   // p.voice = 1: the number was SPOKEN in a voice note ("bola"), otherwise typed ("likha")
   q_number_which: {
-    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. ${p.n} kya hai: quantity, rate ya payment?`,
-    english: (p) => `${p.line}\nYou also ${p.voice ? "said" : "wrote"} ${p.n}. What is ${p.n}: quantity, rate or payment?`,
-    hindi: (p) => `${p.line}\nआपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। ${p.n} क्या है: पीस, रेट या पेमेंट?`,
+    // p.total = 1: the quantity is known but no total/rate yet -> the options are total, rate or payment
+    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. ${p.n} kya hai: ${p.total ? "total" : "quantity"}, rate ya payment?`,
+    english: (p) => `${p.line}\nYou also ${p.voice ? "said" : "wrote"} ${p.n}. What is ${p.n}: ${p.total ? "the total" : "quantity"}, rate or payment?`,
+    hindi: (p) => `${p.line}\nआपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। ${p.n} क्या है: ${p.total ? "टोटल" : "पीस"}, रेट या पेमेंट?`,
   },
   q_unused_number: {
     hinglish: (p) => `Aapne ${p.n} ${p.voice ? "bola" : "likha"} tha. Yeh kis sale ka aur kya hai? ${p.voice ? "Bol kar ya likh kar" : "Likh ke"} bataiye.`,
@@ -580,6 +596,7 @@ const M = {
   btnPaidNone: { hinglish: () => "Kuch nahi mila", english: () => "Nothing paid", hindi: () => "कुछ नहीं मिला" },
   // "5000 kya hai?": each button names the number, so a tap clearly means "5000 IS the quantity"
   btnQuantity: { hinglish: (p) => `Quantity ${p.n}`, english: (p) => `Quantity ${p.n}`, hindi: (p) => `पीस ${p.n}` },
+  btnTotal: { hinglish: (p) => `Total ${p.amount}`, english: (p) => `Total ${p.amount}`, hindi: (p) => `टोटल ${p.amount}` },
   btnRate: { hinglish: (p) => `Rate ${p.amount}`, english: (p) => `Rate ${p.amount}`, hindi: (p) => `रेट ${p.amount}` },
   btnPayment: { hinglish: (p) => `Payment ${p.amount}`, english: (p) => `Payment ${p.amount}`, hindi: (p) => `पेमेंट ${p.amount}` },
   btnKeepRate: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },

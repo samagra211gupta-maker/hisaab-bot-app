@@ -224,6 +224,23 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Old test entries voided (28 Nov, founder's request):** after backup `2026-11-28_1501-before-void` (restore test ALL PASSED), all 24 unsaved entries from before Stage 4 went live (14:49 IST) were cancelled in the database: status expired, `voided: before_stage4`, nothing set aside left saveable. The code also refuses any entry created before `STAGE4_LIVE_AT` (Save, "Haan, save", "Sab save karo", "pichli save karo"). The 30 old test confirmations were never sales. Full suite 198/201: 3 misses from 2 Gemini misreadings, both passing on rerun.
 - **Later:** with more than 9 items, the "list mein nahi hai" product list would need paging (WhatsApp lists hold 10 rows).
 
+## Understanding what people want (28 Nov)
+- **Intent with no extra AI call:** every new message (text, voice, photo) gets an intent from the same extraction call: sale, delete_sale, correct_sale, payment_received, stock_received, expense, question, setup or other, plus a target (customer, item, variant, quantity, amount) for delete/correct/question. Answers, buttons, setup commands and "pichli save karo" stay code paths. All safety rules stay in code.
+- **Delete / correct in plain words** (the fixed "sale delete" phrases are gone):
+  - The code finds saved sales by customer (Sharma ji / Sharmaji / sharma), item, variant, quantity and amount, using only numbers the person said. Owner: recent sales; staff: their own from today.
+  - One match: "Yeh sale hatani hai? …" [🗑 Delete] [Nahi]. Several: a list. None: "Aisi koi saved sale nahi mili" + recent sales.
+  - A correction opens the sale with the change applied (usual rules, e.g. the rate question). The old sale is replaced only on ✅ Save.
+- **Questions:** "kitne bottle bache" answers stock per variant. Other questions say "jaldi aayega" (Stage 8).
+- **Stronger model** (`gemini-3.5-flash`; secret GEMINI_STRONG_MODEL overrides):
+  - The CODE decides, only for a new message whose cheap answer is "other" while it looks like business (numbers, an item word or 6+ words), invalid, or a sale with no item and no quantity.
+  - Cap: 20 per business per day (India date), checked inside the database (`claim_strong_call`, table `ai_calls`, one row per call with the outcome: for the daily report).
+  - Never for answers, buttons or setup.
+- **Deployed 28 Nov 16:35 IST** (migration 20261129000005 after backup `2026-11-28_1633` + restore test): full suite 215/215 on the final code. Also: when the quantity is known but no total/rate, "2000 kya hai?" offers [Total ₹2,000] [Rate ₹2,000] [Payment ₹2,000].
+- **Misunderstood messages:** still not understood after the retry, or the cap reached, go to table `misunderstood_messages`. When the founder says "fix the misunderstood messages": read them (read-only query), fix, add each as a test, deploy.
+- **Tests:**
+  - `./tests/run-intent-suite.sh` (450 sentences, 50 per intent; ~450 cheap calls, run sparingly): first run 442/450. After clarifying expenses (things bought to USE: tape, cartons, auto…), expense 50/50, stock 49/50, sale + delete + correct 149/150. The 2 left are honestly ambiguous ("50 thermos ka order aa gaya") or would get the stronger retry.
+  - UNDERSTAND + STRONGER scenarios: the founder's exact sentences; a fake Gemini proves 0 stronger calls for sales/answers/buttons, exactly 1 for an unclear message, and a cap of 20.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

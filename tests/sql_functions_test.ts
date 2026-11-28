@@ -159,3 +159,16 @@ Deno.test("only the bot (service_role) can run the functions", async () => {
     eq((await one(db, `select has_function_privilege('service_role', 'public.${fn}(${args})', 'execute') as ok`)).ok, true, `service_role on ${fn}`);
   }
 });
+
+Deno.test("claim_strong_call: at most the daily cap per business; other businesses unaffected", async () => {
+  const db = await freshDb();
+  const claim = async (b: number, user: number) => (await one(db, `select claim_strong_call($1, $2, 'gemini-3.5-flash', 'unclear', 'w', 20) as id`, [b, user])).id;
+  const ids = [];
+  for (let k = 0; k < 21; k++) ids.push(await claim(1, 1));
+  eq(ids.filter((x) => x != null).length, 20, "20 allowed");
+  eq(ids[20], null, "21st refused");
+  eq((await one(db, `select count(*)::int n from ai_calls where business_id = 1`)).n, 20, "20 rows counted");
+  const other = await claim(2, 3);
+  eq(other != null, true, "business 2 has its own cap");
+  eq((await one(db, `select has_function_privilege('anon', 'public.claim_strong_call(bigint, bigint, text, text, text, integer)', 'execute') as ok`)).ok, false, "anon can't");
+});

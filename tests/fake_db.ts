@@ -26,7 +26,7 @@ const STARTING_ITEMS = [
 // Every item has a "General" variant (stock + cost live on variants), ids 11-15
 const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
   cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
-const BUSINESS_TABLES = ["variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
+const BUSINESS_TABLES = ["ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 
 export const T: Record<string, any[]> = {};
@@ -45,6 +45,8 @@ export function resetDb() {
   T.sales = [];
   T.stock_movements = [];
   T.receivables = [];
+  T.ai_calls = [];
+  T.misunderstood_messages = [];
   nextId = 100;
 }
 resetDb();
@@ -150,6 +152,13 @@ const RPC: Record<string, (a: any) => any> = {
     }
     if (a.p_replaces) { const old = T.sales.find((x) => x.id === a.p_replaces); if (old) old.replaced_by_sale_id = out[0]?.sale_id; }
     return { sales: out };
+  },
+  claim_strong_call(a) {
+    const used = T.ai_calls.filter((r) => r.business_id === a.p_business_id && r.ist_date === today()).length;
+    if (used >= a.p_limit) return null;
+    const row = { id: nextId++, business_id: a.p_business_id, user_id: a.p_user_id, ist_date: today(), model: a.p_model, purpose: a.p_purpose, message_id: a.p_message_id, outcome: null };
+    T.ai_calls.push(row);
+    return row.id;
   },
   delete_sale: (a) => deleteSale(a.p_business_id, a.p_sale_id, a.p_user_id, !!a.p_force, a.p_as ?? "deleted"),
   set_stock(a) {

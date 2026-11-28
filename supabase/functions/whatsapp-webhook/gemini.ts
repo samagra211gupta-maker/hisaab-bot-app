@@ -12,6 +12,9 @@
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 // Change the model in one place (or set a GEMINI_MODEL secret to override)
 export const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
+// The STRONGER model: used only when the code decides the cheap model's answer was unclear or
+// failed a safety check, and only within the daily cap (see conversation.ts). GEMINI_STRONG_MODEL overrides.
+export const GEMINI_STRONG_MODEL = Deno.env.get("GEMINI_STRONG_MODEL") ?? "gemini-3.5-flash";
 
 export class GeminiBusyError extends Error {}
 // The daily limit or the prepaid credits / billing are finished: retrying won't help.
@@ -37,11 +40,12 @@ export async function generateJson(
   parts: GeminiPart[],
   // deno-lint-ignore no-explicit-any
   schema: Record<string, any>,
+  model: string = GEMINI_MODEL,
   // deno-lint-ignore no-explicit-any
 ): Promise<{ json: any; usage: any }> {
   if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set");
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: [{ role: "user", parts }],
@@ -71,7 +75,7 @@ export async function generateJson(
       if (!text) {
         throw new Error(`Gemini returned no text: ${JSON.stringify(data).slice(0, 500)}`);
       }
-      console.log(`Gemini ${GEMINI_MODEL} usage:`, JSON.stringify(data?.usageMetadata ?? {}));
+      console.log(`Gemini ${model} usage:`, JSON.stringify(data?.usageMetadata ?? {}));
       return { json: JSON.parse(text), usage: data?.usageMetadata ?? null };
     }
 

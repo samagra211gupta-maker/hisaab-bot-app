@@ -10,7 +10,7 @@
 // so they keep working when texts move into messages.ts or change language.
 // =====================================================================
 
-import { Chat, report, requireKey } from "./harness.ts";
+import { Chat, geminiCallsByModel, report, requireKey, setFakeGemini } from "./harness.ts";
 import { T } from "./fake_db.ts";
 
 requireKey();
@@ -288,6 +288,8 @@ const scenarios: Scenario[] = [
   }],
   ["POORA Hindi, tap 'Poora'", async (c) => {
     await c.say("10 bottle 2000, poora payment, 1500 mile");
+    // Gemini may leave the total empty: then "2000 kya hai?" offers [Total ₹2,000] first
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Total ₹2,000")) await c.tap("Total ₹2,000");
     c.expect("'poora payment, 1500 mile'", "'Poora ₹2,000 mila, ya sirf ₹1,500?' with both buttons",
       (_t, r) => !!r?.choices.some((x) => x.title === "Poora ₹2,000") && !!r?.choices.some((x) => x.title === "Sirf ₹1,500"));
     await c.tap("Poora ₹2,000");
@@ -604,7 +606,7 @@ const scenarios: Scenario[] = [
     await c.say("10 bottle 2000 poora paid");
     await c.tap("✅ Save");
     await c.say("sale delete karo");
-    c.expect("'sale delete karo'", "list of saved sales", (t, r) => /Kaunsi saved sale/.test(t) && r?.kind === "list");
+    c.expect("'sale delete karo'", "list of saved sales", (t, r) => /Kaunsi (saved )?sale/.test(t) && r?.kind === "list");
     await c.tap("10 Bottle");
     await c.tap("🗑 Delete");
     c.expect("pick + Delete", "'Sale hata di' + stock back to 200; sale kept as deleted",
@@ -644,6 +646,81 @@ const scenarios: Scenario[] = [
     c.expect("owner deletes it", "asked to confirm first", has(/Phir bhi hatayein/));
     await c.tap("Haan, hatao");
     c.expect("'Haan, hatao'", "deleted, due cancelled", (t) => /Sale hata di/.test(t) && T.receivables[0].status === "cancelled");
+  }],
+
+  // ---------------- Understanding what people want (intent) ----------------
+  ["UNDERSTAND delete in plain words (founder's exact sentence)", async (c) => {
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("शर्मा जी की 3 बॉटल 600 उधार हटा दो उन्होंने ऑर्डर कैंसिल कर दिया है");
+    c.expect("'शर्मा जी की 3 बॉटल 600 उधार हटा दो…'", "'Yeh sale hatani hai? 3 Bottle …, Sharma ji' + [🗑 Delete] [Nahi]; nothing deleted yet",
+      (t, r) => /Yeh sale hatani hai\?/.test(t) && /3 Bottle/.test(t) && /Sharma ji/.test(t) && ["🗑 Delete", "Nahi"].every((x) => r?.choices.some((ch) => ch.title === x)) && T.sales[0].status === "active");
+    await c.tap("🗑 Delete");
+    c.expect("tap Delete", "deleted, due cancelled", (t) => /Sale hata di/.test(t) && T.sales[0].status === "deleted" && T.receivables[0].status === "cancelled");
+    c.expect("model use", "only the cheap model was used", () => !geminiCallsByModel()["gemini-3.5-flash"]);
+  }],
+  ["UNDERSTAND delete: several matches -> list; no match -> recent sales", async (c) => {
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("5 keychain 250 poora paid Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("Sharma ji wali sale delete kar do");
+    c.expect("'Sharma ji wali sale delete kar do' (2 sales)", "a list of both to choose from", (t, r) => /Kaunsi sale\?/.test(t) && r?.kind === "list" && r.choices.length === 2);
+    await c.say("Verma ji ki 7 thermos wali sale hata do");
+    c.expect("no such sale", "'Aisi koi saved sale nahi mili' + recent sales", (t, r) => /Aisi koi saved sale nahi mili/.test(t) && r?.kind === "list");
+  }],
+  ["UNDERSTAND correct in plain words", async (c) => {
+    await c.say("4 bottle 800 poora paid Verma ji");
+    await c.tap("✅ Save");
+    await c.say("Verma ji wali sale mein 5 bottle the, 4 nahi");
+    c.expect("'Verma ji wali sale mein 5 bottle the, 4 nahi'", "the saved sale opened with 5 Bottle (old one still active until Save)",
+      (t) => /Saved sale badal rahe hain/.test(t) && /5 Bottle|Quantity 5/.test(t) && T.sales[0].status === "active");
+  }],
+  ["UNDERSTAND founder's long Gupta ji sentence", async (c) => {
+    await c.say("गुप्ता जी को 10 बॉटल बेची मैंने 200 रुपये के हिसाब से और 2,000 रुपये बिल में उन्होंने सिर्फ 1,000 रुपये मुझे अभी दिए हैं. 1,000 रुपये बाकी 30 तारीख को देंगे");
+    c.expect("the long Hindi sentence", "10 Bottle @ ₹200, Gupta ji, ₹1,000 mila, ₹1,000 baaki (30 Nov)",
+      all(has(/10 Bottle @ ₹200/), has(/गुप्ता|Gupta/), has(/₹1,000 mila/), has(/₹1,000 baaki \(30 Nov\)/)));
+  }],
+  ["UNDERSTAND stock question; payment says 'jaldi'", async (c) => {
+    await c.say("stock: bottle 200");
+    await c.tap("✅ Save");
+    await c.say("kitne bottle bache hain abhi");
+    c.expect("'kitne bottle bache hain abhi'", "'📦 Abhi ka stock: • Bottle: 200'", has(/Abhi ka stock[\s\S]*Bottle: 200/));
+    await c.say("Sharma ji ne 3000 de diye purane hisaab ke");
+    c.expect("payment received", "comes in a later stage ('jaldi')", has(/jaldi/));
+  }],
+  ["STRONGER model: normal sale, answers and buttons never use it", async (c) => {
+    await c.say("10 bottle 2000");
+    await c.tap("Poora mila");
+    await c.tap("✅ Save");
+    await c.say("5 keychain 250, 100 mila");
+    await c.say("Gupta ji");
+    c.expect("sale + buttons + typed answer", "0 stronger-model calls", () => !geminiCallsByModel()["gemini-3.5-flash"] && T.ai_calls.length === 0);
+  }],
+  ["STRONGER model: an unclear message uses it exactly once (fake Gemini)", async (c) => {
+    const other = { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, taken_back: [], entries: [] };
+    const sale = { ...other, intent: "sale", entries: [{ entry_type: "sale", item_words: "bottle", item_candidates: ["Bottle"], variant_words: null, quantity: 10, unit_price: null, total: 2000, amount_paid: 2000, fully_paid: true, balance: null, due_day: null, due_month: null, due_in_days: null, due_date: null, sale_day: null, sale_month: null, customer_name: null, customer_phone: null, channel: null, notes: null }] };
+    setFakeGemini((model) => model.includes("lite") ? other : sale);
+    const before = geminiCallsByModel()["gemini-3.5-flash"] ?? 0;
+    await c.say("das botal ka hisaab 2000 poora ho gaya");
+    c.expect("unclear to the cheap model", "the stronger model is tried ONCE and its answer used", (t) =>
+      (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 1 && /10 Bottle/.test(t) && T.ai_calls.length === 1 && T.ai_calls[0].outcome === "understood");
+    await c.tap("✅ Save"); // (so the next message is a NEW message, not an answer to this sale)
+    setFakeGemini(() => other);
+    await c.say("woh 500 wala kaam ho gaya kya");
+    c.expect("unclear to both", "tried once, 'Samajh nahi aaya', logged as misunderstood", (t) =>
+      (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 2 && /Samajh nahi aaya/.test(t) && T.misunderstood_messages.length === 1 && T.misunderstood_messages[0].reason === "unclear");
+    await c.say("hi");
+    c.expect("'hi' (not business-like)", "no stronger call, nothing logged", () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 2 && T.misunderstood_messages.length === 1);
+  }],
+  ["STRONGER model: the cap stops it at 20 per business per day (fake Gemini)", async (c) => {
+    const other = { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, taken_back: [], entries: [] };
+    setFakeGemini(() => other);
+    const before = geminiCallsByModel()["gemini-3.5-flash"] ?? 0;
+    for (let k = 0; k < 22; k++) await c.say(`kuch ${100 + k} wala hisaab samajh lo`);
+    c.expect("22 unclear messages", "exactly 20 stronger calls; the rest 'Samajh nahi aaya' and logged as cap_reached",
+      () => (geminiCallsByModel()["gemini-3.5-flash"] ?? 0) - before === 20 && T.ai_calls.length === 20 &&
+        T.misunderstood_messages.filter((m) => m.reason === "cap_reached").length === 2 && T.misunderstood_messages.length === 22);
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

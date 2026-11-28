@@ -494,3 +494,68 @@ export async function saleForEdit(user: User, saleId: number, items: Item[]): Pr
   return { sale: rowSale(s, items), row: s };
 }
 export { saleLine };
+
+// ---------------------------------------------------------------------
+// Delete / correct in plain words: which SAVED sale(s) does the message mean?
+// Only what the message says is used (a quantity / amount must be a number the person said).
+// Owner: recent sales of the business; staff: their own sales from today.
+// ---------------------------------------------------------------------
+export interface TargetWords {
+  customer_words: string | null; item_words: string | null; variant_words: string | null;
+  quantity: number | null; amount: number | null;
+}
+export async function findSales(user: User, target: TargetWords, said: Set<number>, items: Item[]): Promise<{ rows: SaleRow[]; anyCriteria: boolean }> {
+  let q = db(user).from("sales").select("*").eq("status", "active");
+  if (!isOwner(user)) q = q.eq("sold_by_user_id", user.id);
+  const { data: rows0 } = await q.order("id", { ascending: false });
+  let rows: SaleRow[] = (rows0 ?? []).filter((s: SaleRow) => isOwner(user) || s.date === todayIST().date).slice(0, 300);
+  const qty = target.quantity != null && said.has(target.quantity) ? target.quantity : null;
+  const amount = target.amount != null && said.has(target.amount) ? target.amount : null;
+  const item = target.item_words ? itemForWords(target.item_words, items) : null;
+  const variant = item && target.variant_words ? matchVariant([target.variant_words], item.variants ?? []) : null;
+  const ck = target.customer_words ? customerKey(target.customer_words) : "";
+  const anyCriteria = !!(ck || item || qty != null || amount != null);
+  if (ck) rows = rows.filter((s) => s.customer_name && (customerKey(s.customer_name) === ck || (soundKey(ck).length >= 2 && soundKey(customerKey(s.customer_name)) === soundKey(ck))));
+  if (item) rows = rows.filter((s) => s.item_id === item.id);
+  if (variant) rows = rows.filter((s) => s.variant_id === variant.id);
+  if (qty != null) rows = rows.filter((s) => s.quantity === qty);
+  if (amount != null) rows = rows.filter((s) => [s.total, s.balance_due, s.amount_paid, s.unit_price].some((v) => v != null && Number(v) === amount));
+  return { rows: rows.slice(0, 10), anyCriteria };
+}
+
+// One match: "Yeh sale hatani hai? …" [🗑 Delete] [Nahi]
+export async function askDeleteSale(user: User, lang: Lang, from: string, row: SaleRow, items: Item[]) {
+  const body = t(lang, "fixConfirmDelete", { line: shortLine(lang, rowSale(row, items)) });
+  return await sendButtons(from, body, [
+    { id: `d:${row.id}:0:delete`, title: t(lang, "btnFixDelete") },
+    { id: `d:${row.id}:0:keep`, title: t(lang, "btnNo") },
+  ], user, body, t(lang, "allCorrect"));
+}
+// Several matches (or none): a list to choose from
+export async function listSales(user: User, lang: Lang, from: string, rows: SaleRow[], items: Item[], key: MsgKey) {
+  const choices = rows.map((s) => {
+    const sale = rowSale(s, items);
+    return { id: `d:${s.id}:0:pick`, title: data(`${sale.quantity} ${sale.item_name} ${rupees(sale.total ?? 0)}`.slice(0, 24)) };
+  });
+  const list = data(rows.map((s, i) => `${i + 1}. ${shortLine(lang, rowSale(s, items))}`).join("\n"));
+  const body = lines(t(lang, key), list);
+  return await sendList(from, body, t(lang, "menuPick"), choices, user, body);
+}
+export { rowSale };
+
+// ---------------------------------------------------------------------
+// "kitne bottle bache?": stock per variant (stock is not secret; cost/profit are never shown here)
+// ---------------------------------------------------------------------
+export function stockAnswer(lang: Lang, items: Item[], itemWords: string | null): Localized {
+  const item = itemWords ? itemForWords(itemWords, items) : null;
+  const show = item ? [item] : items;
+  const lineFor = (i: Item) => {
+    const vs = activeVariants(i);
+    const set = vs.filter((v) => v.stock_set_at);
+    if (!set.length) return `• ${i.name}: ${t(lang, "stockNotSetShort")}`;
+    if (vs.length === 1) return `• ${i.name}: ${vs[0].stock_qty}`;
+    const parts = vs.filter((v) => v.stock_set_at || v.stock_qty !== 0).map((v) => `${v.is_general ? "General" : v.name} ${v.stock_qty}`);
+    return `• ${i.name}: ${parts.join(", ")} (${t(lang, "stockTotal")} ${vs.reduce((a, v) => a + v.stock_qty, 0)})`;
+  };
+  return t(lang, "stockAnswer", { list: data(show.map(lineFor).join("\n")) });
+}
