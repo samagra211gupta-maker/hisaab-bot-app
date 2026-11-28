@@ -37,8 +37,8 @@ const scenarios: Scenario[] = [
     await c.say("10 bottle 200 ka ek poora paid");
     c.expect("'200 ka ek poora paid'", "10 Bottle @ ₹200, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/₹2,000 total/), has(/poora mila/)));
     await c.say("10 bottle 2000");
-    c.expect("'10 bottle 2000' (no save)", "old entry cancelled + payment buttons",
-      (t, r) => /cancel/i.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("'10 bottle 2000' (no save)", "finished old entry NOT cancelled: new payment buttons + 'Pichli entry … Save karein?'",
+      (t) => /₹2,000 mein se kitna payment mila/.test(t) && /Pichli entry \(10 Bottle.*Save karein\?/.test(t) && !/cancel kar di/.test(t));
   }],
 
   ["#4-5 Rate given, quantity changed", async (c) => {
@@ -305,6 +305,45 @@ const scenarios: Scenario[] = [
     await c.say("5 keychain 500 paid");
     c.expect("'5 keychain 500 paid'", "either ₹500 total, poora mila, or ONE question 'Kya poori sale ₹500 ki thi?' (never the old 2-in-1)",
       (t) => !/aur poora mila\)/.test(t) && (/₹500 total, poora mila/.test(t) || /Kya poori sale ₹500 ki thi/.test(t)));
+  }],
+
+  // ---------------- Forgot to tap Save (founder, 28 Nov): a finished entry is never lost ----------------
+  ["FORGOT-SAVE founder's exact case", async (c) => {
+    await c.say("30 pen 2000 advance");
+    await c.tap("Bottle");
+    await c.say("rate 100");
+    await c.say("Verma ji");
+    c.expect("setup: 30 Bottle, Verma ji waits for Save", "confirmation shown", all(has(/30 Bottle @ ₹100/), has(/Verma/), has(/Save/)));
+    await c.say("10 keychain 500 poora paid");
+    c.expect("new sale (Save forgotten)", "new sale shown AND 'Pichli entry (30 Bottle … Verma ji) save nahi hui thi. Save karein?'; not cancelled",
+      (t, r) => /Sale: 10 Keychain @ ₹50/.test(t) && /Pichli entry \(30 Bottle.*Verma.*Save karein\?/s.test(t) && !/cancel kar di/.test(t) &&
+        !!r?.choices.some((x) => x.title === "Haan, save"));
+    await c.say("pichli save karna bhool gya tha, save kardo usse bhi");
+    c.expect("'pichli save karna bhool gya tha, save kardo usse bhi'", "30 Bottle, Verma ji confirmed; the keychain sale still waits",
+      (t) => /Pichli entry bhi confirm/.test(t) && /30 Bottle/.test(t) && /10 Keychain/.test(t) &&
+        c.pendingStatuses().includes("confirmed") && c.pendingStatuses().includes("awaiting"));
+    await c.tap("✅ Save");
+    c.expect("tap Save on the keychain sale", "confirmed too", all(has(/Confirm ho gaya/), has(/10 Keychain/)));
+  }],
+  ["FORGOT-SAVE tap 'Haan, save', then 'haan' for the new one", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    await c.say("5 thermos 2000 poora paid");
+    await c.tap("Haan, save");
+    c.expect("tap 'Haan, save'", "old 10 Bottle confirmed", all(has(/Pichli entry bhi confirm/), has(/10 Bottle/)));
+    await c.say("haan");
+    c.expect("then typed 'haan'", "saves the NEW 5 Thermos entry", all(has(/Confirm ho gaya/), has(/5 Thermos/)));
+  }],
+  ["FORGOT-SAVE typed 'haan' answers the question; Cancel keeps it cancelled", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    await c.say("5 thermos 2000 poora paid");
+    await c.say("haan");
+    c.expect("typed 'haan' right after 'Save karein?'", "saves the OLD 10 Bottle (the question just asked), not the thermos",
+      (t) => /Pichli entry bhi confirm/.test(t) && /10 Bottle/.test(t) && c.pendingStatuses().includes("awaiting"));
+    await c.say("3 keychain 150 poora paid");
+    await c.tap("Cancel");
+    c.expect("tap 'Cancel' for the thermos", "stays cancelled", has(/cancel rahegi/));
+    await c.say("pichli save kar do");
+    c.expect("'pichli save kar do' after Cancel", "not restored (nothing to save)", all(has(/koi bina-save entry nahi mili/), not(/5 Thermos/)));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

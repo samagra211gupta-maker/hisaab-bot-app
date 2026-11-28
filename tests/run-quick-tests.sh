@@ -2,4 +2,4 @@
 # Quick tests, no Gemini, a few seconds: messages in all languages, number words, due dates.
 # (Gemini is faked in these tests, so a stand-in key is used; the real key is never read here.)
 cd "$(dirname "$0")/.." || exit 1
-GEMINI_API_KEY=test-only-not-a-real-key exec deno test --allow-env --allow-read tests/messages_test.ts tests/numbers_test.ts tests/dates_test.ts tests/gemini_errors_test.ts tests/spoken_test.ts tests/payment_rule_test.ts "$@"
+GEMINI_API_KEY=test-only-not-a-real-key exec deno test --allow-env --allow-read --import-map=tests/import_map.json tests/messages_test.ts tests/numbers_test.ts tests/dates_test.ts tests/gemini_errors_test.ts tests/spoken_test.ts tests/payment_rule_test.ts tests/save_previous_test.ts "$@"

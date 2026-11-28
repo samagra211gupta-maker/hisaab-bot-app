@@ -143,6 +143,12 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Message templates are approved per WhatsApp Business Account (and per language), so each business's own number needs its own templates.
 
 
+## Forgot to tap Save (founder's real-life bug, 28 Nov): deployed
+- A FINISHED entry (only waiting for Save) is never cancelled by a new sale. It is put aside (status "expired" plus `parked_at` / `parked_complete` in extracted_json), the new sale is handled, and then the bot asks "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]. A typed "haan"/"cancel" right after answers THAT question.
+- "pichli save kar do", "pehle wali bhi save karo", "woh bhi save karo", "save the previous one", "पिछली सेव कर दो" (typed or spoken, detected in code): the newest entry put aside in the last 30 minutes is saved. If it was unfinished, the bot says it can't be saved as it is and asks to resend. "Cancel" keeps it cancelled.
+- Unfinished entries (still at a question) are still cancelled with the notice.
+- Tests: the founder's exact case + buttons / typed / cancel; quick 31/31, real-Gemini 128/129. The 1 miss was the robot-voice note "हाँ, पूरा पेमेंट मिल गया" heard as unclear, before any changed code runs; it then passed 3/3 on rerun.
+
 ## Notes for Stage 4
 
 - **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.
