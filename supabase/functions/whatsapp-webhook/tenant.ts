@@ -39,6 +39,10 @@ export function forBusiness(businessId: number) {
         upsert: (v: Row | Row[], opts?: any) => q.upsert(stampAll(v), opts),
       };
     },
+    // A database function (Stage 4: save_sale, delete_sale, set_stock): always for THIS business
+    rpc(fn: string, args: Row) {
+      return supabase.rpc(fn, { ...args, p_business_id: businessId });
+    },
   };
 }
 export type BusinessDb = ReturnType<typeof forBusiness>;

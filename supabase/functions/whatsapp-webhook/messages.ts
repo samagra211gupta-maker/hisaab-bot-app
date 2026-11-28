@@ -123,9 +123,9 @@ const M = {
   btnSavePrevious: { hinglish: () => "Haan, save", english: () => "Yes, save", hindi: () => "हाँ, सेव करें" },
   btnCancelPrevious: { hinglish: () => "Cancel", english: () => "Cancel", hindi: () => "कैंसल" },
   previousSaved: {
-    hinglish: (p) => `✅ Pichli entry bhi confirm ho gayi!\n\n${p.summary}`,
-    english: (p) => `✅ The previous entry is confirmed too!\n\n${p.summary}`,
-    hindi: (p) => `✅ पिछली एंट्री भी हो गई!\n\n${p.summary}`,
+    hinglish: (p) => `✅ Pichli entry bhi save ho gayi!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
+    english: (p) => `✅ The previous entry is saved too!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
+    hindi: (p) => `✅ पिछली एंट्री भी सेव हो गई!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
   },
   previousKeptCancelled: {
     hinglish: () => "Theek hai, pichli entry cancel rahegi.",
@@ -201,10 +201,96 @@ const M = {
     hindi: () => "सेव से पहले यह बताइए 👇",
   },
   confirmed: {
-    hinglish: (p) => `✅ Confirm ho gaya!\n\n${p.summary}\n\n(Test: Stage 4 se yeh sale record mein jayegi aur stock kam hoga.)`,
-    english: (p) => `✅ Confirmed!\n\n${p.summary}\n\n(Test: from Stage 4 this sale will be recorded and stock reduced.)`,
-    hindi: (p) => `✅ हो गया!\n\n${p.summary}\n\n(टेस्ट: स्टेज 4 से यह सेल रिकॉर्ड में जाएगी और स्टॉक कम होगा।)`,
+    hinglish: (p) => `✅ Save ho gaya!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
+    english: (p) => `✅ Saved!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
+    hindi: (p) => `✅ सेव हो गया!\n\n${p.summary}${p.stock ? `\n\n${p.stock}` : ""}`,
   },
+  // ---------- Stage 4: after Save ----------
+  stockAfter: { hinglish: (p) => `📦 Stock: ${p.list}`, english: (p) => `📦 Stock: ${p.list}`, hindi: (p) => `📦 स्टॉक: ${p.list}` },
+  stockLeft: { hinglish: (p) => `${p.item} ${p.n} bache`, english: (p) => `${p.item} ${p.n} left`, hindi: (p) => `${p.item} ${p.n} बचे` },
+  stockNegative: {
+    hinglish: (p) => `${p.item} ${p.n} (⚠️ stock se zyada bika${p.owner ? "" : ", owner ko bata diya"})`,
+    english: (p) => `${p.item} ${p.n} (⚠️ sold more than in stock${p.owner ? "" : "; the owner was told"})`,
+    hindi: (p) => `${p.item} ${p.n} (⚠️ स्टॉक से ज़्यादा बिका${p.owner ? "" : ", मालिक को बता दिया"})`,
+  },
+  stockNotSet: { hinglish: (p) => `${p.item} (stock set nahi hai)`, english: (p) => `${p.item} (stock not set)`, hindi: (p) => `${p.item} (स्टॉक सेट नहीं है)` },
+  // ---------- Stage 4: warnings on the confirmation (before Save) ----------
+  warnStock: {
+    hinglish: (p) => `⚠️ Stock mein sirf ${p.n} ${p.item} hain.`,
+    english: (p) => `⚠️ Only ${p.n} ${p.item} in stock.`,
+    hindi: (p) => `⚠️ स्टॉक में सिर्फ़ ${p.n} ${p.item} हैं।`,
+  },
+  warnPrice: {
+    hinglish: (p) => `⚠️ ${p.item} ka usual rate ${p.usual} hai, yahan ${p.rate}. Sahi hai?`,
+    english: (p) => `⚠️ The usual rate for ${p.item} is ${p.usual}, here ${p.rate}. Is that right?`,
+    hindi: (p) => `⚠️ ${p.item} का आम रेट ${p.usual} है, यहाँ ${p.rate}। सही है?`,
+  },
+  warnLoss: {
+    hinglish: (p) => `⚠️ Nuksaan: ${p.item} ka rate ${p.rate}, cost ${p.cost} se kam hai.`,
+    english: (p) => `⚠️ Loss: ${p.item} at ${p.rate} is below its cost of ${p.cost}.`,
+    hindi: (p) => `⚠️ नुकसान: ${p.item} का रेट ${p.rate}, कॉस्ट ${p.cost} से कम है।`,
+  },
+  // ---------- Stage 4: messages to the owner(s) ----------
+  ownerAlertNegative: {
+    hinglish: (p) => `⚠️ Stock minus mein: ${p.item} ${p.n}. (${p.who} ki sale: ${p.line})`,
+    english: (p) => `⚠️ Stock below zero: ${p.item} ${p.n}. (${p.who}'s sale: ${p.line})`,
+    hindi: (p) => `⚠️ स्टॉक माइनस में: ${p.item} ${p.n}। (${p.who} की सेल: ${p.line})`,
+  },
+  ownerAlertLoss: {
+    hinglish: (p) => `⚠️ Nuksaan wali sale: ${p.who} ki sale ${p.line}. ${p.item} ki cost ${p.cost} ek ka hai.`,
+    english: (p) => `⚠️ Sale below cost: ${p.who}'s sale ${p.line}. ${p.item} costs ${p.cost} each.`,
+    hindi: (p) => `⚠️ नुकसान वाली सेल: ${p.who} की सेल ${p.line}। ${p.item} की कॉस्ट ${p.cost} एक की है।`,
+  },
+  // ---------- Stage 4: same customer? ----------
+  q_customer_same: {
+    hinglish: (p) => `"${p.typed}": kya yeh ${p.name} hain (pehle wale${p.due ? `, ${p.due} baaki` : ""})?`,
+    english: (p) => `"${p.typed}": is this ${p.name} (the existing customer${p.due ? `, ${p.due} due` : ""})?`,
+    hindi: (p) => `"${p.typed}": क्या यह ${p.name} हैं (पहले वाले${p.due ? `, ${p.due} बाकी` : ""})?`,
+  },
+  btnSameCustomer: { hinglish: (p) => `Haan, ${p.name}`, english: (p) => `Yes, ${p.name}`, hindi: (p) => `हाँ, ${p.name}` },
+  btnNewCustomer: { hinglish: () => "Naya customer", english: () => "New customer", hindi: () => "नया कस्टमर" },
+  // ---------- Stage 4: new item ----------
+  btnNewItem: { hinglish: (p) => `➕ Naya: ${p.words}`, english: (p) => `➕ New: ${p.words}`, hindi: (p) => `➕ नया: ${p.words}` },
+  newItemAdded: {
+    hinglish: (p) => `➕ Naya item jod diya: ${p.name}. (Usual rate baad mein: "rate: ${p.name} 200")`,
+    english: (p) => `➕ New item added: ${p.name}. (Usual rate later: "rate: ${p.name} 200")`,
+    hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (आम रेट बाद में: "rate: ${p.name} 200")`,
+  },
+  // ---------- Stage 4: owner setup ("stock:", "rate:", "cost:", "naya item:") ----------
+  setupStockAsk: { hinglish: (p) => `📦 Stock set karna hai:\n${p.list}\n\nSahi hai?`, english: (p) => `📦 Set stock to:\n${p.list}\n\nIs that right?`, hindi: (p) => `📦 स्टॉक सेट करना है:\n${p.list}\n\nसही है?` },
+  setupRateAsk: { hinglish: (p) => `💰 Usual rate:\n${p.list}\n\nSahi hai?`, english: (p) => `💰 Usual rates:\n${p.list}\n\nIs that right?`, hindi: (p) => `💰 आम रेट:\n${p.list}\n\nसही है?` },
+  setupCostAsk: { hinglish: (p) => `🔒 Cost price (sirf owner dekhenge):\n${p.list}\n\nSahi hai?`, english: (p) => `🔒 Cost prices (owners only):\n${p.list}\n\nIs that right?`, hindi: (p) => `🔒 कॉस्ट प्राइस (सिर्फ़ मालिक देखेंगे):\n${p.list}\n\nसही है?` },
+  setupItemAsk: { hinglish: (p) => `➕ Naya item:\n${p.list}\n\nSahi hai?`, english: (p) => `➕ New item:\n${p.list}\n\nIs that right?`, hindi: (p) => `➕ नया आइटम:\n${p.list}\n\nसही है?` },
+  setupDone: { hinglish: (p) => `✅ Ho gaya!\n${p.list}`, english: (p) => `✅ Done!\n${p.list}`, hindi: (p) => `✅ हो गया!\n${p.list}` },
+  setupCancelled: { hinglish: () => "Theek hai, kuch nahi badla.", english: () => "OK, nothing was changed.", hindi: () => "ठीक है, कुछ नहीं बदला।" },
+  setupProblem: {
+    hinglish: (p) => `Yeh samajh nahi aaye:\n${p.lines}\n\nKuch save nahi hua. Items: ${p.names}\nJaise: ${p.ex}`,
+    english: (p) => `I couldn't read these:\n${p.lines}\n\nNothing was saved. Items: ${p.names}\nLike: ${p.ex}`,
+    hindi: (p) => `यह समझ नहीं आए:\n${p.lines}\n\nकुछ सेव नहीं हुआ। आइटम: ${p.names}\nजैसे: ${p.ex}`,
+  },
+  setupItemExists: { hinglish: (p) => `"${p.name}" pehle se list mein hai.`, english: (p) => `"${p.name}" is already in the list.`, hindi: (p) => `"${p.name}" पहले से लिस्ट में है।` },
+  btnCancel: { hinglish: () => "❌ Cancel", english: () => "❌ Cancel", hindi: () => "❌ कैंसल" },
+  // ---------- Stage 4: correcting / deleting a saved sale ----------
+  fixPick: { hinglish: () => "Kaunsi saved sale badalni ya hatani hai?", english: () => "Which saved sale should I change or delete?", hindi: () => "कौन सी सेव सेल बदलनी या हटानी है?" },
+  fixNone: { hinglish: () => "Badalne ke liye koi saved sale nahi mili.", english: () => "No saved sale found to change.", hindi: () => "बदलने के लिए कोई सेव सेल नहीं मिली।" },
+  fixNoneStaff: { hinglish: () => "Aaj ki aapki koi saved sale nahi mili. (Aap sirf aaj ki apni sale badal sakte hain.)", english: () => "No saved sale of yours from today. (You can change only your own sales from today.)", hindi: () => "आज की आपकी कोई सेव सेल नहीं मिली। (आप सिर्फ़ आज की अपनी सेल बदल सकते हैं।)" },
+  fixWhat: { hinglish: (p) => `Sale: ${p.line}\nKya karna hai?`, english: (p) => `Sale: ${p.line}\nWhat should I do?`, hindi: (p) => `सेल: ${p.line}\nक्या करना है?` },
+  btnFixDelete: { hinglish: () => "🗑 Delete", english: () => "🗑 Delete", hindi: () => "🗑 हटाएँ" },
+  btnFixEdit: { hinglish: () => "✏️ Badlo", english: () => "✏️ Change", hindi: () => "✏️ बदलें" },
+  btnFixKeep: { hinglish: () => "Rehne do", english: () => "Keep it", hindi: () => "रहने दो" },
+  fixDeleted: { hinglish: (p) => `🗑 Sale hata di: ${p.line}${p.stock ? `\n${p.stock}` : ""}`, english: (p) => `🗑 Sale deleted: ${p.line}${p.stock ? `\n${p.stock}` : ""}`, hindi: (p) => `🗑 सेल हटा दी: ${p.line}${p.stock ? `\n${p.stock}` : ""}` },
+  fixNeedsOwner: { hinglish: (p) => `Is sale par ${p.amount} payment aa chuka hai, isliye sirf owner ise hata sakte hain.`, english: (p) => `${p.amount} was already received for this sale, so only the owner can delete it.`, hindi: (p) => `इस सेल पर ${p.amount} पेमेंट आ चुका है, इसलिए सिर्फ़ मालिक इसे हटा सकते हैं।` },
+  fixOwnerConfirm: { hinglish: (p) => `Is sale par ${p.amount} payment aa chuka hai. Phir bhi hatayein? (Uska due bhi cancel hoga.)`, english: (p) => `${p.amount} was already received for this sale. Delete it anyway? (Its due is cancelled too.)`, hindi: (p) => `इस सेल पर ${p.amount} पेमेंट आ चुका है। फिर भी हटाएँ? (उसका बाकी भी कैंसल होगा।)` },
+  btnFixForce: { hinglish: () => "Haan, hatao", english: () => "Yes, delete", hindi: () => "हाँ, हटाओ" },
+  fixNotAllowed: { hinglish: () => "Aap sirf aaj ki apni sale badal sakte hain.", english: () => "You can change only your own sales from today.", hindi: () => "आप सिर्फ़ आज की अपनी सेल बदल सकते हैं।" },
+  fixEditing: {
+    hinglish: (p) => `✏️ Saved sale badal rahe hain (purani: ${p.line}). Badlo dabaiye ya sahi baat likhiye; ✅ Save karne par hi purani hategi.`,
+    english: (p) => `✏️ Changing a saved sale (old: ${p.line}). Tap Change or type the correction; the old one is replaced only when you tap ✅ Save.`,
+    hindi: (p) => `✏️ सेव सेल बदल रहे हैं (पुरानी: ${p.line})। बदलें दबाइए या सही बात लिखिए; ✅ सेव करने पर ही पुरानी हटेगी।`,
+  },
+  fixKept: { hinglish: () => "Theek hai, sale waise hi rahegi.", english: () => "OK, the sale stays as it is.", hindi: () => "ठीक है, सेल वैसे ही रहेगी।" },
+  fixAlready: { hinglish: () => "Yeh sale pehle hi hat chuki hai ya badal chuki hai.", english: () => "This sale was already deleted or changed.", hindi: () => "यह सेल पहले ही हट चुकी है या बदल चुकी है।" },
+  fixReplaced: { hinglish: () => "(Purani sale hata kar nayi save ki.)", english: () => "(The old sale was replaced by this one.)", hindi: () => "(पुरानी सेल हटाकर नई सेव की।)" },
   changedLine: { hinglish: (p) => `Badla: ${p.line}`, english: (p) => `Changed: ${p.line}`, hindi: (p) => `बदला: ${p.line}` },
   saleNo: { hinglish: (p) => `Sale ${p.n}: `, english: (p) => `Sale ${p.n}: `, hindi: (p) => `सेल ${p.n}: ` },
 
@@ -237,9 +323,9 @@ const M = {
     hindi: (p) => `"${p.words}" लिस्ट में नहीं है। इनमें से कौन सा था?\n${p.hint}`,
   },
   hintOwnerNewItem: {
-    hinglish: () => "(Naya item jodna Stage 4 mein aayega.)",
-    english: () => "(Adding new items comes in Stage 4.)",
-    hindi: () => "(नया आइटम जोड़ना स्टेज 4 में आएगा।)",
+    hinglish: () => "(Naya item ho to neeche \"➕ Naya\" chuniye.)",
+    english: () => "(A new item? Choose \"➕ New\" below.)",
+    hindi: () => "(नया आइटम हो तो नीचे \"➕ नया\" चुनिए।)",
   },
   hintStaffNewItem: {
     hinglish: () => "(Naya item sirf owner jod sakte hain.)",
@@ -579,8 +665,10 @@ export function shortLine(lang: Lang, s: Sale): Localized {
 }
 
 /** Full confirmation: summary + the instruction line */
-export function confirmationText(lang: Lang, sales: Sale[], footer: Localized): Localized {
-  if (sales.length === 1) return `${W.sale[lang]}: ${saleLine(lang, sales[0])}\n\n${footer}` as Localized;
+// warnings (Stage 4): stock / unusual price / loss lines shown before the Save instruction
+export function confirmationText(lang: Lang, sales: Sale[], footer: Localized, warnings: Localized[] = []): Localized {
+  const warn = warnings.length ? `\n\n${warnings.join("\n")}` : "";
+  if (sales.length === 1) return `${W.sale[lang]}: ${saleLine(lang, sales[0])}${warn}\n\n${footer}` as Localized;
   const list = sales.map((s, i) => `${i + 1}. ${saleLine(lang, s)}`).join("\n\n");
-  return `${sales.length} ${W.sales[lang]}:\n\n${list}\n\n${footer}` as Localized;
+  return `${sales.length} ${W.sales[lang]}:\n\n${list}${warn}\n\n${footer}` as Localized;
 }

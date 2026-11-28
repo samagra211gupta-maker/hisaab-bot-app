@@ -20,6 +20,10 @@
 // =====================================================================
 
 import { forBusiness } from "./tenant.ts";
+import {
+  addItem, asksToFixSale, handleFixChoice, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
+  saleForEdit, saleWarnings, saveEntry, startFix, type Warning,
+} from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
   type BizInfo, checkSale, correctEntries, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
@@ -50,6 +54,7 @@ interface Conflict {
   old_rate?: number; old_total?: number; // rate_after_qty: values shown before the quantity changed
   value?: number;                        // number_which: the typed number we're asking about
   option_ids?: number[];                 // item: the products offered as buttons/list
+  match_name?: string;                   // customer_same: the existing customer it looks like
 }
 
 // What we keep in pending_entries.extracted_json
@@ -74,6 +79,8 @@ interface PendingState {
   parked_at?: string;           // when it was put aside (status is then "expired")
   parked_complete?: boolean;    // it was finished (only waiting for Save): it can be saved later
   parked_cancelled?: boolean;   // the user said "Cancel" to saving it
+  warnings?: Warning[];         // Stage 4: low stock / unusual rate / loss lines on the confirmation
+  replaces_sale_id?: number | null; // Stage 4: this entry corrects a saved sale (replaced on Save)
   parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row (-1 = about all of them)
 }
 interface OpenNumber { n: number; voice: boolean }
@@ -235,6 +242,16 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
     return await savePreviousByText(user, from, pending);
   }
 
+  // Owner setup: "stock: ...", "rate: ...", "cost: ...", "naya item: ..." ("rate: 250" during an
+  // edit is a correction, not setup)
+  const correctionOnly = !!pending && /^\s*(rates?|cost)\s*[:\-]\s*[₹\d,.\s]+$/iu.test(text);
+  if (isSetupMessage(text) && !correctionOnly) return await handleSetup(user, lang, from, text, await loadItems(user) ?? [], msg.id);
+
+  // "sale badlo" / "sale delete" / "pichli sale galat thi": correct or delete a SAVED sale
+  if (!pending && asksToFixSale(text) && !mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
+    return await startFix(user, lang, from, await loadItems(user) ?? []);
+  }
+
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
 }
@@ -314,13 +331,17 @@ async function saveAllParked(user: User, from: string, pending: PendingRow | nul
     .eq("user_id", user.id).eq("status", "expired");
   const complete = parkedWaiting((rows ?? []) as PendingRow[]).filter((r) => r.extracted_json.parked_complete);
   const saved: string[] = [];
+  const stockLines: string[] = [];
+  const items = await loadItems(user) ?? [];
   for (const r of complete) {
-    const { data: done } = await db(user).from("pending_entries").update({ status: "confirmed" }).eq("id", r.id).eq("status", "expired").select("id");
-    if (done?.length) saved.push((r.extracted_json.sales ?? []).map((x) => saleLine(lang, x)).join("\n\n"));
+    const res = await saveEntry(user, lang, r.id, r.extracted_json, items);
+    if (res.status !== "ok") continue;
+    saved.push((r.extracted_json.sales ?? []).map((x) => saleLine(lang, x)).join("\n\n"));
+    if (res.stock) stockLines.push(res.stock);
   }
   if (!saved.length) return await sendText(from, t(lang, "previousNone"), user);
   const current = pending ? (pending.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ") : "";
-  return await sendText(from, paras(t(lang, "previousSaved", { summary: saved.join("\n\n") }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
+  return await sendText(from, paras(t(lang, "previousSaved", { summary: saved.join("\n\n"), stock: stockLines.at(-1) ?? "" }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
 }
 
 // Save (or keep cancelled) an entry that was put aside. Works from the buttons, a typed
@@ -345,13 +366,13 @@ async function resolveParked(user: User, from: string, rowId: number, action: st
     return await sendText(from, t(lang, "previousKeptCancelled"), user);
   }
   if (!s.parked_complete) return await sendText(from, t(lang, "previousIncomplete", { old }), user);
-  const { data: done } = await db(user).from("pending_entries").update({ status: "confirmed" })
-    .eq("id", rowId).eq("status", "expired").select("id");
-  if (!done?.length) return await sendText(from, t(lang, "alreadySaved"), user);
+  const res = await saveEntry(user, lang, rowId, s, await loadItems(user) ?? []);
+  if (res.status === "already") return await sendText(from, t(lang, "alreadySaved"), user);
+  if (res.status === "error") return await sendText(from, t(lang, "pendingSaveFailed"), user);
   console.log(`Saved entry ${rowId} that was put aside at ${s.parked_at}`);
   const summary = (s.sales ?? []).map((x) => saleLine(lang, x)).join("\n\n");
   const current = pending ? (pending.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ") : "";
-  return await sendText(from, paras(t(lang, "previousSaved", { summary }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
+  return await sendText(from, paras(t(lang, "previousSaved", { summary, stock: res.stock }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
 }
 
 // Download the photo, get the writing copied exactly by Gemini (plus the caption, if any),
@@ -600,6 +621,9 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     return await resolveParked(user, from, state.parked_ask, YES.has(word) ? "save" : "cancel", pending);
   }
 
+  // Typed "haan" / "nahi" to "Sharma ji (pehle wale)?"
+  if (qk === "customer_same" && (YES.has(word) || NO.has(word))) return await resolveCustomer(user, from, pending, YES.has(word), text, waId);
+
   // 0b. Typed "haan"/"nahi" to the bot's own yes/no questions
   if (qk === "rate_after_qty" && YES.has(word)) return await resolveChoice(user, from, pending, "r", "rate", text, waId);
   if (qk === "full_after_partial" && YES.has(word)) return await resolveChoice(user, from, pending, "f", "yes", text, waId);
@@ -795,6 +819,13 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   const [kind, rowStr, idxStr, value] = id.split(":");
   const rowId = Number(rowStr);
 
+  // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
+  if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  if (kind === "d") {
+    if (value === "edit") return await startEditSale(user, from, rowId, pending);
+    return await handleFixChoice(user, lang, from, rowId, value, await loadItems(user) ?? []);
+  }
+
   // "Pichli entry save karein?" [Haan, save] [Cancel]: about an entry put aside, not the waiting one
   if (kind === "k") {
     if (value === "all") return await saveAllParked(user, from, pending);
@@ -825,6 +856,21 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (!items) return await sendText(from, t(lang, "sorry"), user);
   const entries = clone(state.entries);
   if (!entries[idx]) return await sendText(from, t(lang, "sorry"), user);
+
+  // "Sharma ji (pehle wale)?" [Haan, Sharma ji] [Naya customer]
+  if (kind === "c") return await resolveCustomer(user, from, pending, value === "same", null, null);
+
+  // ➕ Naya item (owner): add the unknown item, then carry on with the sale
+  if (kind === "a") {
+    if (user.role !== "owner") return await sendText(from, t(lang, "ownerOnly"), user);
+    const words = entries[idx].item_words ?? "";
+    const added = words ? await addItem(user, words, items) : null;
+    if (!added) return await sendText(from, t(lang, "sorry"), user);
+    entries[idx].item_words = added.name;
+    entries[idx].item_candidates = [added.name];
+    return await present(user, from, withReply(state, entries, `[new item ${added.name}]`, null), pending,
+      await loadItems(user) ?? [...items, added], t(lang, "newItemAdded", { name: data(added.name) }));
+  }
 
   if (kind === "i") {
     const item = items.find((i) => i.id === Number(value));
@@ -902,7 +948,7 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
 // ---------------------------------------------------------------------
 // Check the entries, store a new waiting row, and show the next step
 // ---------------------------------------------------------------------
-type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids"> &
+type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids" | "replaces_sale_id"> &
   { conflict?: Conflict | null; open_numbers?: OpenNumber[] }; // open_numbers left out = keep the previous row's
 
 // Returns "race" if the previous row was no longer waiting (saved or changed by a
@@ -936,8 +982,29 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   };
   const basic = checks.findIndex((c) => c.question && (c.question.kind === "item" || c.question.kind === "quantity"));
   if (open.length) console.log(`Number(s) ${JSON.stringify(open.map((o) => o.n))} not used yet: asking`);
-  const question: Conflict | null = conflict ?? fromCheck(basic) ??
+  let question: Conflict | null = conflict ?? fromCheck(basic) ??
     (open.length ? numberQuestion(open[0], base.entries.length) : null) ?? fromCheck(checks.findIndex((c) => c.question));
+
+  // Stage 4: nothing missing -> is the customer an existing one with another spelling?
+  // ("Sharmaji" / "sharma" vs "Sharma ji": never two customers for one person)
+  if (!question && base.entries.some((e, i) => sales[i].customer_name && e.customer_checked !== sales[i].customer_name)) {
+    const customers = await loadCustomers(user);
+    for (let i = 0; i < base.entries.length && !question; i++) {
+      const e = base.entries[i], name = sales[i].customer_name;
+      if (!name || e.customer_checked === name) continue;
+      const m = matchCustomer(name, customers);
+      if (m?.kind === "similar") {
+        question = { index: i, kind: "customer_same", key: "q_customer_same", match_name: m.customer.name,
+          params: { typed: name, name: m.customer.name, due: m.customer.due > 0 ? rupees(m.customer.due) : "" } };
+      } else {
+        // Same name (maybe other capitals): use the existing spelling; or a new customer
+        const use = m?.customer.name ?? name;
+        e.customer_name = use; e.customer_checked = use; sales[i].customer_name = use;
+      }
+    }
+  }
+  // Stage 4: warnings on the confirmation (low stock, unusual rate, loss for owners)
+  const warnings = question ? [] : await saleWarnings(user, sales, items);
 
   // After an edit, first show what changed: "Badla: 4 Bottle @ ₹200 = ₹800"
   const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm");
@@ -951,6 +1018,7 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
     ...rest,
     sales,
     open_numbers: open,
+    warnings,
     question,
     asked: question ? { kind: question.kind, index: question.index, ...(question.value != null ? { value: question.value } : {}) } : { kind: "confirm", index: -1 },
     shown: "",
@@ -1002,7 +1070,7 @@ function stepText(lang: Lang, state: PendingState, items: Item[], typedFooter = 
   const q = state.question;
   if (!q) {
     const footer = typedFooter ? t(lang, state.sales.length > 1 ? "footerTypedMulti" : "footerTyped") : t(lang, "footerButtons");
-    return confirmationText(lang, state.sales, footer);
+    return confirmationText(lang, state.sales, footer, (state.warnings ?? []).map((w) => t(lang, w.key, w.params)));
   }
   const label = state.sales.length > 1 && q.key !== "askProduct" ? t(lang, "saleNo", { n: q.index + 1 }) : "";
   return cat(label, questionText(lang, q, items, state.sales));
@@ -1025,9 +1093,21 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
     // In the order given (a guess first)
     const options = (q.option_ids ?? []).map((id) => items.find((i) => i.id === id)).filter((i): i is Item => !!i);
     const choices: Choice[] = options.map((i) => ({ id: `i:${rowId}:${q.index}:${i.id}`, title: data(i.name) }));
+    // The owner can add an unknown item right here
+    const words = state.entries[q.index]?.item_words;
+    if (q.key === "q_item_unknown" && user.role === "owner" && words) {
+      choices.push({ id: `a:${rowId}:${q.index}:new`, title: t(lang, "btnNewItem", { words: data(words.slice(0, 14)) }) });
+    }
     const fallback = lines(body, data(options.map((i) => i.name).join(", ")), t(lang, "fbItem"));
     if (choices.length <= 3) return await sendButtons(from, body, choices, user, fallback, more);
     return await sendList(from, body, t(lang, "menuItems"), choices, user, fallback);
+  }
+
+  if (q.kind === "customer_same") {
+    return await sendButtons(from, body, [
+      btn(`c:${rowId}:${q.index}:same`, "btnSameCustomer", { name: data(String(q.match_name ?? "").slice(0, 14)) }),
+      btn(`c:${rowId}:${q.index}:new`, "btnNewCustomer"),
+    ], user, lines(body, t(lang, "fbYesNo")), more);
   }
 
   if (q.kind === "payment") {
@@ -1098,13 +1178,58 @@ async function confirm(user: User, from: string, pending: PendingRow) {
     // Still missing something: ask again instead of saving
     return await present(user, from, { ...state, conflict: state.question }, pending, await loadItems(user) ?? [], t(lang, "beforeSave"));
   }
-  // Only an "awaiting" row can be confirmed (a double tap does nothing twice)
-  const { data: done } = await db(user).from("pending_entries").update({ status: "confirmed" })
-    .eq("id", pending.id).eq("status", "awaiting").select("id");
-  if (!done?.length) return await sendText(from, t(lang, "alreadySaved"), user);
-
+  // Stage 4: one database transaction writes the sale(s), stock, dues; a double tap saves nothing twice
+  const items = await loadItems(user) ?? [];
+  const r = await saveEntry(user, lang, pending.id, state, items);
+  if (r.status === "already") return await sendText(from, t(lang, "alreadySaved"), user);
+  if (r.status === "error") return await sendText(from, t(lang, "pendingSaveFailed"), user);
   const summary = state.sales.map((s) => saleLine(lang, s)).join("\n\n");
-  await sendText(from, t(lang, "confirmed", { summary }), user);
+  await sendText(from, paras(t(lang, "confirmed", { summary, stock: r.stock }), state.replaces_sale_id ? t(lang, "fixReplaced") : ""), user);
+}
+
+// "Sharma ji (pehle wale)?": same -> the existing spelling; new -> keep the new name
+async function resolveCustomer(user: User, from: string, pending: PendingRow | null, same: boolean, text: string | null, waId: string | null) {
+  const lang = langOf(user);
+  const state = pending?.extracted_json;
+  const q = state?.question;
+  if (!pending || !state || q?.kind !== "customer_same") return await sendText(from, t(lang, "oldButtonShort"), user);
+  const entries = clone(state.entries);
+  const e = entries[q.index];
+  if (same && q.match_name) e.customer_name = q.match_name;
+  e.customer_checked = e.customer_name ?? undefined;
+  return await present(user, from, withReply(state, entries, text ?? `[customer ${same ? "same" : "new"}]`, waId), pending, await loadItems(user) ?? []);
+}
+
+// "✏️ Badlo" on a SAVED sale: a new waiting entry with the sale's values; the old sale is
+// replaced only when this one is saved (in the same transaction)
+async function startEditSale(user: User, from: string, saleId: number, pending: PendingRow | null) {
+  const lang = langOf(user);
+  const items = await loadItems(user) ?? [];
+  const got = await saleForEdit(user, saleId, items);
+  if (!got) return await sendText(from, t(lang, "fixNotAllowed"), user);
+  const s = got.sale;
+  // An entry already waiting is set aside (finished) or cancelled with a notice, as for a new sale
+  let prefix: Localized | "" = "";
+  let askAfter = false;
+  if (pending) {
+    const rs = pending.extracted_json;
+    const complete = !rs.question && (rs.sales ?? []).length > 0;
+    if (await parkIfWaiting(user, pending, complete)) {
+      if (complete) askAfter = true;
+      else prefix = t(lang, "cancelledPrevious", { old: (rs.sales ?? []).map((x) => shortLine(lang, x)).join("; ") });
+    }
+  }
+  const e = {
+    entry_type: "sale", item_words: s.item_name, item_candidates: [s.item_name ?? ""], quantity: s.quantity,
+    unit_price: s.unit_price, total: s.total, amount_paid: s.amount_paid, fully_paid: (s.balance_due ?? 0) <= 0,
+    payment_stated: true, paid_for_total: s.total, due_date: s.due_date, sale_date: s.sale_date,
+    customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel === "walk_in" ? "walk_in" : null,
+    notes: s.notes, customer_checked: s.customer_name ?? undefined,
+  } as RawEntry;
+  await present(user, from, {
+    entries: [e], original_text: `[saved sale ${saleId}]`, replies: [], source_message_ids: [], open_numbers: [], replaces_sale_id: saleId,
+  }, null, items, paras(prefix, t(lang, "fixEditing", { line: shortLine(lang, s) })));
+  if (askAfter) await askAboutParked(user, from);
 }
 
 // "Badlo": show a menu of what can be changed
@@ -1219,7 +1344,7 @@ function fieldFromWord(word: string): string | null {
 async function getAwaiting(user: User): Promise<PendingRow | null> {
   const { data: rows0, error } = await db(user).from("pending_entries")
     .select("id, extracted_json, created_at")
-    .eq("user_id", user.id).eq("status", "awaiting")
+    .eq("user_id", user.id).eq("status", "awaiting").eq("entry_type", "sale") // (owner setup rows are separate)
     .order("id", { ascending: false });
   if (error) {
     console.error("Could not load pending entries:", error);
@@ -1258,7 +1383,8 @@ async function updateState(user: User, id: number, state: PendingState) {
 }
 
 async function loadItems(user: User): Promise<Item[] | null> {
-  const { data: rows, error } = await db(user).from("items").select("id, name, category").order("id");
+  const { data: rows, error } = await db(user).from("items")
+    .select("id, name, category, stock_qty, stock_set_at, default_sell_price, cost_price").order("id");
   if (error) {
     console.error("Could not load items:", error);
     return null;
@@ -1275,6 +1401,7 @@ function withReply(state: PendingState, entries: RawEntry[], reply: string, waId
     original_text: state.original_text,
     replies: [...state.replies, reply],
     source_message_ids: waId ? [...state.source_message_ids, waId] : state.source_message_ids,
+    ...(state.replaces_sale_id ? { replaces_sale_id: state.replaces_sale_id } : {}),
   };
 }
 

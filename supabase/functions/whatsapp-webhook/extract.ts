@@ -18,7 +18,11 @@ export const ENTRY_TYPES = [
   "stock_correction", "question", "setup", "unknown",
 ] as const;
 
-export interface Item { id: number; name: string; category: string | null }
+export interface Item {
+  id: number; name: string; category: string | null;
+  // Stage 4 (loaded by conversation.ts; never sent to the AI): stock, usual selling price, cost
+  stock_qty?: number; stock_set_at?: string | null; default_sell_price?: number | null; cost_price?: number | null;
+}
 // The business the message is for (its name and what it sells go into the AI instructions)
 export interface BizInfo { name: string; description: string | null }
 const DEFAULT_DESCRIPTION = "a small trading business in India";
@@ -39,6 +43,7 @@ export interface RawEntry {
   payment_stated?: boolean;       // the payment info came from the user (payment words / button / answer)
   paid_for_total?: number | null; // the total the user's payment info was given for
   advance?: boolean;              // "advance"/"token"/"booking amount": the paid amount is a PART payment
+  customer_checked?: string;      // Stage 4: this customer name was checked against existing customers
   full_word_conflict?: boolean;   // "poora" AND an amount in the same message: asked if the amount < total
   due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
   due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
@@ -76,6 +81,7 @@ export type QuestionKind =
   | "item" | "quantity" | "price" | "total_mismatch" | "payment" | "overpaid" | "customer"
   | "paid_but_due"        // fully paid, yet a due date was given
   | "rate_after_qty"      // quantity changed: keep the rate or keep the total? (conversation.ts)
+  | "customer_same"       // the name looks like an existing customer: the same one? (conversation.ts)
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
@@ -684,6 +690,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       c.payment_stated = o.payment_stated ?? false;
       c.paid_for_total = o.paid_for_total ?? null; // still tied to the old total
       c.full_word_conflict = o.full_word_conflict ?? false;
+      if (c.customer_name === o.customer_name) c.customer_checked = o.customer_checked;
     } else {
       // "udhaar" / "nahi mila" with no amount = nothing received now
       if (c.amount_paid == null && !c.fully_paid && NOTHING_PAID_RE.test(reply)) {
@@ -699,6 +706,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       // Only if THIS reply says "poora" and gives the amount itself (a plain "poora" answer is clear)
       c.full_word_conflict = fullWordConflict(reply, c as unknown as RawEntry);
     }
+    if (c.customer_name === o.customer_name && o.customer_checked) c.customer_checked = o.customer_checked;
     // A changed due day must be a number said in this reply
     if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
     return resolveSaleDate(resolveDueDate(c as unknown as RawEntry, todayIST().date), todayIST().date);
@@ -927,6 +935,13 @@ function cleanNote(note: string | null): string | null {
   if (!note?.trim()) return null;
   const words = note.toLowerCase().split(/[\s,.;:!?()\-]+/).filter(Boolean);
   return words.every((w) => PAYMENT_WORDS.has(w)) ? null : note.trim();
+}
+
+// The ONE item some words clearly mean (by code only, no AI): for owner setup messages
+// ("stock: white mug 550"). Ambiguous ("mug") or unknown -> null.
+export function itemForWords(words: string, items: Item[]): Item | null {
+  const { item } = matchItem({ item_words: words.trim(), item_candidates: [] } as unknown as RawEntry, items);
+  return item;
 }
 
 // Hindi words for an item's category ("बोतल" -> Bottle)
