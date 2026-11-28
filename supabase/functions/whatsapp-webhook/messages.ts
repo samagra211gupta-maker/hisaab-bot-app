@@ -211,6 +211,30 @@ const M = {
   // ----- questions (one at a time) -----
   q_item_missing: { hinglish: () => "Kaunsa item becha?", english: () => "Which item was sold?", hindi: () => "कौन सा आइटम बेचा?" },
   q_item_choice: { hinglish: (p) => `Kaunsa? ${p.names}?`, english: (p) => `Which one? ${p.names}?`, hindi: (p) => `कौन सा? ${p.names}?` },
+  // The words aren't a known item, but SOUND like one only Gemini matched ("ki che" -> Keychain): confirm
+  q_item_guess: {
+    hinglish: (p) => `"${p.words}" list mein nahi hai. Kya yeh ${p.guess} tha? Neeche se chuniye.`,
+    english: (p) => `"${p.words}" is not in the list. Was it ${p.guess}? Please choose below.`,
+    hindi: (p) => `"${p.words}" लिस्ट में नहीं है। क्या यह ${p.guess} था? नीचे से चुनिए।`,
+  },
+  // total ÷ quantity is not a whole number (₹1,400 for 3): show the total, ask the rate
+  q_rate_odd: {
+    hinglish: (p) => `${p.qty} ${p.item}, ${p.total} total. Ek ka rate kitna tha? Sirf number likhiye.`,
+    english: (p) => `${p.qty} ${p.item}, ${p.total} total. What was the rate per piece? Just the number.`,
+    hindi: (p) => `${p.qty} ${p.item}, ${p.total} टोटल। एक का रेट कितना था? सिर्फ़ नंबर लिखिए।`,
+  },
+  previousPick: {
+    hinglish: (p) => `${p.n} entries save nahi hui thin. Kaunsi save karni hai?`,
+    english: (p) => `${p.n} entries were not saved. Which one should I save?`,
+    hindi: (p) => `${p.n} एंट्री सेव नहीं हुई थीं। कौन सी सेव करनी है?`,
+  },
+  previousAll: { hinglish: () => "Sab save karo", english: () => "Save all", hindi: () => "सब सेव करो" },
+  previousOthers: {
+    hinglish: (p) => `(Iske alawa ${p.n} aur entry save nahi hui hai: "pichli save karo" likhiye.)`,
+    english: (p) => `(${p.n} more entry is also not saved: type "save previous".)`,
+    hindi: (p) => `(इसके अलावा ${p.n} और एंट्री सेव नहीं हुई है: "पिछली सेव करो" लिखिए।)`,
+  },
+  menuPick: { hinglish: () => "Chuniye", english: () => "Choose", hindi: () => "चुनिए" },
   q_item_unknown: {
     hinglish: (p) => `"${p.words}" list mein nahi hai. Inme se kaunsa tha?\n${p.hint}`,
     english: (p) => `"${p.words}" is not in the list. Which of these was it?\n${p.hint}`,
@@ -439,9 +463,10 @@ const M = {
   btnPaidFull: { hinglish: () => "Poora mila", english: () => "Fully paid", hindi: () => "पूरा मिला" },
   btnPaidPart: { hinglish: () => "Kuch baaki hai", english: () => "Some is due", hindi: () => "कुछ बाकी है" },
   btnPaidNone: { hinglish: () => "Kuch nahi mila", english: () => "Nothing paid", hindi: () => "कुछ नहीं मिला" },
-  btnQuantity: { hinglish: () => "Quantity", english: () => "Quantity", hindi: () => "पीस" },
-  btnRate: { hinglish: () => "Rate", english: () => "Rate", hindi: () => "रेट" },
-  btnPayment: { hinglish: () => "Payment", english: () => "Payment", hindi: () => "पेमेंट" },
+  // "5000 kya hai?": each button names the number, so a tap clearly means "5000 IS the quantity"
+  btnQuantity: { hinglish: (p) => `Quantity ${p.n}`, english: (p) => `Quantity ${p.n}`, hindi: (p) => `पीस ${p.n}` },
+  btnRate: { hinglish: (p) => `Rate ${p.amount}`, english: (p) => `Rate ${p.amount}`, hindi: (p) => `रेट ${p.amount}` },
+  btnPayment: { hinglish: (p) => `Payment ${p.amount}`, english: (p) => `Payment ${p.amount}`, hindi: (p) => `पेमेंट ${p.amount}` },
   btnKeepRate: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },
   btnKeepTotal: { hinglish: (p) => `Total ${p.amount} hi`, english: (p) => `Total ${p.amount} ok`, hindi: (p) => `टोटल ${p.amount} ही` },
   btnYesTotal: { hinglish: (p) => `Haan, ${p.amount}`, english: (p) => `Yes, ${p.amount}`, hindi: (p) => `हाँ, ${p.amount}` },

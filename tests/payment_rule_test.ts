@@ -65,3 +65,28 @@ Deno.test("a number taken back is removed from the note too", () => {
   eq(dropTakenBack([e], "300 galti se likha", [300])[0].notes, null, "'300 discount'");
   eq(dropTakenBack([raw({ notes: "red colour, 300 discount" })], "300 galti se likha", [300])[0].notes, "red colour", "other note kept");
 });
+
+// ---------- 28 Nov phone test 2 ----------
+import { soundKey } from "../supabase/functions/whatsapp-webhook/extract.ts";
+const ALL = [{ id: 1, name: "White Mug", category: "mug" }, { id: 2, name: "Magic Mug", category: "mug" }, { id: 3, name: "Bottle", category: "bottle" },
+  { id: 4, name: "Keychain", category: "keychain" }, { id: 5, name: "Thermos", category: "thermos" }];
+const item = (words: string, ai: string[]) => checkSale(raw({ item_words: words, item_candidates: ai, fully_paid: true, payment_stated: true }), ALL, "owner_direct");
+
+Deno.test("mishearings: 'ki chain' / 'botal' / 'thermas' match by sound; 'ki che' is a guess to confirm", () => {
+  eq(soundKey("ki chain"), soundKey("Keychain"), "ki chain");
+  eq(soundKey("botal"), soundKey("Bottle"), "botal");
+  eq(soundKey("thermas"), soundKey("Thermos"), "thermas");
+  for (const h of ["थर्मास", "थर्मस", "बोटल", "बोतल", "कीचैन"]) if (!item(h, []).sale.item_id) throw new Error(`Hindi spelling not matched: ${h}`);
+  eq(item("ki chain", ["Keychain"]).sale.item_name, "Keychain", "ki chain -> Keychain");
+  eq(item("botal", []).sale.item_name, "Bottle", "botal -> Bottle");
+  const q = item("ki che", ["Keychain"]).question;
+  eq(q?.key, "q_item_guess", "ki che: asked"); eq(q?.options?.[0].name, "Keychain", "Keychain offered first");
+  eq(item("paanch", []).question?.key, "q_item_unknown", "'paanch' is not a product");
+  eq(item("mug", ["White Mug"]).question?.key, "q_item_choice", "plain mug still asks which mug");
+});
+
+Deno.test("odd rate: ₹1,400 for 3 is not shown as ₹466.67; the rate is asked", () => {
+  const r = checkSale(raw({ item_words: "thermos", item_candidates: ["Thermos"], quantity: 3, total: 1400, fully_paid: true, payment_stated: true }), ALL, "owner_direct");
+  eq(r.sale.unit_price, null, "no decimal rate"); eq(r.sale.total, 1400, "total kept"); eq(r.question?.kind, "rate_odd", "asks the rate");
+  eq(checkSale(raw({ item_words: "thermos", item_candidates: ["Thermos"], quantity: 3, total: 1200, fully_paid: true, payment_stated: true }), ALL, "owner_direct").sale.unit_price, 400, "₹1,200 / 3 = ₹400");
+});

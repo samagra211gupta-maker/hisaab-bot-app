@@ -368,6 +368,55 @@ const scenarios: Scenario[] = [
     c.expect("'pichli save kar do' after Cancel", "not restored (nothing to save)", all(has(/koi bina-save entry nahi mili/), not(/5 Thermos/)));
   }],
 
+  // ---------------- 28 Nov phone test 2 (founder's exact transcripts) ----------------
+  ["PHONE2 'paanch ki che' then 'aaj ki chain'", async (c) => {
+    await c.voiceSaid("paanch ki che dhai sau mein poora payment", [{ words: "paanch", value: 5 }, { words: "che", value: 6 }, { words: "dhai sau", value: 250 }]);
+    c.expect("🎤 'paanch ki che dhai sau mein poora payment'", "no 5000, no '(6)', 'paanch' not a product; Keychain matched or offered",
+      (t, r) => !/5000|bola tha|\(6\)|"paanch" list/.test(t) && (/Keychain/.test(t) || !!r?.choices.some((x) => x.title === "Keychain")));
+    await c.voiceSaid("aaj ki chain dhai sau me pura payment", []);
+    // Gemini may not have taken "paanch" as the quantity: then the bot asks (never guesses)
+    if (/Kitne Keychain/.test(c.stepReplies.map((r) => r.text).join(" "))) await c.say("5");
+    c.expect("🎤 'aaj ki chain dhai sau me pura payment'", "5 Keychain @ ₹50, ₹250, poora mila; never 5000 or a decimal rate",
+      (t) => /5 Keychain @ ₹50/.test(t) && /₹250 total/.test(t) && !/5000|\.\d\d/.test(c.replies.map((r) => r.text).join(" ")));
+  }],
+  ["PHONE2 'ki che' guess: tap Keychain", async (c) => {
+    await c.voiceSaid("paanch ki che dhai sau mein poora payment", [{ words: "paanch", value: 5 }, { words: "che", value: 6 }, { words: "dhai sau", value: 250 }]);
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Keychain")) await c.tap("Keychain");
+    c.expect("(confirm Keychain if asked)", "5 Keychain @ ₹50, ₹250, poora mila", all(has(/5 Keychain @ ₹50/), has(/₹250 total/), has(/poora mila/)));
+  }],
+  ["PHONE2 number buttons name the number; a tap + a typed number at once get ONE consistent reply each", async (c) => {
+    await c.say("10 bottle 2000 poora paid, 300 discount");
+    c.expect("'300 discount'", "buttons [Quantity 300] [Rate ₹300] [Payment ₹300]",
+      (_t, r) => ["Quantity 300", "Rate ₹300", "Payment ₹300"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    const before = c.replies.length;
+    await Promise.all([c.tap("Quantity 300"), c.say("10")]);
+    const burst = c.replies.slice(before).map((r) => r.text).join("\n");
+    c.expect("tap 'Quantity 300' + typed '10' at the same moment", "handled one after the other: no 'entry abhi badli' clash, exactly one waiting entry",
+      () => !/badal gayi|badli|changed meanwhile/i.test(burst) && c.pendingStatuses().filter((s) => s === "awaiting").length === 1);
+  }],
+  ["PHONE2 a different number answers '300 kya hai?'", async (c) => {
+    await c.say("5 keychain 250 poora paid 40");
+    c.expect("'... 40'", "'40 bhi likha tha'", has(/40 bhi likha tha/));
+    await c.say("quantity 5 hi hai");
+    c.expect("'quantity 5 hi hai'", "not asked about 40 again: confirmation", all(not(/40 bhi likha/), has(/5 Keychain @ ₹50/), has(/Save/)));
+  }],
+  ["PHONE2 odd rate is asked, not shown as decimals", async (c) => {
+    await c.say("3 thermos 1400 poora paid");
+    c.expect("'3 thermos 1400 poora paid'", "'3 Thermos, ₹1,400 total. Ek ka rate kitna tha?', no ₹466.67", all(has(/₹1,400 total/), has(/rate kitna/), not(/466/)));
+  }],
+  ["PHONE2 several set-aside entries are never lost", async (c) => {
+    await c.say("3 thermos 1200 poora paid");
+    await c.say("4 thermos 1600 poora paid");
+    await c.say("5 bottle 1000 poora paid");
+    c.expect("third sale while 2 wait for Save", "asks about the 4 Thermos AND says 1 more is waiting", all(has(/Pichli entry \(4 Thermos/), has(/1 aur entry/)));
+    await c.say("pichli save kar do");
+    c.expect("'pichli save kar do'", "lists both + 'Sab save karo'",
+      (t, r) => /2 entries save nahi/.test(t) && !!r?.choices.some((x) => x.title === "Sab save karo") && r!.choices.length === 3);
+    await c.tap("Sab save karo");
+    c.expect("tap 'Sab save karo'", "both thermos entries confirmed; the bottle sale still waits",
+      (t) => /3 Thermos/.test(t) && /4 Thermos/.test(t) && c.pendingStatuses().filter((s) => s === "confirmed").length === 2 && c.pendingStatuses().includes("awaiting"));
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");
@@ -519,8 +568,8 @@ const scenarios: Scenario[] = [
     await c.say("10 bottle 200 ka ek poora paid");
     await c.tap("✏️ Badlo");
     await c.say("4");
-    c.expect("Badlo -> '4'", "'4 kya hai' + [Quantity] [Rate] [Payment], nothing changed",
-      (t, r) => /4 kya hai/.test(t) && ["Quantity", "Rate", "Payment"].every((x) => r?.choices.some((ch) => ch.title === x)) && !/Badla/.test(t));
+    c.expect("Badlo -> '4'", "'4 kya hai' + [Quantity 4] [Rate ₹4] [Payment ₹4], nothing changed",
+      (t, r) => /4 kya hai/.test(t) && ["Quantity 4", "Rate ₹4", "Payment ₹4"].every((x) => r?.choices.some((ch) => ch.title === x)) && !/Badla/.test(t));
     await c.tap("Quantity");
     c.expect("tap Quantity", "'Badla: 4 Bottle @ ₹200 = ₹800' + payment buttons",
       (t, r) => /Badla: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));

@@ -76,3 +76,22 @@ Deno.test("correction words in other forms; a number not in the message can't be
   eq(takenBackNumbers("दो हज़ार गलती से बोला", [2000]), [2000], "Hindi");
   eq(takenBackNumbers("galti se bola", [4000]), [], "4000 never said");
 });
+
+// ---------- 28 Nov phone test 2 (founder's exact transcripts) ----------
+const NOTE_3 = "paanch ki che dhai sau mein poora payment";
+const NOTE_4 = "aaj ki chain dhai sau me pura payment";
+
+Deno.test("'paanch ki che': no 5000 (the 'k' of 'ki' is not 'thousand'); '5k' still is", () => {
+  eq([...numbersIn(NOTE_3)].sort((a, b) => a - b), [5, 250], "note 3");
+  eq([...numbersIn(NOTE_4)], [250], "note 4");
+  eq([...numbersIn("10 bottle 5k")].includes(5000), true, "5k");
+  eq([...numbersIn("10 bottle 5 k")].includes(5000), true, "5 k");
+  eq([...numbersIn("5 kg ladoo")].includes(5000), false, "5 kg is not 5000");
+  eq(unusedNumbers(NOTE_3, [sale({ item_words: "ki che", quantity: 5, total: 250, fully_paid: true })]), [], "nothing left to ask");
+});
+
+Deno.test("Gemini's 'che' = 6 is NOT used next to the clear 'paanch'", () => {
+  const r = readSpokenNumbers(NOTE_3, [{ words: "paanch", value: 5 }, { words: "che", value: 6 }, { words: "dhai sau", value: 250 }]);
+  eq(r.text, NOTE_3, "text unchanged");
+  eq(r.shown, NOTE_3, "no '(6)' shown");
+});

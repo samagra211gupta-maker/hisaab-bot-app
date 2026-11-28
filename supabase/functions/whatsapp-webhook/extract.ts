@@ -80,6 +80,7 @@ export type QuestionKind =
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
   | "balance_mismatch"    // total, paid and baaki were all said, but they don't add up
+  | "rate_odd"            // total ÷ quantity is not a whole number: ask the rate
   | "number_which"        // a typed number wasn't used: quantity, rate or payment?
   | "unused_number";      // same, when there are several sales (typed answer)
 // key + params: the message (messages.ts) that asks it, shown in the user's language
@@ -281,6 +282,7 @@ Write down EXACTLY what was said, word for word, nothing more:
 // Returns the text for the bot and the text to show ("🎤 Maine suna: ...").
 export function readSpokenNumbers(transcript: string, numbers: SpokenNumber[]): { text: string; shown: string } {
   let text = transcript, shown = transcript;
+  const used = new Map<string, number>(); // how many times each phrase has been replaced so far
   const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const n of numbers ?? []) {
     const words = String(n?.words ?? "").trim().replace(/\s+/g, " ");
@@ -293,15 +295,43 @@ export function readSpokenNumbers(transcript: string, numbers: SpokenNumber[]): 
       continue; // our reader understood all of it: the text path reads these words itself
     }
     if (numbersIn(words).has(value)) continue; // e.g. "tees tarikh" -> 30: already read correctly
+    // Gemini's number must not override a CLEAR number word right next to it: in "paanch ki che",
+    // "paanch" (5) is clear, so "che" is not turned into 6 (it was "keychain" misheard)
+    const occurrence = used.get(words.toLowerCase()) ?? 0;
+    if (clearNumberNear(transcript, words, occurrence)) {
+      console.log(`Spoken "${words}" (Gemini: ${value}) sits next to a clear number word: not used`);
+      continue;
+    }
     const pattern = esc(words).replace(/ /g, "\\s+");
     const inText = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${pattern}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
     const inShown = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${pattern}(?![\\p{L}\\p{M}\\p{N}]| \\()`, "iu");
     if (!inText.test(text)) continue; // not in the transcript: ignore Gemini's number
+    used.set(words.toLowerCase(), occurrence + 1);
     console.log(`Spoken "${words}" not known to our reader: using Gemini's ${value}`);
     text = text.replace(inText, String(value));
     shown = shown.replace(inShown, (m) => `${m} (${value})`);
   }
   return { text, shown };
+}
+
+// Is there a clear number word (one our reader understands, not just "sau"/"hazaar") within 2
+// words before/after the n-th place these words appear in the transcript?
+const MULTIPLIER_VALUES = new Set([100, 1000, 100000, 10000000]);
+function clearNumberNear(transcript: string, words: string, occurrence: number): boolean {
+  const clean = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  const tokens = transcript.split(/\s+/).map(clean).filter(Boolean);
+  const w = words.split(" ").map(clean);
+  let seen = 0;
+  for (let i = 0; i + w.length <= tokens.length; i++) {
+    if (w.some((x, j) => tokens[i + j] !== x)) continue;
+    if (seen++ < occurrence) continue;
+    const near = [...tokens.slice(Math.max(0, i - 2), i), ...tokens.slice(i + w.length, i + w.length + 2)];
+    return near.some((tok) => {
+      const d = wordsToDigits(tok).text.trim();
+      return /^\d+(?:\.\d+)?$/.test(d) && !MULTIPLIER_VALUES.has(Number(d));
+    });
+  }
+  return false;
 }
 
 // ---------- Is there enough sound in the voice note? (plain code, before any AI) ----------
@@ -403,12 +433,16 @@ const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid", "balanc
 const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance",
   "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "notes"] as const;
 
+// A number, optionally with a unit. The unit must be a WHOLE word: "5k" / "5 k" = 5000, but
+// "5 ki" is 5 and "ki" (bug 28 Nov: "paanch ki che" was read as 5000).
+const NUMBER_RE = /(\d[\d,]*(?:\.\d+)?)\s*(?:(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)(?![\p{L}\p{M}\p{N}]))?/giu;
+
 // All numbers in a text: "2,000" -> 2000, "5k" -> 5000, "1.5 lakh" -> 150000, Devanagari digits,
 // and number WORDS ("do hazaar" -> 2000, "dhai sau" -> 250; see numbers.ts).
 export function numbersIn(text: string): Set<number> {
   const t = withoutDates(wordsToDigits(text).text);
   const out = new Set<number>();
-  const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
+  const re = NUMBER_RE;
   for (const m of t.matchAll(re)) {
     const n = Number(m[1].replace(/,/g, ""));
     if (!Number.isFinite(n)) continue;
@@ -458,7 +492,7 @@ export const hasPaymentWords = (text: string) => PAYMENT_WORDS_RE.test(text);
 export function numberGroups(text: string): { raw: string; values: number[] }[] {
   const t = withoutDates(wordsToDigits(text).text);
   const out: { raw: string; values: number[] }[] = [];
-  const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
+  const re = NUMBER_RE;
   for (const m of t.matchAll(re)) {
     const n = Number(m[1].replace(/,/g, ""));
     if (!Number.isFinite(n)) continue;
@@ -757,7 +791,7 @@ Copy EXACTLY what is written, line by line, in reading order:
 // ---------- Our own checks for a sale (no AI here) ----------
 // Returns the cleaned sale plus ONE question to ask if something is missing/wrong.
 export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, isOwner = false): { sale: Sale; question: Question | null } {
-  const { item, options } = matchItem(raw, items);
+  const { item, options, guess } = matchItem(raw, items);
   const qty = raw.quantity;
   let unit = raw.unit_price;
   let total = raw.total;
@@ -767,10 +801,15 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   if (said && !raw.fully_paid && total == null && unit == null && raw.amount_paid != null && raw.balance != null) {
     total = round2(raw.amount_paid + raw.balance);
   }
-  // Fill the missing one of rate / total
+  // Fill the missing one of rate / total. A rate is only worked out if it is a whole number:
+  // ₹1,400 for 3 is never shown as "@ ₹466.67"; the rate is asked instead.
+  let oddRate = false;
   if (qty && qty > 0) {
     if (total == null && unit != null) total = round2(unit * qty);
-    if (unit == null && total != null) unit = round2(total / qty);
+    if (unit == null && total != null) {
+      if (Number.isInteger(round2(total / qty))) unit = round2(total / qty);
+      else oddRate = true;
+    }
   }
 
   // HARD RULE: payment is never assumed. Payment info counts only if it came from the
@@ -806,10 +845,12 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   let question: Question | null = null;
   const q = (kind: QuestionKind, key: MsgKey, params: Question["params"] = {}, opts?: Item[]): Question =>
     ({ kind, key, params, ...(opts ? { options: opts } : {}) });
-  if (!raw.item_words && options.length === 0) question = q("item", "q_item_missing", {}, items);
+  if (guess) question = q("item", "q_item_guess", { words: raw.item_words ?? "", guess: guess.name }, [guess, ...items.filter((i) => i.id !== guess.id)]);
+  else if (!raw.item_words && options.length === 0) question = q("item", "q_item_missing", {}, items);
   else if (!item && options.length > 1) question = q("item", "q_item_choice", {}, options);
   else if (!item) question = q("item", "q_item_unknown", { words: raw.item_words ?? "", owner: isOwner ? 1 : 0 }, items);
   else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
+  else if (oddRate) question = q("rate_odd", "q_rate_odd", { qty, item: item.name, total: rupees(total!) });
   else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid && !raw.advance) {
     question = q("paid_is_total", "q_paid_is_total", { qty, item: item.name, amount: rupees(raw.amount_paid) });
   } else if (unit == null && total == null) question = q("price", "q_price", { qty, item: item.name });
@@ -844,13 +885,18 @@ export function paymentIsStated(raw: RawEntry, total: number | null): boolean {
 //  2. Otherwise combine our own word matches with every item the AI said the
 //     words could mean. Exactly one -> that item. Several -> ask. None -> ask.
 // So plain "mug" (matches White Mug AND Magic Mug) always gets a question.
-function matchItem(raw: RawEntry, items: Item[]): { item: Item | null; options: Item[] } {
+//  3. Our code didn't recognise the words at all, but the AI names ONE item (often a mishearing,
+//     "ki che" -> Keychain): that is only a GUESS, and the user is asked to confirm it.
+function matchItem(raw: RawEntry, items: Item[]): { item: Item | null; options: Item[]; guess?: Item } {
   const words = raw.item_words?.trim().toLowerCase() ?? "";
   const exact = words ? items.find((i) => i.name.toLowerCase() === words) : undefined;
   if (exact) return { item: exact, options: [exact] };
 
-  const byWords = words ? similarItems(words, items) : [];
+  // Our own matches: the written words, Hindi words for the category, or the same SOUND
+  // ("ki chain", "botal", "thermas": see soundKey)
+  const byWords = words ? [...new Set([...similarItems(words, items), ...hindiItems(words, items), ...soundItems(words, items)])] : [];
   const fromAi = items.filter((i) => (raw.item_candidates ?? []).includes(i.name));
+  if (words && byWords.length === 0 && fromAi.length === 1) return { item: null, options: fromAi, guess: fromAi[0] };
   let options = [...new Set([...byWords, ...fromAi])];
 
   // Extra guard (e.g. Hindi "मग", which our word match can't read): if the one
@@ -886,6 +932,29 @@ function cleanNote(note: string | null): string | null {
   if (!note?.trim()) return null;
   const words = note.toLowerCase().split(/[\s,.;:!?()\-]+/).filter(Boolean);
   return words.every((w) => PAYMENT_WORDS.has(w)) ? null : note.trim();
+}
+
+// Hindi words for an item's category ("बोतल" -> Bottle)
+function hindiItems(words: string, items: Item[]): Item[] {
+  return items.filter((i) => (HINDI_ITEM_WORDS[(i.category ?? "").toLowerCase()] ?? []).some((h) => words.includes(h)));
+}
+// The "sound" of a word, for mishearings and spellings: consonants only (vowels, y and h dropped,
+// doubled letters once, a final s dropped). "keychain", "ki chain", "keychains" -> "kcn";
+// "bottle", "botal" -> "btl"; "thermos", "thermas" -> "trm". "ki che" -> "kc" is NOT Keychain.
+// Devanagari consonants -> Roman, so Hindi spellings ("थर्मास", "बोटल") get the same sound key
+const DEVANAGARI: Record<string, string> = {
+  "क": "k", "ख": "k", "ग": "g", "घ": "g", "च": "c", "छ": "c", "ज": "j", "झ": "j", "ट": "t", "ठ": "t", "ड": "d", "ढ": "d",
+  "ण": "n", "त": "t", "थ": "t", "द": "d", "ध": "d", "न": "n", "प": "p", "फ": "f", "ब": "b", "भ": "b", "म": "m", "य": "y",
+  "र": "r", "ल": "l", "व": "v", "श": "s", "ष": "s", "स": "s", "ह": "h", "ं": "n", "ॅ": "", "ऑ": "o",
+};
+export function soundKey(s: string): string {
+  const roman = s.replace(/[\u0900-\u097F]/g, (ch) => DEVANAGARI[ch] ?? (/[\u0905-\u0914]/.test(ch) ? "a" : ""));
+  return roman.toLowerCase().replace(/[^a-z]/g, "").replace(/e?s$/, "").replace(/[aeiouyh]/g, "").replace(/(.)\1+/g, "$1");
+}
+function soundItems(words: string, items: Item[]): Item[] {
+  const k = soundKey(words);
+  if (k.length < 2) return [];
+  return items.filter((i) => soundKey(i.name) === k || (i.category && soundKey(i.category) === k));
 }
 
 // Items whose name contains the given words (or the other way round)

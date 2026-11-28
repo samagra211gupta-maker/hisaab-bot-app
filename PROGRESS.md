@@ -173,6 +173,17 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Unfinished entries (still at a question) are still cancelled with the notice.
 - Tests: the founder's exact case + buttons / typed / cancel; quick 31/31, real-Gemini 128/129. The 1 miss was the robot-voice note "हाँ, पूरा पेमेंट मिल गया" heard as unclear, before any changed code runs; it then passed 3/3 on rerun.
 
+## Phone test 2 fixes (28 Nov, deployed)
+- **Never-said 5000:** the number reader treated "5 **k**i" as "5k". A unit (k / hazaar / lakh) now counts only as a whole word ("5k" and "5 k" are still 5000; "5 kg" is not).
+- **Number question buttons name the number:** [Quantity 5000] [Rate ₹5,000] [Payment ₹5,000]. A reply that gives OTHER numbers ("quantity 5") answers the question, so the asked number isn't asked again.
+- **One message per user at a time:** `users.busy_until` (migration 20261129000003, only adds a column). The next message waits for the previous one (max 45 s), so a tap and a typed number never get two contradictory replies.
+- **Gemini's spoken-number fallback** is not used next to a clear number word ("paanch ki che": "che" is not 6).
+- **Products by sound** (Roman and Devanagari: "ki chain", "botal", "थर्मास"). If only Gemini thinks the words are a product ("ki che" → Keychain), the bot asks "Kya yeh Keychain tha?".
+- **A rate that isn't a whole number** (₹1,400 for 3) is asked, never shown as ₹466.67.
+- **Several set-aside entries:** "pichli save kar do" lists them all with "Sab save karo". Each "Save karein?" also says how many others are still waiting.
+- **Tests:** the founder's exact transcripts; quick 41/41; real-Gemini 142/144 (the 2 misses were fixed: Devanagari spellings by sound, and a test that didn't expect the "Kitne Keychain?" question), then affected scenarios 50/50.
+- **Backups** now include `businesses` (the script refuses tables it doesn't know); backup `2026-11-28_1241` was taken before the column was added.
+
 ## Notes for Stage 4
 
 - **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.

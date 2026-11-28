@@ -54,7 +54,7 @@ function schemaDiff(a: any, b: any): string[] {
 }
 async function dataMatchesLive(db: PGlite, label: string, excludeColumn?: string) {
   const bad: string[] = [];
-  for (const t of TABLE_ORDER) {
+  for (const t of TABLE_ORDER.filter((x) => live.tables[x])) { // only the tables this backup has
     const key = t === "expense_categories" ? "name" : "id";
     // After the migration, rows have an extra business_id column: compare without it
     const sql = excludeColumn
@@ -64,7 +64,7 @@ async function dataMatchesLive(db: PGlite, label: string, excludeColumn?: string
     const want = live.tables[t];
     if (excludeColumn ? got.n !== want.n : (got.n !== want.n || got.md5 !== want.md5)) bad.push(`${t}: ${got.n} rows (live ${want.n})${excludeColumn ? "" : got.md5 === want.md5 ? "" : ", content differs"}`);
   }
-  ok(bad.length === 0, `${label}: all ${TABLE_ORDER.length} tables identical to the live backup`, bad.join("; "));
+  ok(bad.length === 0, `${label}: all ${TABLE_ORDER.filter((x) => live.tables[x]).length} tables identical to the live backup`, bad.join("; "));
 }
 
 // ---- 1 + 2: plain restore ----
@@ -77,7 +77,10 @@ await dataMatchesLive(db, "restore.sql");
 await db.exec(read(`${dir}/restore.sql`));
 await dataMatchesLive(db, "restore.sql run a second time");
 // new rows after a restore continue after the restored ids (no id clashes)
-await db.exec(`insert into public.messages_log(direction, type, body) values ('in', 'text', 'after restore')`);
+const hasBusinesses = liveMigrations.some((v) => v.startsWith("20261129000001"));
+await db.exec(hasBusinesses
+  ? `insert into public.messages_log(business_id, direction, type, body) values (1, 'in', 'text', 'after restore')`
+  : `insert into public.messages_log(direction, type, body) values ('in', 'text', 'after restore')`);
 const { rows: [m] } = await db.query<{ id: number; max: number }>(`select (select id from public.messages_log where body = 'after restore') as id, (select max(id) from public.messages_log where body is distinct from 'after restore') as max`);
 ok(m.id > m.max, "new rows after a restore get new ids (counters restored)");
 

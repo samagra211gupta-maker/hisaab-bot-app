@@ -118,7 +118,7 @@ const LANG_NAMES: Record<string, Lang> = {
 };
 
 // Questions where a plain number is the answer (handled in code, no AI)
-const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid", "balance_mismatch"];
+const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid", "balance_mismatch", "rate_odd"];
 
 // The Badlo menu (no numbered-looking examples, so "4" can't be mistaken for option 4)
 const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
@@ -148,8 +148,36 @@ function aiFailureText(user: User, err: unknown): Localized {
 // ---------------------------------------------------------------------
 // Entry point: a message from a registered user (already logged).
 // ---------------------------------------------------------------------
+// One message per user at a time: a second message (e.g. a tap and a typed number sent
+// together) waits until the first is fully handled, so each step gets ONE consistent reply.
 // deno-lint-ignore no-explicit-any
 export async function handleUserMessage(user: User, from: string, msg: any): Promise<unknown> {
+  const token = await lockUser(user);
+  try {
+    return await handleMessageNow(user, from, msg);
+  } finally {
+    if (token) await db(user).from("users").update({ busy_until: "1970-01-01T00:00:00.000Z" }).eq("id", user.id).eq("busy_until", token);
+  }
+}
+
+// Mark the user busy (up to 60 s). Waits while another message of theirs is being handled
+// (max 45 s, then goes ahead anyway so a message is never stuck). Returns the lock token.
+async function lockUser(user: User): Promise<string | null> {
+  const giveUp = Date.now() + 45_000;
+  while (true) {
+    const now = new Date();
+    const token = new Date(now.getTime() + 60_000).toISOString();
+    const { data, error } = await db(user).from("users").update({ busy_until: token })
+      .eq("id", user.id).lt("busy_until", now.toISOString()).select("id");
+    if (error) { console.error("Could not lock user:", error); return null; }
+    if (data?.length) return token;
+    if (Date.now() > giveUp) { console.log("User still busy after 45 s: going ahead"); return null; }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleMessageNow(user: User, from: string, msg: any): Promise<unknown> {
   const lang = langOf(user);
   const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
   const text: string = (msg.text?.body ?? "").trim();
@@ -236,11 +264,43 @@ async function savePreviousByText(user: User, from: string, pending: PendingRow 
   const lang = langOf(user);
   const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
     .eq("user_id", user.id).eq("status", "expired").order("id", { ascending: false });
+  const waiting = parkedWaiting((rows ?? []) as PendingRow[]);
+  if (!waiting.length) return await sendText(from, t(lang, "previousNone"), user);
+  const complete = waiting.filter((r) => r.extracted_json.parked_complete);
+  if (complete.length <= 1) return await resolveParked(user, from, (complete[0] ?? waiting[0]).id, "save", pending);
+  // Several: list them (newest first) + "Sab save karo"; none is lost or picked silently
+  const rowsList = complete.slice(0, 9).map((r, i) => {
+    const s = r.extracted_json.sales ?? [];
+    const first = s[0] ? `${s[0].quantity ?? "?"} ${s[0].item_name ?? "?"} ${s[0].total != null ? rupees(s[0].total) : ""}` : "?";
+    return { id: `k:${r.id}:0:save`, title: data(`${i + 1}. ${first}${s.length > 1 ? " +" + (s.length - 1) : ""}`.slice(0, 24)) };
+  });
+  rowsList.push({ id: `k:0:0:all`, title: t(lang, "previousAll") });
+  const list = complete.slice(0, 9).map((r, i) => `${i + 1}. ${(r.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ")}`).join("\n");
+  const body = lines(t(lang, "previousPick", { n: complete.length }), data(list));
+  return await sendList(from, body, t(lang, "menuPick"), rowsList, user, lines(body, t(lang, "fbPrevious")));
+}
+
+// Entries put aside in the last 30 minutes that are still waiting (not saved, not cancelled), newest first
+function parkedWaiting(rows: PendingRow[]): PendingRow[] {
   const cutoff = Date.now() - 30 * 60 * 1000;
-  const row = ((rows ?? []) as PendingRow[]).find((r) =>
-    r.extracted_json?.parked_at && Date.parse(r.extracted_json.parked_at) >= cutoff && !r.extracted_json.parked_cancelled);
-  if (!row) return await sendText(from, t(lang, "previousNone"), user);
-  return await resolveParked(user, from, row.id, "save", pending);
+  return rows.filter((r) => r.extracted_json?.parked_at && Date.parse(r.extracted_json.parked_at) >= cutoff && !r.extracted_json.parked_cancelled)
+    .sort((a, b) => b.id - a.id);
+}
+
+// "Sab save karo": every finished entry still waiting
+async function saveAllParked(user: User, from: string, pending: PendingRow | null) {
+  const lang = langOf(user);
+  const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
+    .eq("user_id", user.id).eq("status", "expired");
+  const complete = parkedWaiting((rows ?? []) as PendingRow[]).filter((r) => r.extracted_json.parked_complete);
+  const saved: string[] = [];
+  for (const r of complete) {
+    const { data: done } = await db(user).from("pending_entries").update({ status: "confirmed" }).eq("id", r.id).eq("status", "expired").select("id");
+    if (done?.length) saved.push((r.extracted_json.sales ?? []).map((x) => saleLine(lang, x)).join("\n\n"));
+  }
+  if (!saved.length) return await sendText(from, t(lang, "previousNone"), user);
+  const current = pending ? (pending.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ") : "";
+  return await sendText(from, paras(t(lang, "previousSaved", { summary: saved.join("\n\n") }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
 }
 
 // Save (or keep cancelled) an entry that was put aside. Works from the buttons, a typed
@@ -374,7 +434,7 @@ async function chooseLanguage(user: User, from: string, code: string): Promise<u
   await sendText(from, t(lang, "langSet"), user);
 
   // The first message that was waiting for this choice: handle it now
-  if (held) return await handleUserMessage(updated, from, held);
+  if (held) return await handleMessageNow(updated, from, held); // (already holding the lock)
 
   // An entry that was waiting: show its current step again, in the new language
   const pending = await getAwaiting(user);
@@ -448,7 +508,10 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   if (askAboutOld) {
     const fresh = await getAwaiting(user);
     if (fresh) await updateState(user, fresh.id, { ...fresh.extracted_json, parked_ask: askAboutOld.id });
-    const body = t(lang, "previousSaveAsk", { old: askAboutOld.old });
+    const { data: older } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
+      .eq("user_id", user.id).eq("status", "expired");
+    const others = parkedWaiting((older ?? []) as PendingRow[]).filter((r) => r.id !== askAboutOld!.id && r.extracted_json.parked_complete).length;
+    const body = paras(t(lang, "previousSaveAsk", { old: askAboutOld.old }), others ? t(lang, "previousOthers", { n: others }) : "");
     await sendButtons(from, body, [
       { id: `k:${askAboutOld.id}:0:save`, title: t(lang, "btnSavePrevious") },
       { id: `k:${askAboutOld.id}:0:cancel`, title: t(lang, "btnCancelPrevious") },
@@ -550,6 +613,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     const total = state.sales[idx]?.total;
     if (state.asked.kind === "quantity") e.quantity = Math.round(num);
     else if (state.asked.kind === "total_mismatch") { e.total = num; e.unit_price = null; }
+    else if (state.asked.kind === "rate_odd") { e.unit_price = num; } // the total stays; a mismatch is asked
     else if (state.asked.kind === "balance_mismatch") { e.total = num; e.unit_price = null; e.balance = null; } // the real total
     else if (state.asked.kind === "payment_amount" && total != null && num === total) {
       // Contradiction: "Kuch baaki hai" was tapped, but the full total was typed. Ask.
@@ -610,7 +674,12 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   const { entries, conflict } = reconcile(state.entries, state.sales, guarded);
   //  d. every number in this reply must be used, or asked about; numbers still open from
   //     before stay open unless this reply took them back (a correction can answer the question)
-  const before = openNumbersOf(state).filter((o) => !back.includes(o.n));
+  // At "5000 kya hai?", a reply with OTHER numbers ("quantity 5") answers it: the user gave the
+  // right value instead, so 5000 is not asked again
+  const replyNums = numbersIn(text);
+  const answeredInstead = asked === "number_which" && state.asked.value != null && replyNums.size > 0 && !replyNums.has(state.asked.value)
+    ? [state.asked.value] : [];
+  const before = openNumbersOf(state).filter((o) => !back.includes(o.n) && !answeredInstead.includes(o.n));
   const fresh = unusedNumbers(text, entries, back).filter((n) => !before.some((o) => o.n === n)).map((n) => ({ n, voice }));
   const r = await present(user, from, { ...withReply(state, entries, text, waId), conflict, open_numbers: [...before, ...fresh] }, pending, items, "", true);
   // The waiting entry was saved/changed meanwhile (e.g. Save tapped at the same moment):
@@ -689,7 +758,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   const rowId = Number(rowStr);
 
   // "Pichli entry save karein?" [Haan, save] [Cancel]: about an entry put aside, not the waiting one
-  if (kind === "k") return await resolveParked(user, from, rowId, value, pending);
+  if (kind === "k") return value === "all" ? await saveAllParked(user, from, pending) : await resolveParked(user, from, rowId, value, pending);
 
   // A tap on a button from an older message: refuse politely
   if (!pending || pending.id !== rowId) {
@@ -911,7 +980,8 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
   }
 
   if (q.kind === "item") {
-    const options = items.filter((i) => q.option_ids?.includes(i.id));
+    // In the order given (a guess first)
+    const options = (q.option_ids ?? []).map((id) => items.find((i) => i.id === id)).filter((i): i is Item => !!i);
     const choices: Choice[] = options.map((i) => ({ id: `i:${rowId}:${q.index}:${i.id}`, title: data(i.name) }));
     const fallback = lines(body, data(options.map((i) => i.name).join(", ")), t(lang, "fbItem"));
     if (choices.length <= 3) return await sendButtons(from, body, choices, user, fallback, more);
@@ -943,9 +1013,9 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
 
   if (q.kind === "number_which") {
     return await sendButtons(from, body, [
-      btn(`n:${rowId}:${q.index}:quantity`, "btnQuantity"),
-      btn(`n:${rowId}:${q.index}:rate`, "btnRate"),
-      btn(`n:${rowId}:${q.index}:payment`, "btnPayment"),
+      btn(`n:${rowId}:${q.index}:quantity`, "btnQuantity", { n: q.value ?? "" }),
+      btn(`n:${rowId}:${q.index}:rate`, "btnRate", { amount: rupees(q.value ?? 0) }),
+      btn(`n:${rowId}:${q.index}:payment`, "btnPayment", { amount: rupees(q.value ?? 0) }),
     ], user, lines(body, t(lang, "fbWhich")), more);
   }
 
@@ -1060,9 +1130,9 @@ async function askWhichNumber(user: User, from: string, pending: PendingRow, num
   const text = t(lang, "numberWhich", { n: num });
   await updateState(user, pending.id, { ...state, editing: true, asked: { kind: "number_which", index: 0, value: num }, shown: text });
   await sendButtons(from, text, [
-    { id: `n:${pending.id}:0:quantity`, title: t(lang, "btnQuantity") },
-    { id: `n:${pending.id}:0:rate`, title: t(lang, "btnRate") },
-    { id: `n:${pending.id}:0:payment`, title: t(lang, "btnPayment") },
+    { id: `n:${pending.id}:0:quantity`, title: t(lang, "btnQuantity", { n: num }) },
+    { id: `n:${pending.id}:0:rate`, title: t(lang, "btnRate", { amount: rupees(num) }) },
+    { id: `n:${pending.id}:0:payment`, title: t(lang, "btnPayment", { amount: rupees(num) }) },
   ], user, lines(text, t(lang, "fbWhich")), t(lang, "allCorrect"));
 }
 
