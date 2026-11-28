@@ -272,7 +272,7 @@ const M = {
   repTitle: { hinglish: (p) => `📊 Hisaab (${p.when})\n${p.body}`, english: (p) => `📊 Account (${p.when})\n${p.body}`, hindi: (p) => `📊 हिसाब (${p.when})\n${p.body}` },
   repSales: { hinglish: (p) => `🛒 Sale: ${p.total} (${p.n} sale)`, english: (p) => `🛒 Sales: ${p.total} (${p.n} sales)`, hindi: (p) => `🛒 सेल: ${p.total} (${p.n} सेल)` },
   repTop: { hinglish: (p) => `🏆 Sabse zyada: ${p.list}`, english: (p) => `🏆 Top items: ${p.list}`, hindi: (p) => `🏆 सबसे ज़्यादा: ${p.list}` },
-  repCollected: { hinglish: (p) => `💰 Paisa aaya: ${p.total} (sale ${p.sales} + purana baaki ${p.dues})`, english: (p) => `💰 Collected: ${p.total} (sales ${p.sales} + old dues ${p.dues})`, hindi: (p) => `💰 पैसा आया: ${p.total} (सेल ${p.sales} + पुराना बाकी ${p.dues})` },
+  repCollected: { hinglish: (p) => `💰 Paisa aaya: ${p.total} (sale ${p.sales} + udhaar mein se mila ${p.dues})`, english: (p) => `💰 Collected: ${p.total} (sales ${p.sales} + received against dues ${p.dues})`, hindi: (p) => `💰 पैसा आया: ${p.total} (सेल ${p.sales} + उधार में से मिला ${p.dues})` },
   repExpenses: { hinglish: (p) => `🧾 Kharcha: ${p.total}`, english: (p) => `🧾 Expenses: ${p.total}`, hindi: (p) => `🧾 खर्चा: ${p.total}` },
   repNetCash: { hinglish: (p) => `💵 Haath mein (net cash): ${p.total}`, english: (p) => `💵 Net cash: ${p.total}`, hindi: (p) => `💵 हाथ में (नेट कैश): ${p.total}` },
   repDues: { hinglish: (p) => `📒 Naya baaki: ${p.new} · Kul baaki: ${p.pending} (${p.n} customer)`, english: (p) => `📒 New dues: ${p.new} · Total pending: ${p.pending} (${p.n} customers)`, hindi: (p) => `📒 नया बाकी: ${p.new} · कुल बाकी: ${p.pending} (${p.n} कस्टमर)` },

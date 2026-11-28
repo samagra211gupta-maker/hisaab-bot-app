@@ -297,6 +297,11 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Final full suite 28 Nov:** 249/254; the 5 misses were 3 tests (old wording / capital letters / a robot-voice mishearing "white mud" that the bot correctly ASKED about), fixed and rerun 11/11. Live = the tested code.
 - **Test data deleted** (after backup `2026-11-28_1924-before-cleanup`, restore test ALL PASSED): all sales, dues, payments, expenses, purchases and stock movements. Stock reset to "not set" (0) so the founder re-sends the real opening stock. Kept: items (incl. Pen), cost prices, "magic cup" = Magic Mug. Every waiting / set-aside entry was voided (can never be saved).
 
+## Ready for the team (28 Nov evening)
+- After the founder's end-to-end phone test (dashboard matched the report), with backup `2026-11-28_2015-before-founder-cleanup` + restore test ALL PASSED: today's test records deleted (the 3 bottle Sharma ji sale + its due, the ₹400 payment, both expenses, the 50 pen purchase, all stock movements).
+- Opening stock set through `set_stock` (6 opening counts): White Mug 600, Magic Mug 100, Bottle 200, Keychain 1000, Thermos 300, Pen 2000. Cost prices unchanged.
+- Report wording: "Paisa aaya: ₹X (sale ₹Y + udhaar mein se mila ₹Z)" (was "purana baaki"). Quick tests 47 + 13; deployed.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
