@@ -12,6 +12,9 @@ make dhai_sau      Lekha "पाँच कीचेन ढाई सौ मे�
 make saadhe        Lekha "सात थर्मस साढ़े तीन हज़ार में, पूरा पेमेंट"
 make no_payment    Lekha "दस बोतल दो हज़ार"
 make answer_poora  Lekha "हाँ, पूरा पेमेंट मिल गया"
+# The founder's 28 Nov phone test: "tees hazaar" by mistake, then a correction
+make founder_note1 Lekha "शर्मा जी को पच्चीस व्हाइट मग पाँच हज़ार में, दो हज़ार मिले, बाकी तीस हज़ार, बाकी तीस तारीख तक"
+make founder_note2 Lekha "तीस हज़ार गलती से मैंने बोल दिया, तीस तारीख बोलना था, कि दो हज़ार मिला, बाकी तीस तारीख तक मिलेगा"
 make english       Rishi "Ten bottles, two thousand rupees, fully paid"
 # 2 seconds of silence
 ffmpeg -loglevel error -y -f lavfi -i anullsrc=r=16000:cl=mono -t 2 -c:a libopus -b:a 24k silence.ogg && echo "made silence.ogg"

@@ -84,10 +84,15 @@ const ENTRY_FIELDS = [
   "fully_paid", "due_day", "due_month", "due_in_days", "due_date", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
+const TAKEN_BACK = {
+  type: "ARRAY", items: { type: "NUMBER" },
+  description: "Numbers the sender said by mistake and then took back / corrected (else empty)",
+};
 const buildSchema = (items: Item[]) => ({
   type: "OBJECT",
-  properties: { entries: { type: "ARRAY", items: entrySchema(items) } },
-  required: ["entries"],
+  properties: { taken_back: TAKEN_BACK, entries: { type: "ARRAY", items: entrySchema(items) } },
+  required: ["taken_back", "entries"],
+  propertyOrdering: ["taken_back", "entries"],
 });
 
 // Same shape plus "relation": is the reply a change to the waiting entry, or a new message?
@@ -101,10 +106,11 @@ const buildCorrectionSchema = (items: Item[]) => ({
       properties: { item_words: nullableString(), quantity: { type: "INTEGER", nullable: true } },
       required: ["item_words", "quantity"],
     },
+    taken_back: TAKEN_BACK,
     entries: { type: "ARRAY", items: entrySchema(items) },
   },
-  required: ["relation", "message_alone", "entries"],
-  propertyOrdering: ["relation", "message_alone", "entries"],
+  required: ["relation", "message_alone", "taken_back", "entries"],
+  propertyOrdering: ["relation", "message_alone", "taken_back", "entries"],
 });
 
 const entrySchema = (items: Item[]) => ({
@@ -162,6 +168,9 @@ Rules:
 - One message can contain several entries; return all of them in order.
 - A sale of a product that is NOT in the known list is still entry_type "sale": put its words in
   item_words and leave item_candidates empty. Never use "unknown" just because the item is new.
+- Self-corrections: if the sender corrects themselves ("galti se bola", "nahi nahi", "matlab", "sorry",
+  "I mean", "... bolna tha"), the LATER statement wins. Put every number they took back in taken_back
+  (its value as said, e.g. 3000 for "teen hazaar") and do not use it anywhere. Otherwise taken_back = [].
 - Copy numbers exactly. NEVER invent, calculate or assume a value: if it is not stated, return null.
   Do not work out a total from rate x quantity (or a rate from the total); our code does that.
 - item_words: the item words exactly as written (e.g. "mug", "white mugs", "थर्मस"). Do not complete
@@ -196,12 +205,27 @@ const TRANSCRIPT_SCHEMA = {
   properties: {
     clear: { type: "BOOLEAN", description: "false if the audio is silent, noise, or not understandable" },
     transcript: { type: "STRING", description: "exactly what was said" },
+    numbers: {
+      type: "ARRAY",
+      description: "every number that was spoken, in order",
+      items: {
+        type: "OBJECT",
+        properties: {
+          words: { type: "STRING", description: "the number words exactly as written in the transcript" },
+          value: { type: "NUMBER", description: "the number those words mean" },
+        },
+        required: ["words", "value"],
+        propertyOrdering: ["words", "value"],
+      },
+    },
   },
-  required: ["clear", "transcript"],
-  propertyOrdering: ["clear", "transcript"],
+  required: ["clear", "transcript", "numbers"],
+  propertyOrdering: ["clear", "transcript", "numbers"],
 };
 
-export async function transcribeAudio(audio: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; transcript: string }> {
+export interface SpokenNumber { words: string; value: number }
+
+export async function transcribeAudio(audio: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; transcript: string; numbers: SpokenNumber[] }> {
   const prompt = `You write down WhatsApp voice notes from the team of a small trading business in India
 (printed mugs, magic mugs, bottles, keychains, thermos). People speak Hindi, Hinglish or English.
 
@@ -209,18 +233,55 @@ Write down EXACTLY what was said, word for word, nothing more:
 - Hindi or Hinglish speech: write it in Roman letters as spoken (e.g. "das bottle Sharma ji ko").
   English speech: write it in English.
 - Write every number the way it was SPOKEN, in words: "do hazaar", "dhai sau", "pachees", "two thousand".
-  Do NOT turn number words into digits, do NOT calculate, add, round or guess any number.
+  Do NOT turn number words into digits in the transcript, do NOT calculate, add, round or guess.
+- Then list EVERY spoken number in "numbers", in order, each WHOLE number as ONE item: words = all its
+  number words exactly as you wrote them in the transcript (e.g. "pachees", "do hazaar", "saadhe teen
+  sau"; NOT "do" and "hazaar" separately), value = the number they mean (25, 2000, 350). Only the number words: for "tees tarikh" words = "tees", value = 30.
 - Product names as spoken. Known products: ${items.map((i) => i.name).join(", ") || "(none)"}.
 - Do not add words that were not said, do not summarise, do not correct the speaker.
 - Only write words you CLEARLY hear a person say. Silence, breathing, background noise, music, or
-  speech you cannot make out: clear = false, transcript = "". If in any doubt: clear = false.
+  speech you cannot make out: clear = false, transcript = "", numbers = []. If in any doubt: clear = false.
   NEVER make up a sentence: a wrong transcript could record a sale that never happened.`;
   const { json } = await generateJson(prompt, [
     { inline_data: { mime_type: mime.split(";")[0].trim() || "audio/ogg", data: toBase64(audio) } },
     { text: "Transcribe this voice note." },
   ], TRANSCRIPT_SCHEMA);
   const transcript = String(json?.transcript ?? "").trim();
-  return { clear: json?.clear !== false && transcript.length > 0, transcript };
+  const numbers = Array.isArray(json?.numbers) ? json.numbers : [];
+  return { clear: json?.clear !== false && transcript.length > 0, transcript, numbers };
+}
+
+// ---------- Spoken numbers: our number reader AND Gemini's digits, checked together ----------
+// Spellings in transcripts are endless ("pachees", "pachbees", "pachchis"...). For each number
+// Gemini listed:
+//  - its words must really be in the transcript (otherwise ignored);
+//  - if OUR reader (numbers.ts) understands all the words, our value counts (even if Gemini differs);
+//  - if not (an unknown spelling), Gemini's value is used: the words are replaced by the digits in the
+//    text the bot reads, and shown to the user next to the words: "pachbees (25)".
+// Returns the text for the bot and the text to show ("🎤 Maine suna: ...").
+export function readSpokenNumbers(transcript: string, numbers: SpokenNumber[]): { text: string; shown: string } {
+  let text = transcript, shown = transcript;
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const n of numbers ?? []) {
+    const words = String(n?.words ?? "").trim().replace(/\s+/g, " ");
+    const value = Number(n?.value);
+    // Whole numbers only (a lone "sadhe" = 0.5 is never used); at most 5 words; no digits
+    if (!words || !Number.isInteger(value) || value <= 0 || /\d/.test(words) || words.split(" ").length > 5) continue;
+    const ours = wordsToDigits(words).text.trim();
+    if (/^\d+(?:\.\d+)?$/.test(ours)) {
+      if (Number(ours) !== value) console.log(`Spoken "${words}": our reader says ${ours}, Gemini said ${value}; ours counts`);
+      continue; // our reader understood all of it: the text path reads these words itself
+    }
+    if (numbersIn(words).has(value)) continue; // e.g. "tees tarikh" -> 30: already read correctly
+    const pattern = esc(words).replace(/ /g, "\\s+");
+    const inText = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${pattern}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+    const inShown = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${pattern}(?![\\p{L}\\p{M}\\p{N}]| \\()`, "iu");
+    if (!inText.test(text)) continue; // not in the transcript: ignore Gemini's number
+    console.log(`Spoken "${words}" not known to our reader: using Gemini's ${value}`);
+    text = text.replace(inText, String(value));
+    shown = shown.replace(inShown, (m) => `${m} (${value})`);
+  }
+  return { text, shown };
 }
 
 // ---------- Is there enough sound in the voice note? (plain code, before any AI) ----------
@@ -262,12 +323,15 @@ function toBase64(bytes: Uint8Array): string {
 export async function extractEntries(
   parts: GeminiPart[],
   ctx: { userName: string; role: string; items: Item[] },
-): Promise<RawEntry[]> {
+): Promise<{ entries: RawEntry[]; takenBack: number[] }> {
   const { date, weekday } = todayIST();
   const prompt = buildPrompt(ctx.userName, ctx.role, ctx.items, date, weekday);
   const { json } = await generateJson(prompt, parts, buildSchema(ctx.items));
-  return Array.isArray(json?.entries) ? json.entries : [];
+  return { entries: Array.isArray(json?.entries) ? json.entries : [], takenBack: numberList(json?.taken_back) };
 }
+
+const numberList = (x: unknown): number[] =>
+  Array.isArray(x) ? x.map(Number).filter((n) => Number.isFinite(n) && n > 0) : [];
 
 // ---------- Ask Gemini to apply a reply / correction to a waiting entry ----------
 // Used for typed (later: spoken) answers like "Poora", "Magic", "quantity 20 hai".
@@ -277,7 +341,7 @@ export async function correctEntries(
     userName: string; role: string; items: Item[];
     originalText: string; entries: RawEntry[]; shownToUser: string;
   },
-): Promise<{ relation: "update" | "new"; entries: RawEntry[]; messageAlone: { item_words: string | null; quantity: number | null } }> {
+): Promise<{ relation: "update" | "new"; entries: RawEntry[]; takenBack: number[]; messageAlone: { item_words: string | null; quantity: number | null } }> {
   const { date, weekday } = todayIST();
   const prompt = buildPrompt(ctx.userName, ctx.role, ctx.items, date, weekday) + `
 
@@ -299,12 +363,15 @@ exactly as it is (same rules as above). Also:
   If it changes the total but not the rate, set unit_price = null.
 - If the reply names the item, set item_words to the words in the reply and item_candidates to match.
 - If the reply removes a sale ("doosri wali hatao"), leave it out.
+- A self-correction can ALSO answer the bot's question. E.g. the bot asked "5000 kya hai?" and the
+  reply is "5000 galti se bola, 5 tarikh tak dega": taken_back = [5000], due_day = 5.
 Also fill message_alone: read the new message ON ITS OWN, ignoring the waiting sale, and give the
 product words and the quantity that the message itself states (null for anything it does not state).`;
   const { json } = await generateJson(prompt, replyParts, buildCorrectionSchema(ctx.items));
   return {
     relation: json?.relation === "new" ? "new" : "update",
     entries: Array.isArray(json?.entries) ? json.entries : [],
+    takenBack: numberList(json?.taken_back),
     messageAlone: { item_words: json?.message_alone?.item_words ?? null, quantity: json?.message_alone?.quantity ?? null },
   };
 }
@@ -343,7 +410,7 @@ const NOTHING_PAID_RE = /\b(udhaar|udhar|credit|kuch nahi|nahi mila|nhi mila|baa
 export const hasPaymentWords = (text: string) => PAYMENT_WORDS_RE.test(text);
 
 // Each number as written, with all the values it can mean ("2k" -> {2, 2000})
-function numberGroups(text: string): { raw: string; values: number[] }[] {
+export function numberGroups(text: string): { raw: string; values: number[] }[] {
   const t = wordsToDigits(text).text;
   const out: { raw: string; values: number[] }[] = [];
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|hazaa?r|hajaa?r|हजार|हज़ार|lakh|lac|lakhs|लाख)?/giu;
@@ -360,7 +427,18 @@ function numberGroups(text: string): { raw: string; values: number[] }[] {
 
 // HARD RULE (reverse of "only typed numbers"): every number the user typed must end up
 // somewhere in the result, or be asked about. Returns the typed numbers that were not used.
-export function unusedNumbers(text: string, entries: RawEntry[]): number[] {
+// takenBack: numbers the user took back ("galti se bola"), see takenBackNumbers: not asked about.
+export function unusedNumbers(text: string, entries: RawEntry[], takenBack: number[] = []): number[] {
+  const soft = wordsToDigits(text).soft; // a lone "ek"/"one" never triggers the question
+  return numberGroups(text)
+    .filter((g) => !(g.values.length === 1 && soft.has(g.values[0])))
+    .filter((g) => !g.values.some((v) => takenBack.includes(v)))
+    .filter((g) => !isNumberUsed(g, entries))
+    .map((g) => g.values.at(-1)!);
+}
+
+// Is this number (all the values it can mean, and how it was written) used in the entries?
+export function isNumberUsed(g: { raw: string; values: number[] }, entries: RawEntry[]): boolean {
   const used = new Set<number>();
   const strings: string[] = [];
   for (const e of entries) {
@@ -374,11 +452,45 @@ export function unusedNumbers(text: string, entries: RawEntry[]): number[] {
     strings.push(e.customer_phone ?? "", e.customer_name ?? "", e.item_words ?? "");
   }
   const blob = strings.join(" ").replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
-  const soft = wordsToDigits(text).soft; // a lone "ek"/"one" never triggers the question
-  return numberGroups(text)
-    .filter((g) => !(g.values.length === 1 && soft.has(g.values[0])))
-    .filter((g) => !g.values.some((v) => used.has(v)) && !blob.includes(g.raw))
-    .map((g) => g.values.at(-1)!);
+  return g.values.some((v) => used.has(v)) || blob.includes(g.raw);
+}
+
+// ---------- Self-corrections ("tees hazaar galti se bola, tees tarikh bolna tha") ----------
+// The later statement wins. Gemini lists the numbers that were taken back; code accepts them only
+// if the message really contains a correction word AND really contains that number.
+const CORRECTION_RE = new RegExp(
+  "\\b(galti|galati|galat|ghalti|nahi nahi|nahin nahin|nai nai|na na|matlab|matlb|mtlb|sorry|sori|i mean|" +
+  "mistake|wrong|actually|bolna tha|bolna chahta|kehna tha|kahna tha|likhna tha|maaf)\\b" +
+  "|गलती|ग़लती|गलत|ग़लत|नहीं नहीं|नहीं-नहीं|मतलब|सॉरी|माफ|बोलना था|कहना था|लिखना था",
+  "iu",
+);
+export const hasCorrectionWords = (text: string) => CORRECTION_RE.test(text);
+
+export function takenBackNumbers(text: string, fromAi: number[]): number[] {
+  if (!fromAi.length) return [];
+  if (!hasCorrectionWords(text)) {
+    console.log(`Ignored taken_back ${JSON.stringify(fromAi)}: no correction words in the message`);
+    return [];
+  }
+  const nums = numbersIn(text);
+  return fromAi.filter((n) => nums.has(n));
+}
+
+// A taken-back number must not be used in any field (unless it was also said again later)
+export function dropTakenBack(entries: RawEntry[], text: string, takenBack: number[]): RawEntry[] {
+  if (!takenBack.length) return entries;
+  const said = numberGroups(text);
+  return entries.map((e) => {
+    const c = { ...e };
+    for (const f of NUMBER_FIELDS) {
+      const v = c[f];
+      if (v == null || !takenBack.includes(v as number)) continue;
+      if (said.filter((g) => g.values.includes(v as number)).length > 1) continue; // said again: may be meant
+      console.log(`Dropped taken-back ${f}=${v}`);
+      c[f] = null;
+    }
+    return c;
+  });
 }
 
 // Product words people type, per item (plus plurals); Hindi forms by category

@@ -197,9 +197,9 @@ const M = {
     hindi: () => "(नया आइटम सिर्फ़ मालिक जोड़ सकते हैं।)",
   },
   q_quantity: {
-    hinglish: (p) => `Kitne ${p.item} beche? Sirf number likhiye.`,
-    english: (p) => `How many ${p.item} were sold? Just type the number.`,
-    hindi: (p) => `कितने ${p.item} बेचे? सिर्फ़ नंबर लिखिए।`,
+    hinglish: (p) => `Kitne ${p.item} beche? Sirf number bataiye.`,
+    english: (p) => `How many ${p.item} were sold? Just the number, please.`,
+    hindi: (p) => `कितने ${p.item} बेचे? सिर्फ़ नंबर बताइए।`,
   },
   q_price: {
     hinglish: (p) => `${p.qty} ${p.item} kis rate pe beche? (ek ka rate ya total bataiye)`,
@@ -246,15 +246,16 @@ const M = {
     english: (p) => `You tapped "Some is due", but ${p.amount} is the full total. Was it fully paid?`,
     hindi: (p) => `आपने "कुछ बाकी है" दबाया, पर ${p.amount} तो पूरा टोटल है। पूरा मिल गया?`,
   },
+  // p.voice = 1: the number was SPOKEN in a voice note ("bola"), otherwise typed ("likha")
   q_number_which: {
-    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi likha tha. ${p.n} kya hai: quantity, rate ya payment?`,
-    english: (p) => `${p.line}\nYou also wrote ${p.n}. What is ${p.n}: quantity, rate or payment?`,
-    hindi: (p) => `${p.line}\nआपने ${p.n} भी लिखा था। ${p.n} क्या है: पीस, रेट या पेमेंट?`,
+    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. ${p.n} kya hai: quantity, rate ya payment?`,
+    english: (p) => `${p.line}\nYou also ${p.voice ? "said" : "wrote"} ${p.n}. What is ${p.n}: quantity, rate or payment?`,
+    hindi: (p) => `${p.line}\nआपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। ${p.n} क्या है: पीस, रेट या पेमेंट?`,
   },
   q_unused_number: {
-    hinglish: (p) => `Aapne ${p.n} likha tha. Yeh kis sale ka aur kya hai? Likh ke bataiye.`,
-    english: (p) => `You wrote ${p.n}. Which sale is it for, and what is it? Please type it.`,
-    hindi: (p) => `आपने ${p.n} लिखा था। यह किस सेल का और क्या है? लिखकर बताइए।`,
+    hinglish: (p) => `Aapne ${p.n} ${p.voice ? "bola" : "likha"} tha. Yeh kis sale ka aur kya hai? ${p.voice ? "Bol kar ya likh kar" : "Likh ke"} bataiye.`,
+    english: (p) => `You ${p.voice ? "said" : "wrote"} ${p.n}. Which sale is it for, and what is it? Please ${p.voice ? "say or type" : "type"} it.`,
+    hindi: (p) => `आपने ${p.n} ${p.voice ? "बोला" : "लिखा"} था। यह किस सेल का और क्या है? ${p.voice ? "बोलकर या लिखकर" : "लिखकर"} बताइए।`,
   },
   orWord: { hinglish: () => " ya ", english: () => " or ", hindi: () => " या " },
 

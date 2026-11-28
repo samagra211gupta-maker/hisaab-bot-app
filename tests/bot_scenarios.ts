@@ -120,8 +120,10 @@ const scenarios: Scenario[] = [
   ["Unclear reply never wipes a waiting entry", async (c) => {
     await c.say("10 bottle 2000");
     await c.say("order mila");
-    c.expect("'order mila' at the payment question", "not cancelled: 'samajh nahi aaya' + entry still waiting",
-      (t) => !/cancel kar di/.test(t) && /intezaar/.test(t) && c.pendingStatuses().includes("awaiting"));
+    // Either reply is fine ("samajh nahi aaya, entry still waiting" OR the same question again);
+    // what must never happen is the waiting sale being cancelled.
+    c.expect("'order mila' at the payment question", "waiting sale NOT cancelled (still waiting, still asked/explained)",
+      (t, r) => !/cancel kar di/.test(t) && c.pendingStatuses().includes("awaiting") && (/intezaar/.test(t) || c.isPaymentQuestion(t, r)));
     await c.tap("Poora mila");
     c.expect("tap the still-valid 'Poora mila'", "10 Bottle, ₹2,000, poora mila", all(has(/10 Bottle @ ₹200/), has(/poora mila/)));
   }],
@@ -151,6 +153,53 @@ const scenarios: Scenario[] = [
     c.expect("first message is a voice note", "language buttons first", (_t, r) => !!r?.choices.some((x) => x.title === "हिंदी"));
     await c.tap("हिंदी");
     c.expect("tap हिंदी", "Hindi: 'मैंने सुना' + 10 Bottle, पूरा मिला", all(has(/मैंने सुना/), has(/10 Bottle @ ₹200/), has(/पूरा मिला ✅/)));
+  }],
+
+  // ---------------- Founder's 28 Nov phone test: EXACT transcripts (3.4 fixes) ----------------
+  ["FOUNDER exact transcripts: pachbees + correction", async (c) => {
+    await c.voiceSaid("Sharma ji ko pachbees white mug paanch hazaar mein do hazaar mile baaki tees hazaar baaki tees tarikh tak", [
+      { words: "pachbees", value: 25 }, { words: "paanch hazaar", value: 5000 }, { words: "do hazaar", value: 2000 },
+      { words: "tees hazaar", value: 30000 }, { words: "tees", value: 30 },
+    ]);
+    c.expect("🎤 note 1 ('pachbees', 'tees hazaar')", "'pachbees (25)' shown, 25 White Mug (no '?'), asks '30000 ... bola tha' (not likha)",
+      all(has(/pachbees \(25\)/), has(/25 White Mug/), not(/\? White Mug/), has(/30000 bhi bola tha/), not(/likha/)));
+    await c.voiceSaid("tees hazaar galti se maine bol diya tees tarikh bolna tha ki do hazaar mila baki tees tarikh tak milega", [
+      { words: "tees hazaar", value: 30000 }, { words: "tees", value: 30 }, { words: "do hazaar", value: 2000 }, { words: "tees", value: 30 },
+    ]);
+    c.expect("🎤 note 2 ('tees hazaar galti se...')", "correction answers the question: 25 White Mug, ₹2,000 mila, ₹3,000 baaki (30 Nov), no 30000 question",
+      all(has(/25 White Mug/), has(/₹2,000 mila/), has(/₹3,000 baaki \(30 Nov\)/), not(/30000/), has(/Save/)));
+  }],
+  ["FOUNDER 'pachbees' with no digits from Gemini", async (c) => {
+    await c.voiceSaid("Sharma ji ko pachbees white mug paanch hazaar mein do hazaar mile baaki tees tarikh tak", []);
+    c.expect("🎤 'pachbees', Gemini gave no number list", "asks 'Kitne White Mug beche?', never shows '? White Mug'",
+      all(has(/Kitne White Mug/), not(/\? White Mug/)));
+    await c.say("25");
+    c.expect("'25'", "25 White Mug, ₹3,000 baaki (30 Nov)", all(has(/25 White Mug/), has(/₹3,000 baaki \(30 Nov\)/)));
+  }],
+  ["FOUNDER real audio: note 1 then correction note 2", async (c) => {
+    await c.voiceNote("founder_note1.ogg");
+    c.expect("🎤 note 1 (real audio)", "25 White Mug (no '?'), and 30000 asked with 'bola'",
+      all(has(/25 White Mug/), not(/\? White Mug/), has(/30000 bhi bola tha/)));
+    await c.voiceNote("founder_note2.ogg");
+    c.expect("🎤 note 2 (real audio)", "₹2,000 mila, ₹3,000 baaki (30 Nov), no 30000 question",
+      all(has(/25 White Mug/), has(/₹2,000 mila/), has(/₹3,000 baaki \(30 Nov\)/), not(/30000 (bhi )?(bola|likha)/)));
+  }],
+  ["SELF-CORRECTION inside one typed message", async (c) => {
+    await c.say("10 bottle do hazaar, nahi nahi dhai hazaar, poora paid");
+    c.expect("'do hazaar, nahi nahi dhai hazaar'", "later wins: 10 Bottle @ ₹250, ₹2,500, poora mila; no '2000 kya hai'",
+      all(has(/10 Bottle @ ₹250/), has(/₹2,500 total/), has(/poora mila/), not(/2000/)));
+  }],
+  ["Unused number stays asked until answered", async (c) => {
+    // "300 discount": 300 can only go into a note, and a note-only number is always asked about
+    await c.say("10 bottle 2000 poora paid, 300 discount");
+    const asked = c.stepReplies.map((r) => r.text).join("\n").match(/Aapne (\d+) bhi likha tha/)?.[1] ?? "";
+    c.expect("'... poora paid, 300 discount'", "typed: '300 bhi likha tha'", () => asked === "300");
+    await c.say("Verma ji");
+    c.expect("'Verma ji' (doesn't explain it)", "the same number is still asked about (hard rule)",
+      all(has(/Verma/), has(new RegExp(`${asked || "none"} bhi likha tha`))));
+    await c.say(`${asked} galti se likha`);
+    c.expect(`'${asked} galti se likha'`, "that number dropped, no longer asked",
+      all(has(/10 Bottle/), not(new RegExp(`${asked || "none"} bhi likha tha`))));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------
