@@ -249,8 +249,8 @@ const scenarios: Scenario[] = [
     c.expect("'Verma ji' (doesn't explain it)", "the same number is still asked about (hard rule)",
       all(has(/Verma/), has(new RegExp(`${asked || "none"} bhi likha tha`))));
     await c.say(`${asked} galti se likha`);
-    c.expect(`'${asked} galti se likha'`, "that number dropped, no longer asked",
-      all(has(/10 Bottle/), not(new RegExp(`${asked || "none"} bhi likha tha`))));
+    c.expect(`'${asked} galti se likha'`, "that number dropped everywhere: not asked, not in the note (phone test 6)",
+      all(has(/10 Bottle/), not(new RegExp(`${asked || "none"} bhi likha tha`)), not(/300 discount|Note:.*300/)));
   }],
 
   // ---------------- Multi-business: a second business on the same bot ----------------
@@ -296,6 +296,37 @@ const scenarios: Scenario[] = [
   ["POORA clear sale is not asked", async (c) => {
     await c.say("10 bottle 2000 poora paid");
     c.expect("'10 bottle 2000 poora paid'", "straight to confirmation, poora mila", all(has(/poora mila/), has(/Save/)));
+  }],
+
+  // ---------------- 28 Nov photo test: founder's exact lines ----------------
+  ["PHOTO-TEST '500 paid 500 baaki'", async (c) => {
+    await c.say("20 keychain 500 paid 500 baaki");
+    c.expect("'20 keychain 500 paid 500 baaki'", "₹500 baaki: asks whose due (no 'poori sale ₹500?' question)",
+      all(has(/₹500 baaki/), not(/poori sale|poora total/i)));
+    await c.say("Sharma ji");
+    c.expect("'Sharma ji'", "20 Keychain @ ₹50, ₹1,000 total worked out (500 + 500), ₹500 mila, ₹500 baaki",
+      all(has(/20 Keychain @ ₹50/), has(/₹1,000 total/), has(/₹500 mila/), has(/₹500 baaki/)));
+  }],
+  ["PHOTO-TEST '2000 advance'", async (c) => {
+    await c.say("30 pen 2000 advance");
+    c.expect("'30 pen 2000 advance'", "pen is not a known item: asks the product; never asks if ₹2,000 was the total",
+      all(has(/pen/i), not(/poori sale|poora total/i)));
+    await c.tap("Bottle");
+    c.expect("choose Bottle", "asks only the rate/total", all(has(/kis rate/), not(/poori sale|poora total/i)));
+    await c.say("rate 100");
+    c.expect("'rate 100'", "₹1,000 baaki (₹3,000 - ₹2,000 advance): asks whose due", has(/₹1,000 baaki/));
+    await c.say("Verma ji");
+    c.expect("'Verma ji'", "30 Bottle @ ₹100, ₹3,000 total, ₹2,000 mila, ₹1,000 baaki",
+      all(has(/30 Bottle @ ₹100/), has(/₹3,000 total/), has(/₹2,000 mila/), has(/₹1,000 baaki/)));
+  }],
+  ["PHOTO-TEST 'token' and Hindi advance", async (c) => {
+    await c.say("10 bottle 500 token, Gupta ji");
+    c.expect("'10 bottle 500 token, Gupta ji'", "₹500 mila (part), asks rate/total only", all(has(/kis rate/), not(/poori sale|poora total/i)));
+  }],
+  ["PHOTO-TEST one paid amount: one clear question", async (c) => {
+    await c.say("5 keychain 500 paid");
+    c.expect("'5 keychain 500 paid'", "either ₹500 total, poora mila, or ONE question 'Kya poori sale ₹500 ki thi?' (never the old 2-in-1)",
+      (t) => !/aur poora mila\)/.test(t) && (/₹500 total, poora mila/.test(t) || /Kya poori sale ₹500 ki thi/.test(t)));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

@@ -226,10 +226,16 @@ const M = {
     english: (p) => `Which customer owes the ${p.balance}? Please tell me the name.`,
     hindi: (p) => `${p.balance} बाकी किस कस्टमर का है? नाम बताइए।`,
   },
+  // Only one amount, marked paid ("5 pen 500 paid"): ONE question: was that the whole sale?
   q_paid_is_total: {
-    hinglish: (p) => `${p.amount} poora total tha (aur poora mila)?`,
-    english: (p) => `Was ${p.amount} the full total (and fully paid)?`,
-    hindi: (p) => `${p.amount} पूरा टोटल था (और पूरा मिला)?`,
+    hinglish: (p) => `${p.qty} ${p.item}: ${p.amount} mil gaye. Kya poori sale ${p.amount} ki thi?`,
+    english: (p) => `${p.qty} ${p.item}: ${p.amount} received. Was the whole sale ${p.amount}?`,
+    hindi: (p) => `${p.qty} ${p.item}: ${p.amount} मिल गए। क्या पूरी सेल ${p.amount} की थी?`,
+  },
+  q_balance_mismatch: {
+    hinglish: (p) => `${p.paid} mila + ${p.balance} baaki, par total ${p.total} hai: yeh jod nahi raha. Poori sale kitne ki thi? Sirf number likhiye.`,
+    english: (p) => `${p.paid} paid + ${p.balance} due, but the total is ${p.total}: these don't add up. What was the whole sale? Just the number.`,
+    hindi: (p) => `${p.paid} मिले + ${p.balance} बाकी, पर टोटल ${p.total} है: यह जोड़ नहीं बैठ रहा। पूरी सेल कितने की थी? सिर्फ़ नंबर लिखिए।`,
   },
   q_rate_after_qty: {
     hinglish: (p) => `Quantity ${p.qty} kar di. Rate ${p.rate} hi hai? To total ${p.total} hoga.`,
