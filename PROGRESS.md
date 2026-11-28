@@ -260,6 +260,14 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Dues list:** "kaun kitna dena hai" / "baaki list": all pending dues by customer, oldest first, with "since" and "due by" dates and the total.
 - Full suite 241/241 before deploy.
 
+## Step 3: expenses (deployed 28 Nov)
+- "200 chai, 500 transport", "bijli bill 1500 diya", a bill photo: one line per expense, with an amount the person said and a category (raw_material, courier_transport, rent, salary, electricity, marketing, other).
+- The category comes from the AI's suggestion, checked by code (known category, or common words: auto/petrol → courier_transport, bijli → electricity…).
+- A NEW category ("packing") is only created after the OWNER taps "Haan" ("Nayi kharcha category … banayein?"). Staff expenses go to an existing category / other.
+- "🧾 Kharcha: • ₹200 chai (Other) • ₹500 transport (Courier / transport) Kul ₹700" [✅ Save]. The "Kul" total is shown to owners only.
+- Save = `save_expense` (migration 20261129000008): new categories + rows in one transaction.
+- Full suite 251/251 before deploy.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

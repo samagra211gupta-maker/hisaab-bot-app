@@ -261,6 +261,20 @@ const M = {
     english: (p) => `➕ New item added: ${p.name}. (Cost later: "cost: ${p.name} 150")`,
     hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (कॉस्ट बाद में: "cost: ${p.name} 150")`,
   },
+  // ---------- Step 3: expenses ----------
+  expenseAsk: { hinglish: (p) => `🧾 Kharcha:\n${p.list}\n\nSahi hai to ✅ Save dabaiye.`, english: (p) => `🧾 Expense:\n${p.list}\n\nIf this is right, tap ✅ Save.`, hindi: (p) => `🧾 खर्चा:\n${p.list}\n\nसही है तो ✅ सेव करें।` },
+  expenseTotal: { hinglish: (p) => `Kul: ${p.total}`, english: (p) => `Total: ${p.total}`, hindi: (p) => `कुल: ${p.total}` },
+  expenseSaved: { hinglish: (p) => `✅ Kharcha save ho gaya (${p.n}).`, english: (p) => `✅ Expense saved (${p.n}).`, hindi: (p) => `✅ खर्चा सेव हो गया (${p.n})।` },
+  expenseNothing: { hinglish: () => "Kharche ki rakam samajh nahi aayi. Jaise bhejiye: \"200 chai, 500 transport\"", english: () => "I couldn't read the expense amount. Send like: \"200 chai, 500 transport\"", hindi: () => "खर्चे की रकम समझ नहीं आई। ऐसे भेजिए: \"200 chai, 500 transport\"" },
+  expenseNewCat: { hinglish: (p) => `Nayi kharcha category "${p.cat}" banayein?`, english: (p) => `Create a new expense category "${p.cat}"?`, hindi: (p) => `नई खर्चा कैटेगरी "${p.cat}" बनाएँ?` },
+  btnPutInOther: { hinglish: () => "Other mein daalo", english: () => "Put in Other", hindi: () => "अन्य में डालो" },
+  cat_raw_material: { hinglish: () => "Raw material", english: () => "Raw material", hindi: () => "कच्चा माल" },
+  cat_courier_transport: { hinglish: () => "Courier / transport", english: () => "Courier / transport", hindi: () => "कूरियर / ट्रांसपोर्ट" },
+  cat_rent: { hinglish: () => "Kiraya", english: () => "Rent", hindi: () => "किराया" },
+  cat_salary: { hinglish: () => "Salary", english: () => "Salary", hindi: () => "सैलरी" },
+  cat_electricity: { hinglish: () => "Bijli", english: () => "Electricity", hindi: () => "बिजली" },
+  cat_marketing: { hinglish: () => "Marketing", english: () => "Marketing", hindi: () => "मार्केटिंग" },
+  cat_other: { hinglish: () => "Other", english: () => "Other", hindi: () => "अन्य" },
   // ---------- Step 2: payments + dues ----------
   payConfirm: {
     hinglish: (p) => `💰 Payment: ${p.name} ne ${p.amount} diye.\nBaaki ${p.before} → ${p.after}\n\nSahi hai to ✅ Save dabaiye.`,

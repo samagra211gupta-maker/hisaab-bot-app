@@ -48,6 +48,8 @@ export function resetDb() {
   T.ai_calls = [];
   T.purchases = [];
   T.payments = [];
+  T.expenses = [];
+  T.expense_categories = ["raw_material", "courier_transport", "rent", "salary", "electricity", "marketing", "other"].map((name) => ({ business_id: 1, name }));
   T.purchase_items = [];
   T.misunderstood_messages = [];
   nextId = 100;
@@ -180,6 +182,24 @@ const RPC: Record<string, (a: any) => any> = {
       return { variant_id: l.variant_id, stock_after: v.stock_qty, old_cost: old, new_cost: l.unit_cost };
     });
     return { purchase_id: purchase.id, lines: out };
+  },
+  save_expense(a) {
+    const b = a.p_business_id;
+    const pe = T.pending_entries.find((x) => x.id === a.p_pending_id && x.business_id === b && x.user_id === a.p_user_id && x.status === "awaiting");
+    if (!pe) return null;
+    const cats = new Set([...T.expense_categories.filter((c) => c.business_id === b).map((c) => c.name), ...(a.p_new_categories ?? [])]);
+    for (const e of a.p_expenses) {
+      if (!(e.amount > 0)) throw new Error("expense amount must be positive");
+      if (!cats.has(e.category ?? "other")) throw new Error(`no category ${e.category}`);
+    }
+    pe.status = "confirmed";
+    for (const c of a.p_new_categories ?? []) if (!T.expense_categories.some((x) => x.business_id === b && x.name === c)) T.expense_categories.push({ business_id: b, name: c });
+    const ids = a.p_expenses.map((e: any) => {
+      const row = { id: nextId++, business_id: b, date: e.date ?? today(), amount: e.amount, category: e.category ?? "other", paid_by_user_id: a.p_user_id, notes: e.notes ?? null, source_message_id: a.p_source_message_id };
+      T.expenses.push(row);
+      return row.id;
+    });
+    return { ids };
   },
   receive_payment(a) {
     const b = a.p_business_id, p = a.p_payment;

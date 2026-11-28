@@ -41,6 +41,7 @@ export interface RawEntry {
   item_words: string | null;       // the item words EXACTLY as written ("mug", "थर्मस")
   item_candidates: string[];       // every known item those words could mean
   variant_words?: string | null;   // size/design words as written ("500 ml", "red"): which variant
+  expense_category?: string | null; // expense only: the AI's suggested category (checked in code)
   variant_id?: number;             // set by OUR code (button / typed answer / an edit), never by the AI
   quantity: number | null;
   unit_price: number | null;
@@ -111,7 +112,7 @@ export interface Question {
 // ---------- The JSON shape Gemini must answer in ----------
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
-  "entry_type", "item_words", "item_candidates", "variant_words", "quantity", "unit_price", "total", "amount_paid",
+  "entry_type", "item_words", "item_candidates", "variant_words", "expense_category", "quantity", "unit_price", "total", "amount_paid",
   "fully_paid", "balance", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
@@ -202,6 +203,7 @@ const entrySchema = (items: Item[]) => ({
       items: items.length ? { type: "STRING", enum: items.map((i) => i.name) } : { type: "STRING" },
     },
     variant_words: nullableString("Size/design words for the item exactly as written ('500 ml', 'red'), else null"),
+    expense_category: nullableString("expense only: raw_material, courier_transport, rent, salary, electricity, marketing, other, or a short new category word"),
     quantity: { type: "INTEGER", nullable: true },
     unit_price: { type: "NUMBER", nullable: true, description: "Rupees per unit, only if stated" },
     total: { type: "NUMBER", nullable: true, description: "Total rupees, only if stated" },
@@ -265,6 +267,10 @@ intent (what the sender WANTS, one per message):
   cartons, bubble wrap, ribbon, gum), ink, paper, banners, rent, salary, electricity, courier, auto/petrol/
   transport, repairs, tea. "500 ka cello tape", "cartons 750", "auto 120", "flex banner 900" are expenses.
   A product from the known list with a quantity is a sale or stock, not an expense.
+  One entry per expense with entry_type "expense": total = the amount, notes = what it was for (as written),
+  expense_category = raw_material (ink, paper, blanks, sublimation material), courier_transport (courier,
+  auto, petrol, transport, delivery), rent, salary, electricity (bijli, light bill), marketing (ads, banner),
+  other (chai, food, cleaning, repairs...) or a short new word if none fits (e.g. "packing").
 - question: asking for information ("kitne bottle bache", "aaj ki sale kitni", "profit kitna"). target.question_kind:
   "stock" = how many are left; "dues" = who owes what ("kaun kitna dena hai", "baaki list"); "report" = an account
   of a period ("aaj ka hisaab", "kal ka hisaab", "is hafte ka hisaab") with target.period; otherwise "other".

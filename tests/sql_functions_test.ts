@@ -225,3 +225,19 @@ Deno.test("receive_payment: oldest due first, partial then paid, a payments row 
   try { await one(db, `select receive_payment(1, $1, 1, $2::jsonb) as r`, [await pending(db), JSON.stringify({ amount: 50, receivable_ids: [otherDue] })]); } catch { failed = true; }
   eq(failed, true, "cross-business refused");
 });
+
+Deno.test("save_expense: rows + owner's new category in one go; unknown category refused; double tap does nothing", async () => {
+  const db = await freshDb();
+  const pid = await pending(db);
+  const ex = (rows: unknown[], cats: string[] = []) => [JSON.stringify(rows), cats];
+  const [rows, cats] = ex([{ amount: 200, category: "other", notes: "chai" }, { amount: 500, category: "packing", notes: "tape" }], ["packing"]);
+  const r = (await one(db, `select save_expense(1, $1, 1, $2::jsonb, $3::text[], 'w') as r`, [pid, rows, cats])).r;
+  eq(r.ids.length, 2, "2 saved");
+  eq((await db.query<any>(`select amount::int, category, notes from expenses order by id`)).rows, [{ amount: 200, category: "other", notes: "chai" }, { amount: 500, category: "packing", notes: "tape" }], "rows");
+  eq((await one(db, `select count(*)::int n from expense_categories where business_id = 1 and name = 'packing'`)).n, 1, "new category");
+  eq((await one(db, `select save_expense(1, $1, 1, $2::jsonb, $3::text[], 'w') as r`, [pid, rows, cats])).r, null, "double tap");
+  let failed = false;
+  try { await one(db, `select save_expense(1, $1, 1, $2::jsonb, '{}'::text[], 'w') as r`, [await pending(db), JSON.stringify([{ amount: 100, category: "travel" }])]); } catch { failed = true; }
+  eq(failed, true, "a category that doesn't exist is refused (foreign key)");
+  eq((await one(db, `select count(*)::int n from expenses`)).n, 2, "nothing extra saved");
+});

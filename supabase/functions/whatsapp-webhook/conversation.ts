@@ -22,6 +22,7 @@
 import { forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
+import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import {
   addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
@@ -544,8 +545,8 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     const amount = [target.amount, e0?.amount_paid, e0?.total].find((n) => n != null && said.has(n)) ?? null;
     return await startPayment(user, lang, from, target.customer_words ?? e0?.customer_name ?? null, amount, waId, paras(prefix, still) || "");
   }
-  const later: Partial<Record<string, MsgKey>> = { expense: "label_expense" };
-  if (later[intent]) return await sendText(from, paras(prefix, t(lang, "laterStage", { what: t(lang, later[intent]!), ex: t(lang, "example") }), still), user);
+  // Expenses: their own flow (category checked; a new category only with the owner's yes)
+  if (intent === "expense") return await startExpense(user, lang, from, text, waId, entries, paras(prefix, still) || "");
   if (intent === "setup") return await sendText(from, paras(prefix, t(lang, user.role === "owner" ? "setupHint" : "ownerOnly"), still), user);
 
   const sales = entries.filter((e) => e.entry_type === "sale");
@@ -972,6 +973,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  if (kind === "x") return await handleExpenseChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "y") return await handlePaymentChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "d") {

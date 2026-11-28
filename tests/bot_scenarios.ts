@@ -836,6 +836,40 @@ const scenarios: Scenario[] = [
     c.expect("'Verma ji' has no due", "'koi pending baaki nahi mila. Kiska payment hai?' + Sharma ji to choose", (t, r) => /pending baaki nahi mila/.test(t) && !!r?.choices.some((x) => x.title.startsWith("Sharma ji")));
   }],
 
+  // ---------------- Step 3: expenses ----------------
+  ["EXPENSE two at once, categories, Save", async (c) => {
+    await c.say("200 chai, 500 transport");
+    c.expect("'200 chai, 500 transport'", "'🧾 Kharcha: ₹200 chai (Other), ₹500 transport (Courier / transport), Kul ₹700'; nothing saved yet",
+      (t, r) => /Kharcha/.test(t) && /₹200[^\n]*chai[^\n]*\(Other\)/i.test(t) && /₹500[^\n]*transport[^\n]*\(Courier \/ transport\)/i.test(t) && /Kul: ₹700/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save") && T.expenses.length === 0);
+    await c.tap("✅ Save");
+    c.expect("Save", "2 expenses saved with their categories", () => T.expenses.length === 2 && T.expenses.some((e) => e.category === "courier_transport" && e.amount === 500) && T.expenses.some((e) => e.category === "other" && e.amount === 200));
+    await c.tap("✅ Save", 0);
+    c.expect("Save again", "nothing twice", () => T.expenses.length === 2);
+  }],
+  ["EXPENSE bijli bill; owner's new category asked; staff logs without total", async (c) => {
+    await c.say("bijli bill 1500 diya");
+    c.expect("'bijli bill 1500 diya'", "₹1,500 (Bijli)", has(/₹1,500[^\n]*\(Bijli\)/));
+    await c.tap("✅ Save");
+    await c.say("packing ka saman 650 ka liya, tape aur box");
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Haan")) {
+      c.expect("new category word", "'Nayi kharcha category … banayein?' asked first", has(/Nayi kharcha category/));
+      await c.tap("Haan");
+    }
+    c.expect("packing expense", "₹650 shown for Save", has(/₹650/));
+    await c.tap("✅ Save");
+    c.expect("Save", "saved (new category only with the owner's yes)", () => T.expenses.some((e) => e.amount === 650) && T.expense_categories.every((x) => x.business_id === 1));
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("300 auto, 150 chai");
+    c.expect("staff: two expenses", "shown without the 'Kul' total", (t) => /₹300/.test(t) && /₹150/.test(t) && !/Kul/.test(t));
+    await c.tap("✅ Save");
+    c.expect("staff Save", "saved, paid by Dhruv", () => T.expenses.filter((e) => e.paid_by_user_id === 2).length === 2);
+  }],
+  ["EXPENSE from a bill photo text", async (c) => {
+    await c.say("Electricity bill: Amount payable Rs 2,340 paid today");
+    c.expect("electricity bill text", "₹2,340 (Bijli)", has(/₹2,340[^\n]*\(Bijli\)/));
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");
@@ -1142,7 +1176,7 @@ const scenarios: Scenario[] = [
     await c.say("hi");
     c.expect("'hi'", "'Samajh nahi aaya' + example", has(/Samajh nahi aaya/));
     await c.say("500 courier");
-    c.expect("'500 courier'", "expense: comes in a later stage", has(/jaldi aayegi/));
+    c.expect("'500 courier'", "an expense: '🧾 Kharcha: ₹500 courier (Courier / transport)' for Save", has(/Kharcha[\s\S]*₹500[^\n]*\(Courier \/ transport\)/));
     await c.voiceNote();
     c.expect("broken voice note", "'Voice note khul nahi paya' (asks to resend)", has(/khul nahi paya/));
   }],
