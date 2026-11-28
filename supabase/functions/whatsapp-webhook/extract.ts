@@ -94,6 +94,7 @@ export type QuestionKind =
   | "rate_after_qty"      // quantity changed: keep the rate or keep the total? (conversation.ts)
   | "customer_same"       // the name looks like an existing customer: the same one? (conversation.ts)
   | "variant"             // the item has several variants and none was named ("Kaunsi bottle?")
+  | "payment_all"         // several sales, none with its payment: asked once for all
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?

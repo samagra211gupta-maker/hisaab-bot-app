@@ -518,8 +518,12 @@ export async function findSales(user: User, target: TargetWords, said: Set<numbe
   if (ck) rows = rows.filter((s) => s.customer_name && (customerKey(s.customer_name) === ck || (soundKey(ck).length >= 2 && soundKey(customerKey(s.customer_name)) === soundKey(ck))));
   if (item) rows = rows.filter((s) => s.item_id === item.id);
   if (variant) rows = rows.filter((s) => s.variant_id === variant.id);
-  if (qty != null) rows = rows.filter((s) => s.quantity === qty);
-  if (amount != null) rows = rows.filter((s) => [s.total, s.balance_due, s.amount_paid, s.unit_price].some((v) => v != null && Number(v) === amount));
+  // The numbers may be the NEW values in a correction ("5 bottle the, 4 nahi"): if they match
+  // nothing, search by customer / item alone (a delete still asks "Yeh sale hatani hai?" first)
+  let exact = rows;
+  if (qty != null) exact = exact.filter((s) => s.quantity === qty);
+  if (amount != null) exact = exact.filter((s) => [s.total, s.balance_due, s.amount_paid, s.unit_price].some((v) => v != null && Number(v) === amount));
+  if (exact.length || !(ck || item)) rows = exact;
   return { rows: rows.slice(0, 10), anyCriteria };
 }
 

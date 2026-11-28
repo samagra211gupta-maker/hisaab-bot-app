@@ -310,6 +310,14 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **WhatsApp report (owners):** "📦 Stock ki keemat: ₹… (cost par)" and "🚚 Maal kharida: ₹…". Staff never see cost or value (tested).
 - Quick tests 47 + 13; REPORT scenario 3/3.
 
+## Fix: corrections to a WAITING entry (founder's bug, 28 Nov; deployed 29 Nov)
+- Bug: "Aree galti ho gyi, Pen 10 rup each me sale kiya hai" while a 2-sale entry waited was (1) treated as a new sale ("product + number") and then (2) understood as "correct a saved sale" → "koi saved sale nahi mili".
+- Now: correction words (galti, galat, nahi nahi, matlab, sorry, actually, I mean, … bolna tha) correct the WAITING entry directly, even if the message names a product with a number. Saved sales are searched only when nothing waits or the message clearly points to an earlier saved one ("pichli sale", "purani sale", "kal wali", "saved").
+- "Badla: 10 Pen @ ₹10 = ₹100" is shown whenever a correction changes a value that was already there, then the remaining question or Save/Badlo.
+- Several sales and none with its payment: ONE question "Dono sales ka payment? (Kul ₹X)" [Sab poora mila] [Kuch baaki hai] [Har sale ka alag]. "Kuch baaki hai" / "Har sale ka alag" → sale by sale. (The founder's "Alag-alag batata hoon" is over WhatsApp's 20-character button limit and gendered, so: "Har sale ka alag".)
+- Finding a saved sale: if the numbers in a correction / delete match nothing (they may be the NEW values), the search uses customer + item only (deletes still ask "Yeh sale hatani hai?").
+- Tests: the founder's exact messages + regressions ("nahi nahi 12 bottle the", "sorry, 2500 tha", "nahi nahi dhai hazaar") + a saved-sale correction while another entry waits; full suite 262/262.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

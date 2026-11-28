@@ -30,7 +30,7 @@ import {
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  type BillInfo, type BizInfo, checkSale, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  type BillInfo, type BizInfo, checkSale, hasCorrectionWords, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
   audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
@@ -85,6 +85,7 @@ interface PendingState {
   parked_cancelled?: boolean;   // the user said "Cancel" to saving it
   warnings?: Warning[];         // Stage 4: low stock / unusual rate / loss lines on the confirmation
   replaces_sale_id?: number | null; // Stage 4: this entry corrects a saved sale (replaced on Save)
+  payment_each?: boolean;        // several sales: the payment is asked sale by sale (not "Dono ka payment?")
   voided?: string;              // "before_stage4": an old test entry, never saved
   parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row (-1 = about all of them)
 }
@@ -525,7 +526,7 @@ async function chooseLanguage(user: User, from: string, code: string): Promise<u
 // message really contains a sale; otherwise it stays waiting (an unclear message must
 // never wipe out a waiting sale).
 // voice: the message was a voice note (questions then say "bola", not "likha").
-async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "", replacing: PendingRow | null = null, voice = false) {
+async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "", replacing: PendingRow | null = null, voice = false): Promise<unknown> {
   const lang = langOf(user);
   const items = await loadItems(user);
   if (!items) return await sendText(from, t(lang, "sorry"), user);
@@ -539,6 +540,12 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   const still = replacing ? t(lang, "stillWaiting") : "";
   const said = numbersIn(text);
 
+  // A correction while an entry is WAITING: it is about that entry (unless the message clearly
+  // points to an earlier saved sale)
+  if (intent === "correct_sale" && replacing && !REFERS_SAVED.test(text)) {
+    console.log("Correction while an entry waits: applying it to the waiting entry");
+    return await handleReplyText(user, from, text, waId, replacing, voice, true);
+  }
   // Delete / correct a SAVED sale, in plain words: find it, then confirm (never silently)
   if (intent === "delete_sale" || intent === "correct_sale") {
     if (replacing && intent === "delete_sale") prefix = paras(prefix, still);
@@ -746,22 +753,30 @@ function numberQuestion(o: OpenNumber, saleCount: number): Conflict {
 // HARD RULE: a message that names its own product + quantity is a NEW sale. The waiting
 // entry is cancelled (only if still waiting, and only if the message really is a sale)
 // and the user is told exactly what was cancelled.
-async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string, voice = false) {
+async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string, voice = false): Promise<unknown> {
   return await startNewEntry(user, from, text, waId, "", pending, voice);
 }
 
 // ---------------------------------------------------------------------
 // Typed reply while an entry is waiting
 // ---------------------------------------------------------------------
-async function handleReplyText(user: User, from: string, text: string, waId: string, pending: PendingRow, voice = false) {
+// A message that clearly points to an EARLIER, already saved sale (not the waiting one)
+const REFERS_SAVED = /\b(saved|save (?:ki|kiya|hui|ho gayi) (?:thi|tha)|kal (?:ki|wali|wala|ka) (?:sale|entry)|kal wali|parso|parson wali|pichli sale|pichhli sale|purani sale|pehle wali sale|earlier sale|last sale|yesterday)\b|पिछली सेल|पुरानी सेल|कल वाली/iu;
+
+// forceCorrection: the message corrects THIS waiting entry (never a new sale or a saved sale)
+async function handleReplyText(user: User, from: string, text: string, waId: string, pending: PendingRow, voice = false, forceCorrection = false): Promise<unknown> {
   const lang = langOf(user);
   const state = pending.extracted_json;
   const word = normalize(text);
   const qk = state.question?.kind;
   const asked0 = state.asked?.kind;
 
-  // FIRST, at any question: a message with its own product + quantity is a new sale
-  if (mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
+  // A correction of the waiting entry ("Aree galti ho gyi, Pen 10 rup each", "nahi nahi 12 bottle the",
+  // "sorry, 2500 tha"): applied to it directly, even if it names a product with a number
+  const correcting = forceCorrection || (hasCorrectionWords(text) && !REFERS_SAVED.test(text));
+
+  // FIRST, at any question: a message with its own product + quantity is a new sale (not a correction)
+  if (!correcting && mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
     return await replaceWithNewSale(user, from, pending, text, waId, voice);
   }
 
@@ -785,6 +800,11 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     if (asked0 === "variant_name") {
       return await sendText(from, t(lang, "variantNotFound", { words: data(text.slice(0, 40)), item: data(state.sales[idx]?.item_name ?? ""), names: data(vs.map((x) => x.name).join(", ")) }), user);
     }
+  }
+
+  // Typed answer to "Dono ka payment?"
+  if (qk === "payment_all" && /^(sab|sabka|sab ka|dono|dono ka|poora|pura|all|full|sab poora|sab pura)\b/iu.test(word) && !/baaki|baki|nahi/i.test(word)) {
+    return await resolvePaymentAll(user, from, pending, true, text, waId, await loadItems(user) ?? []);
   }
 
   // Typed "haan" / "nahi" to "Sharma ji (pehle wale)?"
@@ -883,7 +903,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   // a quantity that the user really typed): cancel the waiting entry, start fresh
   const alone = result.messageAlone;
   const aloneIsSale = !!alone.item_words && alone.quantity != null && numbersIn(text).has(alone.quantity);
-  if (result.relation === "new" || aloneIsSale) return await replaceWithNewSale(user, from, pending, text, waId, voice);
+  if (!correcting && (result.relation === "new" || aloneIsSale)) return await replaceWithNewSale(user, from, pending, text, waId, voice);
 
   const sales = result.entries.filter((e) => e.entry_type === "sale");
   if (sales.length === 0) {
@@ -897,7 +917,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   const guarded = dropTakenBack(guardCorrection(state.entries, sales, text), text, back);
   //  b. a complete sale on its own (product + quantity + amount typed in this reply), or a
   //     different product AND quantity, is a separate new sale, not an edit
-  if (looksLikeNewSale(state.entries, guarded) || isWholeSale(text, sales)) {
+  if (!correcting && (looksLikeNewSale(state.entries, guarded) || isWholeSale(text, sales))) {
     console.log("Correction changed product and quantity: treating as a new sale");
     return await replaceWithNewSale(user, from, pending, text, waId, voice);
   }
@@ -1032,6 +1052,8 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   const items = await loadItems(user);
   if (!items) return await sendText(from, t(lang, "sorry"), user);
+  // "Dono ka payment?": all fully paid, or ask sale by sale
+  if (kind === "p" && idxStr === "all") return await resolvePaymentAll(user, from, pending, value === "full", null, null, items);
   const entries = clone(state.entries);
   if (!entries[idx]) return await sendText(from, t(lang, "sorry"), user);
 
@@ -1138,7 +1160,7 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
 // ---------------------------------------------------------------------
 // Check the entries, store a new waiting row, and show the next step
 // ---------------------------------------------------------------------
-type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids" | "replaces_sale_id"> &
+type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids" | "replaces_sale_id" | "payment_each"> &
   { conflict?: Conflict | null; open_numbers?: OpenNumber[] }; // open_numbers left out = keep the previous row's
 
 // Returns "race" if the previous row was no longer waiting (saved or changed by a
@@ -1179,6 +1201,12 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   let question: Conflict | null = conflict ?? fromCheck(basic) ??
     (open.length ? numberQuestion(open[0], base.entries.length) : null) ?? fromCheck(checks.findIndex((c) => c.question));
 
+  // Several sales, NONE with its payment: ask ONCE for all ("Dono ka payment?")
+  if (question?.kind === "payment" && !conflict && sales.length > 1 && !base.payment_each &&
+      checks.every((c) => c.question?.kind === "payment")) {
+    question = { index: 0, kind: "payment_all", key: "q_payment_all", params: { n: sales.length, total: rupees(sales.reduce((a, x) => a + (x.total ?? 0), 0)) } };
+  }
+
   // Stage 4: nothing missing -> is the customer an existing one with another spelling?
   // ("Sharmaji" / "sharma" vs "Sharma ji": never two customers for one person)
   if (!question && base.entries.some((e, i) => sales[i].customer_name && e.customer_checked !== sales[i].customer_name)) {
@@ -1201,7 +1229,11 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   const warnings = question ? [] : await saleWarnings(user, sales, items);
 
   // After an edit, first show what changed: "Badla: 4 Bottle @ ₹200 = ₹800"
-  const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm");
+  // ...also whenever a value that was already there changed (a correction at any question)
+  const prevSales = previous?.extracted_json.sales ?? [];
+  const changedExisting = sales.some((s, i) => prevSales[i] && (["item_name", "quantity", "unit_price", "total", "customer_name"] as const)
+    .some((f) => prevSales[i][f] != null && s[f] != null && s[f] !== prevSales[i][f]));
+  const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm" || changedExisting);
   if (wasEdit) {
     const before = previous!.extracted_json.sales ?? [];
     const changed = sales.filter((s, i) => JSON.stringify(s) !== JSON.stringify(before[i]));
@@ -1269,7 +1301,7 @@ function stepText(lang: Lang, state: PendingState, items: Item[], typedFooter = 
     const footer = typedFooter ? t(lang, state.sales.length > 1 ? "footerTypedMulti" : "footerTyped") : t(lang, "footerButtons");
     return confirmationText(lang, state.sales, footer, (state.warnings ?? []).map((w) => t(lang, w.key, w.params)));
   }
-  const label = state.sales.length > 1 && q.key !== "askProduct" ? t(lang, "saleNo", { n: q.index + 1 }) : "";
+  const label = state.sales.length > 1 && q.key !== "askProduct" && q.kind !== "payment_all" ? t(lang, "saleNo", { n: q.index + 1 }) : "";
   return cat(label, questionText(lang, q, items, state.sales));
 }
 
@@ -1322,6 +1354,14 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
       btn(`c:${rowId}:${q.index}:same`, "btnSameCustomer", { name: data(String(q.match_name ?? "").slice(0, 14)) }),
       btn(`c:${rowId}:${q.index}:new`, "btnNewCustomer"),
     ], user, lines(body, t(lang, "fbYesNo")), more);
+  }
+
+  if (q.kind === "payment_all") {
+    return await sendButtons(from, body, [
+      btn(`p:${rowId}:all:full`, "btnAllPaid"),
+      btn(`p:${rowId}:all:part`, "btnPaidPart"),
+      btn(`p:${rowId}:all:each`, "btnEachSeparately"),
+    ], user, lines(body, t(lang, "fbPaymentAll")), more);
   }
 
   if (q.kind === "payment") {
@@ -1407,6 +1447,15 @@ async function confirm(user: User, from: string, pending: PendingRow) {
   if (r.status === "error") return await sendText(from, t(lang, "pendingSaveFailed"), user);
   const summary = state.sales.map((s) => saleLine(lang, s)).join("\n\n");
   await sendText(from, paras(t(lang, "confirmed", { summary, stock: r.stock }), state.replaces_sale_id ? t(lang, "fixReplaced") : ""), user);
+}
+
+// "Dono ka payment?": [Sab poora mila] -> every sale fully paid; otherwise ask sale by sale
+async function resolvePaymentAll(user: User, from: string, pending: PendingRow, allFull: boolean, text: string | null, waId: string | null, items: Item[]) {
+  const state = pending.extracted_json;
+  if (state.question?.kind !== "payment_all") return await sendText(from, t(langOf(user), "oldButtonShort"), user);
+  const entries = clone(state.entries);
+  if (allFull) for (const e of entries) { e.fully_paid = true; e.due_date = null; userGavePayment(e); }
+  return await present(user, from, { ...withReply(state, entries, text ?? `[payment all ${allFull ? "full" : "each"}]`, waId), payment_each: !allFull }, pending, items);
 }
 
 // "Sharma ji (pehle wale)?": same -> the existing spelling; new -> keep the new name
@@ -1661,6 +1710,7 @@ function withReply(state: PendingState, entries: RawEntry[], reply: string, waId
     replies: [...state.replies, reply],
     source_message_ids: waId ? [...state.source_message_ids, waId] : state.source_message_ids,
     ...(state.replaces_sale_id ? { replaces_sale_id: state.replaces_sale_id } : {}),
+    ...(state.payment_each ? { payment_each: true } : {}),
   };
 }
 

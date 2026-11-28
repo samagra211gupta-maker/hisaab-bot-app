@@ -470,6 +470,14 @@ const M = {
     english: (p) => `Rate ${p.rate} × ${p.qty} = ${p.calc}, but you said the total is ${p.total}. What is the correct total?`,
     hindi: (p) => `रेट ${p.rate} × ${p.qty} = ${p.calc} होता है, पर टोटल ${p.total} बोला। सही टोटल कितना है?`,
   },
+  q_payment_all: {
+    hinglish: (p) => `${p.n === 2 ? "Dono" : `Sabhi ${p.n}`} sales ka payment? (Kul ${p.total})`,
+    english: (p) => `Payment for ${p.n === 2 ? "both" : `all ${p.n}`} sales? (Total ${p.total})`,
+    hindi: (p) => `${p.n === 2 ? "दोनों" : `सभी ${p.n}`} सेल का पेमेंट? (कुल ${p.total})`,
+  },
+  btnAllPaid: { hinglish: () => "Sab poora mila", english: () => "All fully paid", hindi: () => "सब पूरा मिला" },
+  btnEachSeparately: { hinglish: () => "Har sale ka alag", english: () => "Each separately", hindi: () => "हर सेल का अलग" },
+  fbPaymentAll: { hinglish: () => '("sab poora" ya har sale ka likhiye)', english: () => '(Type "all full", or each sale\'s payment)', hindi: () => '("सब पूरा" या हर सेल का लिखिए)' },
   q_payment: {
     hinglish: (p) => `${p.total} mein se kitna payment mila?`,
     english: (p) => `Of ${p.total}, how much was paid?`,

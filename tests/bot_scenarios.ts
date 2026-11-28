@@ -904,6 +904,42 @@ const scenarios: Scenario[] = [
     c.expect("staff: 'aaj ka hisaab batao'", "sales + stock only: no collection, expenses, profit, cost", (t) => /Sale: ₹4,650/.test(t) && /Kam stock/.test(t) && !/Paisa aaya|Kharcha|Munafa|net cash|Bina save|keemat|Maal kharida|cost/i.test(t));
   }],
 
+  // ---------------- Corrections to a WAITING entry (bug 28 Nov) + one payment question ----------------
+  ["WAITING founder's exact: 'Aree galti ho gyi, Pen 10 rup each' fixes the waiting entry", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say("Bottle 2 pc 120 each / Pen 10pc 1 rup each");
+    c.expect("'Bottle 2 pc 120 each / Pen 10pc 1 rup each'", "ONE question for both: 'Dono sales ka payment?' [Sab poora mila] [Kuch baaki hai] [Har sale ka alag]",
+      (t, r) => /Dono sales ka payment/.test(t) && ["Sab poora mila", "Kuch baaki hai", "Har sale ka alag"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    await c.say("Aree galti ho gyi, Pen 10 rup each me sale kiya hai");
+    c.expect("'Aree galti ho gyi, Pen 10 rup each me sale kiya hai'", "applied to the WAITING entry: 'Badla: 10 Pen @ ₹10 = ₹100', the payment question again; no saved-sale search",
+      (t, r) => /Badla: 10 Pen @ ₹10 = ₹100/.test(t) && !/saved sale|Saved sale/.test(t) && /Dono sales ka payment/.test(t) && !!r?.choices.some((x) => x.title === "Sab poora mila"));
+    await c.tap("Sab poora mila");
+    c.expect("tap 'Sab poora mila'", "both: 2 Bottle @ ₹120 = ₹240 and 10 Pen @ ₹10 = ₹100, poora mila", all(has(/2 Bottle @ ₹120/), has(/10 Pen @ ₹10/), has(/poora mila/), has(/Save/)));
+    await c.tap("✅ Save");
+    c.expect("Save", "2 sales saved", () => T.sales.length === 2 && T.sales.some((x) => x.item_id === 6 && x.unit_price === 10));
+  }],
+  ["WAITING 'Kuch baaki hai' on the one payment question -> asked sale by sale", async (c) => {
+    await c.say("2 bottle 400, 5 keychain 250");
+    await c.tap("Kuch baaki hai");
+    c.expect("tap 'Kuch baaki hai'", "then sale by sale: 'Sale 1: ₹400 mein se kitna payment mila?'", (t, r) => /Sale 1/.test(t) && c.isPaymentQuestion(t, r));
+  }],
+  ["WAITING regressions: 'nahi nahi 12 bottle the', 'sorry, 2500 tha'", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    await c.say("nahi nahi 12 bottle the");
+    c.expect("'nahi nahi 12 bottle the' (waiting at Save)", "applied: 12 Bottle (rate question or Badla), not a new sale, nothing cancelled",
+      (t) => /12 Bottle|Quantity 12/.test(t) && !/cancel kar di|Pichli entry/.test(t));
+    await c.say("10 bottle 2000");
+    await c.say("sorry, 2500 tha");
+    c.expect("'sorry, 2500 tha' (waiting at payment)", "'Badla: 10 Bottle @ ₹250 = ₹2,500' + payment question", (t, r) => /Badla: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
+  }],
+  ["WAITING but the message is about an earlier SAVED sale -> saved-sale search", async (c) => {
+    await c.say("4 bottle 800 poora paid Verma ji");
+    await c.tap("✅ Save");
+    await c.say("5 keychain 250");
+    await c.say("pichli sale galat thi, Verma ji wali mein 5 bottle the");
+    c.expect("'pichli sale galat thi, Verma ji wali mein 5 bottle the'", "the saved Verma ji sale is opened for changing", has(/Saved sale badal rahe hain/));
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");
