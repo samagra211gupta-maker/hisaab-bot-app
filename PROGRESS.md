@@ -195,6 +195,9 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
 - **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.
 
+## Notes for Stage 7 (reports)
+- **Unsaved entries in the owner's daily report (founder, 28 Nov):** list every entry left unsaved that day: set aside and never saved, cancelled because unfinished, or expired after 24 h. Show who sent it and the sale line.
+
 ## Later (after Stage 4)
 
 - **Discount as a proper field:** e.g. "10 bottle 2000, 300 discount". Today the bot asks "300 kya hai: quantity, rate ya payment?" because there is no discount field. Plan: `sales.discount` (rupees), extraction + a "Discount" option in the Badlo menu and the number question, total after discount used for dues and profit (profit = (unit_price × qty − discount) − cost × qty).
