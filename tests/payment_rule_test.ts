@@ -1,7 +1,7 @@
 // tests/payment_rule_test.ts: "poora" together with a smaller amount must be ASKED, never picked
 // (no Gemini: Gemini's possible readings are written out by hand).
 // Run: ./tests/run-quick-tests.sh
-import { checkSale, guardCorrection, keepStatedNumbers, type RawEntry } from "../supabase/functions/whatsapp-webhook/extract.ts";
+import { checkSale, dropTakenBack, guardCorrection, keepStatedNumbers, type RawEntry } from "../supabase/functions/whatsapp-webhook/extract.ts";
 
 const ITEMS = [{ id: 3, name: "Bottle", category: "bottle" }];
 const raw = (p: Partial<RawEntry>) => ({
@@ -32,4 +32,36 @@ Deno.test("a reply: plain 'poora' settles it; 'poora 300' in the reply itself is
   eq(checkSale(plain, ITEMS, "owner_direct").question?.kind ?? "none", "none", "reply 'poora'");
   const mixed = guardCorrection(before, [raw({ amount_paid: 300, fully_paid: true })], "poora mila 300")[0];
   eq(checkSale(mixed, ITEMS, "owner_direct").question?.kind, "full_or_part", "reply 'poora mila 300'");
+});
+
+// ---------- 28 Nov photo-test lines (founder) ----------
+const ITEMS2 = [...ITEMS, { id: 4, name: "Keychain", category: "keychain" }];
+const run = (text: string, gemini: Partial<RawEntry>) => checkSale(keepStatedNumbers([raw(gemini)], text)[0], ITEMS2, "owner_direct", true);
+
+Deno.test("'20 keychain 500 paid 500 baaki': total = paid + baaki = ₹1,000, worked out in code", () => {
+  const r = run("20 keychain 500 paid 500 baaki", { item_words: "keychain", item_candidates: ["Keychain"], quantity: 20, total: null, amount_paid: 500, fully_paid: false, balance: 500 });
+  eq(r.sale.total, 1000, "total"); eq(r.sale.unit_price, 50, "rate"); eq(r.sale.amount_paid, 500, "paid"); eq(r.sale.balance_due, 500, "baaki");
+  eq(r.question?.kind, "customer", "next question (whose due?), not 'was ₹500 the total?'");
+});
+Deno.test("'30 pen 2000 advance': ₹2,000 is a PART payment; only the rate/total is asked", () => {
+  // Gemini may even call it the total: code knows "advance" is never the total
+  for (const g of [{ amount_paid: 2000, fully_paid: false }, { total: 2000, amount_paid: 2000, fully_paid: true }, { total: 2000 }]) {
+    const r = run("30 keychain 2000 advance", { item_words: "keychain", item_candidates: ["Keychain"], quantity: 30, total: null, ...g });
+    eq(r.question?.kind, "price", `reading ${JSON.stringify(g)}: question`);
+    eq(r.sale.amount_paid, 2000, `reading ${JSON.stringify(g)}: paid`);
+  }
+  for (const w of ["token", "booking amount", "pehle diye", "एडवांस"]) {
+    eq(run(`30 keychain 2000 ${w}`, { item_words: "keychain", item_candidates: ["Keychain"], quantity: 30, total: null, amount_paid: 2000, fully_paid: false }).question?.kind, "price", w);
+  }
+});
+Deno.test("baaki only: paid = total - baaki; numbers that don't add up are asked", () => {
+  const r = run("10 bottle 2000, 500 baaki, Sharma ji", { total: 2000, balance: 500, customer_name: "Sharma ji" });
+  eq(r.sale.amount_paid, 1500, "paid"); eq(r.question, null, "no question");
+  eq(run("10 bottle 2000, 1500 mila 300 baaki", { total: 2000, amount_paid: 1500, fully_paid: false, balance: 300 }).question?.kind, "balance_mismatch", "1500 + 300 ≠ 2000");
+  eq(run("10 bottle 2000, 2500 baaki", { total: 2000, balance: 2500 }).question?.kind, "balance_mismatch", "baaki more than the total");
+});
+Deno.test("a number taken back is removed from the note too", () => {
+  const e = raw({ amount_paid: 2000, fully_paid: true, notes: "300 discount" });
+  eq(dropTakenBack([e], "300 galti se likha", [300])[0].notes, null, "'300 discount'");
+  eq(dropTakenBack([raw({ notes: "red colour, 300 discount" })], "300 galti se likha", [300])[0].notes, "red colour", "other note kept");
 });

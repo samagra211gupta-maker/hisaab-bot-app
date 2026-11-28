@@ -80,6 +80,11 @@ Phone numbers are added directly to the database and never written into code or 
   - Number questions say "bola" for voice notes, "likha" for typed text.
   - Tests: the founder's exact transcripts (fixed-transcript voice notes) + real-audio versions; 97/97 real-Gemini + 20/20 quick.
   - **Rule added 28 Nov (founder):** "poora" together with a smaller amount in the same message is ASKED: "Poora ₹2,000 mila, ya sirf ₹300?" [Poora ₹2,000] [Sirf ₹300]. Decided in code (whatever Gemini picks); a plain "poora" reply settles it. Deployed after quick 26/26 + real-Gemini 112/112.
+  - **Payment fixes from the 28 Nov photo test (deployed after quick 30/30 + real-Gemini 120/120):**
+    - "500 paid 500 baaki": a new `balance` field (only a stated number). Code works out total = paid + baaki; "2000 total, 500 baaki" gives paid = 2000 − 500. If total, paid and baaki don't add up (or baaki > total), it asks "Poori sale kitne ki thi?".
+    - "advance", "token", "booking amount", "pehle diye" (एडवांस, टोकन, बयाना) = a PART payment. Code sets it as received, never as the total (even if Gemini says so), and asks only the rate/total.
+    - The 2-in-1 question "₹X poora total tha (aur poora mila)?" became one question: "5 Keychain: ₹500 mil gaye. Kya poori sale ₹500 ki thi?"
+    - A taken-back number is also removed from the note ("300 discount" disappears after "300 galti se likha").
 - Step 3.5 ✅ deployed 28 Nov (merged with the 3.4 fixes; full suite 106/106 real-Gemini + 22/22 quick): photos of a register page, bill or note.
   - The photo is downloaded, Gemini copies the writing exactly (digits stay digits, Hindi stays Devanagari, nothing calculated), a caption is added, and the bot replies "📷 Maine padha: …". The text then goes through the typed-text path (all hard rules). Several sales on one page become one multi-sale confirmation. A photo with no readable writing gets "padh nahi paya" (Gemini returned clear=false; nothing was made up).
   - Dates on a page ("28/11", "28-11-2026") are dates, not amounts (no "28 kya hai?"). The sale date is worked out in code as the most recent such date, never in the future; when it isn't today it shows as "(27 Nov ki sale)". `sale_date` is ready for Stage 4.
@@ -137,6 +142,10 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - The free test number allows only 5 recipients in total, so real multi-business use needs a production number (or one per business).
 - Message templates are approved per WhatsApp Business Account (and per language), so each business's own number needs its own templates.
 
+
+## Notes for Stage 4
+
+- **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.
 
 ## Later (after Stage 4)
 

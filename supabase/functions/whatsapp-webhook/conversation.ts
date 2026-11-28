@@ -106,7 +106,7 @@ const LANG_NAMES: Record<string, Lang> = {
 };
 
 // Questions where a plain number is the answer (handled in code, no AI)
-const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid"];
+const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid", "balance_mismatch"];
 
 // The Badlo menu (no numbered-looking examples, so "4" can't be mistaken for option 4)
 const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
@@ -444,6 +444,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     const total = state.sales[idx]?.total;
     if (state.asked.kind === "quantity") e.quantity = Math.round(num);
     else if (state.asked.kind === "total_mismatch") { e.total = num; e.unit_price = null; }
+    else if (state.asked.kind === "balance_mismatch") { e.total = num; e.unit_price = null; e.balance = null; } // the real total
     else if (state.asked.kind === "payment_amount" && total != null && num === total) {
       // Contradiction: "Kuch baaki hai" was tapped, but the full total was typed. Ask.
       return await present(user, from, {
@@ -1059,6 +1060,8 @@ function withReply(state: PendingState, entries: RawEntry[], reply: string, waId
 function userGavePayment(e: RawEntry) {
   e.payment_stated = true;
   e.full_word_conflict = false; // the user has just said which one is true
+  e.balance = null;              // an older "500 baaki" no longer applies
+  e.advance = false;
   e.paid_for_total = null; // re-locked to the total in present()
 }
 

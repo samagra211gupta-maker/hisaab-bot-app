@@ -30,9 +30,11 @@ export interface RawEntry {
   total: number | null;
   amount_paid: number | null;
   fully_paid: boolean | null;   // "poora mila": paid amount always equals the total
+  balance?: number | null;      // rupees still owed, only if a number was said ("500 baaki")
   // Set ONLY by our code, never by Gemini (not in the schema):
   payment_stated?: boolean;       // the payment info came from the user (payment words / button / answer)
   paid_for_total?: number | null; // the total the user's payment info was given for
+  advance?: boolean;              // "advance"/"token"/"booking amount": the paid amount is a PART payment
   full_word_conflict?: boolean;   // "poora" AND an amount in the same message: asked if the amount < total
   due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
   due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
@@ -73,6 +75,7 @@ export type QuestionKind =
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
+  | "balance_mismatch"    // total, paid and baaki were all said, but they don't add up
   | "number_which"        // a typed number wasn't used: quantity, rate or payment?
   | "unused_number";      // same, when there are several sales (typed answer)
 // key + params: the message (messages.ts) that asks it, shown in the user's language
@@ -87,7 +90,7 @@ export interface Question {
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
   "entry_type", "item_words", "item_candidates", "quantity", "unit_price", "total", "amount_paid",
-  "fully_paid", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
+  "fully_paid", "balance", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
 const TAKEN_BACK = {
@@ -134,6 +137,7 @@ const entrySchema = (items: Item[]) => ({
     total: { type: "NUMBER", nullable: true, description: "Total rupees, only if stated" },
     amount_paid: { type: "NUMBER", nullable: true, description: "Rupees received now" },
   fully_paid: { type: "BOOLEAN", nullable: true, description: "true if the message says the full amount was paid" },
+    balance: { type: "NUMBER", nullable: true, description: "Rupees still owed, ONLY if a number is stated for it ('500 baaki')" },
     due_day: { type: "INTEGER", nullable: true, description: "Day of month as said, e.g. 30 for '30 tarikh'" },
     due_month: { type: "INTEGER", nullable: true, description: "Month 1-12, ONLY if a month was said" },
     due_in_days: { type: "INTEGER", nullable: true, description: "kal=1, parson=2, 'X din baad'=X, 'ek hafte'=7" },
@@ -193,6 +197,9 @@ Rules:
   amount, fully_paid = false. If payment is not mentioned at all, amount_paid = null and fully_paid = null.
   NEVER assume payment: a plain amount ("10 bottle 2000") is the total, NOT a payment. Only payment words
   (paid, poora, mila, diya, cash, advance, udhaar, baaki, पेमेंट, मिला, पूरा, नकद, उधार…) set these fields.
+- balance = the amount still owed, ONLY if a number is said for it ("500 baaki" -> 500), else null.
+  Do not calculate it. "advance", "token", "booking amount", "pehle diye" = a PART payment received now:
+  amount_paid = that amount, fully_paid = false, and it is NOT the total.
 - "baaki", "udhaar", "due" mean money still owed. For WHEN it will be paid, give only what was said:
   due_day = the day number ("30 tarikh" -> 30), due_month = the month number only if a month was said
   ("5 December" -> 12), due_in_days for "kal" (1), "parson" (2), "X din baad" (X), "ek hafte mein" (7).
@@ -389,8 +396,8 @@ product words and the quantity that the message itself states (null for anything
 // ---------- "Never invent a number" guards (no AI here) ----------
 // Every number we keep must appear in what the user actually typed.
 
-const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid"] as const;
-const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid",
+const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid", "balance"] as const;
+const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance",
   "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "notes"] as const;
 
 // All numbers in a text: "2,000" -> 2000, "5k" -> 5000, "1.5 lakh" -> 150000, Devanagari digits,
@@ -427,10 +434,13 @@ export function datesIn(text: string): { day: number; month: number }[] {
 // Words that state a payment status. Without one of these, payment is never assumed.
 const PAYMENT_WORDS_RE = new RegExp(
   "(\\b(paid|pay|payment|poora|pura|poore|pure|full|fully|mila|mile|mil|diya|diye|di|cash|nakad|advance|" +
-  "received|aaya|aa gaya|aagaya|upi|gpay|phonepe|paytm|online|udhaar|udhar|baaki|baki|credit|due)\\b)" +
-  "|पेमेंट|भुगतान|पूरा|पूरे|मिला|मिले|मिल|दिया|दिए|नकद|कैश|एडवांस|उधार|बाकी|बाक़ी",
+  "received|aaya|aa gaya|aagaya|upi|gpay|phonepe|paytm|online|udhaar|udhar|baaki|baki|credit|due|token|booking|bayana)\\b)" +
+  "|पेमेंट|भुगतान|पूरा|पूरे|मिला|मिले|मिल|दिया|दिए|नकद|कैश|एडवांस|उधार|बाकी|बाक़ी|टोकन|बुकिंग|बयाना",
   "iu",
 );
+// Words that say the amount paid is only a PART payment (an advance)
+const ADVANCE_RE = /\b(advance|adv|token|booking|bayana|pehle diye|pehle diya|pehle de diye|pahle diye)\b|एडवांस|टोकन|बुकिंग|बयाना|पहले दिए|पहले दिये/iu;
+
 // Words that say "fully paid"
 const FULL_PAID_RE = /\b(poora|pura|poore|pure|full|fully|sab mil gaya|sab mila)\b|पूरा|पूरे|पूरी/iu;
 // HARD RULE helper: the message says "poora" AND gives a paid amount itself. If that amount is
@@ -521,6 +531,15 @@ export function dropTakenBack(entries: RawEntry[], text: string, takenBack: numb
       console.log(`Dropped taken-back ${f}=${v}`);
       c[f] = null;
     }
+    // ...and from the note: the part of the note with that number goes ("300 discount" -> no note)
+    if (c.notes) {
+      const parts = c.notes.split(/\s*(?:[,;]|\baur\b|\band\b|और)\s*/iu).filter(Boolean);
+      const kept = parts.filter((p) => !takenBack.some((n) => numbersIn(p).has(n)));
+      if (kept.length !== parts.length) {
+        console.log(`Removed taken-back number from the note: "${c.notes}"`);
+        c.notes = kept.join(", ") || null;
+      }
+    }
     return c;
   });
 }
@@ -564,17 +583,27 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
         c[f] = null;
       }
     }
-    if (!paymentStated && (c.amount_paid != null || c.fully_paid != null)) {
-      console.log(`Dropped assumed payment (amount_paid=${c.amount_paid}, fully_paid=${c.fully_paid}): no payment words`);
+    if (!paymentStated && (c.amount_paid != null || c.fully_paid != null || c.balance != null)) {
+      console.log(`Dropped assumed payment (amount_paid=${c.amount_paid}, fully_paid=${c.fully_paid}, balance=${c.balance}): no payment words`);
       c.amount_paid = null;
       c.fully_paid = null;
+      c.balance = null;
+    }
+    // "2000 advance": a PART payment, never the total (even if Gemini also put it in total)
+    c.advance = paymentStated && ADVANCE_RE.test(text) && (c.amount_paid != null || c.total != null);
+    if (c.advance) {
+      const amount = c.amount_paid ?? c.total!;
+      const saidOnce = numberGroups(text).filter((g) => g.values.includes(amount)).length === 1;
+      if (c.total === amount && saidOnce) c.total = null;
+      c.amount_paid = amount;
+      c.fully_paid = false;
     }
     // "udhaar" / "nahi mila" with no amount = nothing received now (the user's own words)
     if (paymentStated && c.amount_paid == null && !c.fully_paid && NOTHING_PAID_RE.test(text)) {
       c.amount_paid = 0;
       c.fully_paid = false;
     }
-    c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null);
+    c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null || c.balance != null);
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
     c.full_word_conflict = paymentStated && fullWordConflict(text, c);
     // A due day must be a number the user said, like every other number
@@ -614,6 +643,8 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       }
       c.amount_paid = o.amount_paid;
       c.fully_paid = o.fully_paid;
+      c.balance = o.balance ?? null;
+      c.advance = o.advance ?? false;
       c.payment_stated = o.payment_stated ?? false;
       c.paid_for_total = o.paid_for_total ?? null; // still tied to the old total
       c.full_word_conflict = o.full_word_conflict ?? false;
@@ -623,7 +654,11 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
         c.amount_paid = 0;
         c.fully_paid = false;
       }
-      c.payment_stated = c.amount_paid != null || c.fully_paid != null;
+      // A new payment statement replaces an old "baaki" amount unless this reply gives one
+      if (c.balance === o.balance && !numbersIn(reply).has(c.balance as number)) c.balance = null;
+      c.advance = ADVANCE_RE.test(reply) ? c.amount_paid != null : (o.advance ?? false) && c.amount_paid === o.amount_paid;
+      if (c.advance) c.fully_paid = false;
+      c.payment_stated = c.amount_paid != null || c.fully_paid != null || c.balance != null;
       c.paid_for_total = null; // the user spoke about payment now: re-lock to the new total
       // Only if THIS reply says "poora" and gives the amount itself (a plain "poora" answer is clear)
       c.full_word_conflict = fullWordConflict(reply, c as unknown as RawEntry);
@@ -724,6 +759,11 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   let unit = raw.unit_price;
   let total = raw.total;
 
+  // "500 paid, 500 baaki": the total is paid + baaki (worked out in code, not asked)
+  const said = raw.payment_stated === true;
+  if (said && !raw.fully_paid && total == null && unit == null && raw.amount_paid != null && raw.balance != null) {
+    total = round2(raw.amount_paid + raw.balance);
+  }
   // Fill the missing one of rate / total
   if (qty && qty > 0) {
     if (total == null && unit != null) total = round2(unit * qty);
@@ -734,7 +774,12 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   // user (payment_stated) AND was given for this same total. Otherwise it is ignored and
   // the payment question (with buttons) is asked, whatever Gemini or other code produced.
   const paymentKnown = paymentIsStated(raw, total);
-  const paid = !paymentKnown ? null : raw.fully_paid && total != null ? total : raw.amount_paid;
+  // "2000 total, 500 baaki" (no paid amount said): paid = total - baaki
+  const fromBalance = raw.amount_paid == null && raw.balance != null && total != null ? round2(total - raw.balance) : null;
+  const paid = !paymentKnown ? null : raw.fully_paid && total != null ? total : raw.amount_paid ?? fromBalance;
+  // Total, paid and baaki all said, but they don't add up (or baaki is more than the total): ask
+  const balanceWrong = paymentKnown && !raw.fully_paid && raw.balance != null && total != null && paid != null &&
+    (round2(paid + raw.balance) !== total || paid < 0);
   const balance = total != null && paid != null ? round2(total - paid) : null;
 
   const sale: Sale = {
@@ -762,12 +807,15 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   else if (!item && options.length > 1) question = q("item", "q_item_choice", {}, options);
   else if (!item) question = q("item", "q_item_unknown", { words: raw.item_words ?? "", owner: isOwner ? 1 : 0 }, items);
   else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
-  else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid) {
-    question = q("paid_is_total", "q_paid_is_total", { amount: rupees(raw.amount_paid) });
+  else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid && !raw.advance) {
+    question = q("paid_is_total", "q_paid_is_total", { qty, item: item.name, amount: rupees(raw.amount_paid) });
   } else if (unit == null && total == null) question = q("price", "q_price", { qty, item: item.name });
   else if (raw.unit_price != null && raw.total != null && round2(raw.unit_price * qty) !== round2(raw.total)) {
     question = q("total_mismatch", "q_total_mismatch",
       { rate: rupees(raw.unit_price), qty, calc: rupees(raw.unit_price * qty), total: rupees(raw.total) });
+  } else if (balanceWrong) {
+    question = q("balance_mismatch", "q_balance_mismatch",
+      { total: rupees(total!), paid: rupees(Math.max(paid!, 0)), balance: rupees(raw.balance!) });
   } else if (paid == null) question = q("payment", "q_payment", { total: rupees(total!) });
   else if (raw.full_word_conflict && raw.amount_paid != null && raw.amount_paid < total!) {
     // "poora" AND a smaller amount: never pick one, ask
