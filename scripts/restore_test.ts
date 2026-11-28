@@ -81,13 +81,15 @@ await db.exec(`insert into public.messages_log(direction, type, body) values ('i
 const { rows: [m] } = await db.query<{ id: number; max: number }>(`select (select id from public.messages_log where body = 'after restore') as id, (select max(id) from public.messages_log where body is distinct from 'after restore') as max`);
 ok(m.id > m.max, "new rows after a restore get new ids (counters restored)");
 
-// ---- 3: switch-over rehearsal + undo ----
-for (const finalStep of [false, true]) {
+// ---- 3: switch-over rehearsal + undo (only for backups taken BEFORE the switch-over) ----
+const alreadySwitched = liveMigrations.some((v) => v.startsWith("20261129000001"));
+if (alreadySwitched) console.log("(backup taken after the multi-business switch-over: switch-over rehearsal skipped)");
+for (const finalStep of alreadySwitched ? [] : [false, true]) {
   const label = finalStep ? "after steps 1-3 (incl. drop defaults)" : "after step 1 (migration only)";
   const s = await freshDb();
   await s.exec(read(`${dir}/restore.sql`));
   await s.exec(read(`${root}supabase/migrations/20261129000001_multi_business.sql`));
-  if (finalStep) await s.exec(read(`${root}supabase/later/20261129000002_multi_business_drop_defaults.sql`));
+  if (finalStep) await s.exec(read(`${root}supabase/migrations/20261129000002_multi_business_drop_defaults.sql`));
   ok(schemaDiff(await schemaOf(s), liveSchema).length > 0, `${label}: structure now differs from live (proves the comparison sees changes)`);
   const { rows: [b] } = await s.query<{ n: number }>(`select count(*)::int as n from public.users where business_id <> 1`);
   ok(b.n === 0, `${label}: every existing row belongs to Print Guru (#1)`);
@@ -98,7 +100,7 @@ for (const finalStep of [false, true]) {
   await dataMatchesLive(s, `${label} -> undo: data`);
 }
 // The undo refuses when a second business has data
-{
+if (!alreadySwitched) {
   const s = await freshDb();
   await s.exec(read(`${dir}/restore.sql`));
   await s.exec(read(`${root}supabase/migrations/20261129000001_multi_business.sql`));

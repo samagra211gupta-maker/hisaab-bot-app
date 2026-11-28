@@ -1,5 +1,5 @@
 -- =====================================================================
--- Multi-business, final step. NOT APPLIED YET.
+-- Multi-business, final step (applied with the founder's OK after the phone test, 28 Nov).
 -- Apply ONLY after the multi-business code is deployed (it always sets
 -- business_id itself). Removes the temporary "default 1", so a row without
 -- a business can never be written again.

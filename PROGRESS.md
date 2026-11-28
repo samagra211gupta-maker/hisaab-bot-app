@@ -108,7 +108,7 @@ Phone numbers are added directly to the database and never written into code or 
 - **Hindi style (founder's rule):** simple spoken Hindi, the way shop staff talk. Not formal or Sanskritised. Everyday words, including common English ones written in Devanagari, are fine:
   "पेमेंट मिला?" not "भुगतान प्राप्त हुआ?"; "कितने बेचे?" not "कितनी इकाइयों का विक्रय हुआ?"; "सेव करें" / "बदलो"; "बाकी" not "शेष राशि"; "आइटम", "रेट", "टोटल", "कस्टमर" are fine.
 
-## Multi-business: BUILT 28 Nov on git branch `multi-business`, NOT deployed, migration NOT applied (founder reviews first)
+## Multi-business: ✅ LIVE 28 Nov (all 3 steps applied after the founder's phone test; backup `backups/2026-11-28_1220` taken first, restore test ALL PASSED)
 
 - Migration `supabase/migrations/20261129000001_multi_business.sql`: the businesses table (Print Guru = #1); business_id on all 11 tables (existing rows → 1); item names and expense categories unique per business; composite foreign keys (a row can only point at items/users/sales of its own business); users.default_channel (owner_direct / staff_direct / walk_in) replaces the hard-coded "dhruv_direct"; RLS policies for future logins (token's business_id).
 - **Apply order (one sitting):** (1) the migration: business_id gets a TEMPORARY default of 1, so the live (old) code keeps working; (2) deploy the `multi-business` code; (3) `supabase/later/20261129000002_multi_business_drop_defaults.sql`, which removes the default so no row can ever be written without a business. Step 3's file is kept outside `migrations/` on purpose, so a `db push` can't apply it too early.
