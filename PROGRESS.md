@@ -275,7 +275,7 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Also: when "poora" comes with a larger amount and Gemini makes total = paid, the total is left open (asked), never picked.
 - Full suite 253/254 (1 test too strict: an ambiguous sentence correctly asked the rate; test updated).
 
-## Step 5: owner web dashboard (API deployed 28 Nov; the page needs one Netlify login)
+## Step 5: owner web dashboard (LIVE 28 Nov)
 - **Login without passwords or accounts:** the OWNER sends "dashboard" to the bot. The bot stores a one-time token (SHA-256 hash only, 15 minutes) and replies with `DASHBOARD_URL/#t=<token>`. The page swaps it for a 7-day session (hash only) and removes it from the address bar. Staff get "sirf owner".
 - **`dashboard-api`** (Supabase function, JSON only):
   - Every request checks the session AND that the user is still an active owner (a demoted owner loses access at once).
@@ -286,7 +286,9 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
   - charts: daily sales over 30 days, top items, expenses by category;
   - tables: stock (low highlighted), recent sales, dues by customer (oldest first), recent purchases;
   - filter: Today / This week / This month / custom dates.
-- **Hosting:** Supabase serves function responses as JSON, not as web pages, so the page goes on Netlify (free). One-time founder login: `npx netlify-cli@latest login`, then `./dashboard/publish.sh`, then set the `DASHBOARD_URL` secret. Until then the bot answers "Dashboard abhi set nahi hua hai."
+- **Hosting: LIVE at https://printguru-dashboard-f5633d.netlify.app** (Netlify free; founder's account, project `printguru-dashboard-f5633d`; secret `DASHBOARD_URL` set).
+  - Netlify's default "visitors must log in to Netlify" wall was turned OFF for this site: the page holds no data, and data needs the WhatsApp one-time login + an active owner.
+  - To republish after changes: `cd dashboard && npx netlify-cli@latest deploy --prod --dir .` (the folder is linked).
 - **Tests:** `tests/dashboard_test.ts` (quick, no Gemini): link → one-time login → only this business's data; staff refused; demoted owner refused; expired/used links refused; business 2 sees only its own. Full suite 254/254.
 
 ## Step 6: team + polish (28 Nov)
