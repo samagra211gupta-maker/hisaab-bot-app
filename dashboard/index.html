@@ -17,7 +17,7 @@
   .chip.on { background: var(--brand); color:#fff; border-color: var(--brand); }
   .filters input { border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:13px; }
   main { max-width: 1180px; margin: 0 auto; padding: 16px; }
-  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:16px; }
   html, body { overflow-x: hidden; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
   .card .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
@@ -36,7 +36,7 @@
   th { color:var(--muted); font-weight:600; font-size:12px; }
   td.num, th.num { text-align:right; }
   .scroll { overflow-x:auto; }
-  tr.low td { background:#fff4f4; } .tag { font-size:11px; padding:2px 7px; border-radius:999px; background:#ffe5e5; color:var(--bad); margin-left:6px; }
+  tr.low td { background:#fff4f4; } tr.total td { border-top:2px solid var(--line); border-bottom:0; } .tag { font-size:11px; padding:2px 7px; border-radius:999px; background:#ffe5e5; color:var(--bad); margin-left:6px; }
   .muted { color:var(--muted); } .good { color:var(--good); } .bad { color:var(--bad); }
   #login { max-width:420px; margin:12vh auto; text-align:center; } #login .panel { padding:28px; }
   .hidden { display:none !important; }
@@ -68,6 +68,8 @@
     <div class="card"><div class="k">Expenses</div><div class="v" id="cExp">–</div><div class="s" id="cNet"></div></div>
     <div class="card"><div class="k">Gross profit</div><div class="v" id="cProfit">–</div><div class="s" id="cProfitS"></div></div>
     <div class="card"><div class="k">Pending dues</div><div class="v" id="cDues">–</div><div class="s" id="cDuesS"></div></div>
+    <div class="card"><div class="k">Stock value</div><div class="v" id="cStockVal">–</div><div class="s" id="cStockValS">maal ki keemat (cost par)</div></div>
+    <div class="card"><div class="k">Purchases</div><div class="v" id="cPurch">–</div><div class="s">stock bought (supplier bills)</div></div>
   </div>
   <div class="grid">
     <div class="panel"><h2>Daily sales · last 30 days</h2><div class="chart"><canvas id="chDaily"></canvas></div></div>
@@ -129,12 +131,17 @@ async function load() {
   $("cColl").textContent = inr(c.collected);
   $("cExp").textContent = inr(c.expenses); $("cNet").innerHTML = `Net cash <b class="${c.netCash >= 0 ? "good" : "bad"}">${inr(c.netCash)}</b>`;
   $("cProfit").textContent = inr(c.profit);
-  $("cProfitS").innerHTML = c.profit == null ? "add cost prices to see profit" : `after expenses <b class="${c.netProfit >= 0 ? "good" : "bad"}">${inr(c.netProfit)}</b>` + (c.costMissing ? ` · ${c.costMissing} sale(s) without cost` : "");
+  $("cProfitS").innerHTML = c.salesCount === 0 ? "Abhi koi sale nahi" : c.profit == null ? "add cost prices to see profit" : `after expenses <b class="${c.netProfit >= 0 ? "good" : "bad"}">${inr(c.netProfit)}</b>` + (c.costMissing ? ` · ${c.costMissing} sale(s) without cost` : "");
+  $("cStockVal").textContent = inr(c.stockValue);
+  $("cStockValS").textContent = "maal ki keemat (cost par)" + (c.stockValueMissingCost ? ` · ${c.stockValueMissingCost} without cost` : "");
+  $("cPurch").textContent = inr(c.purchases);
   $("cDues").textContent = inr(c.pendingDues); $("cDuesS").textContent = `${c.pendingCustomers} customer${c.pendingCustomers === 1 ? "" : "s"} · new ${inr(c.newDues)}`;
   chart("chDaily", "line", d.daily.map((x) => dFmt(x.date)), d.daily.map((x) => x.total), { fill: true, tension: .3 });
   chart("chTop", "bar", d.topItems.map((x) => x.name), d.topItems.map((x) => x.qty), { indexAxis: "y", label: "Qty" });
   chart("chExp", "doughnut", d.expensesByCategory.map((x) => x.category.replace(/_/g, " ")), d.expensesByCategory.map((x) => x.amount));
-  table("tStock", ["Item", "Stock", "Cost"], d.stock.map((x) => ({ cls: x.low ? "low" : "", cells: [esc(x.item) + (x.low ? '<span class="tag">low</span>' : ""), x.set ? x.stock : '<span class="muted">not set</span>', x.cost == null ? '<span class="muted">–</span>' : inr(x.cost)] })), [1, 2]);
+  const stockRows = d.stock.map((x) => ({ cls: x.low ? "low" : "", cells: [esc(x.item) + (x.low ? '<span class="tag">low</span>' : ""), x.set ? x.stock : '<span class="muted">not set</span>', x.cost == null ? '<span class="muted">–</span>' : inr(x.cost), x.value == null ? '<span class="muted">–</span>' : inr(x.value)] }));
+  if (d.stock.length) stockRows.push({ cls: "total", cells: ["<b>Total</b>", `<b>${d.stock.reduce((a, x) => a + (x.set ? x.stock : 0), 0)}</b>`, "", `<b>${inr(c.stockValue)}</b>`] });
+  table("tStock", ["Item", "Stock", "Cost", "Value"], stockRows, [1, 2, 3]);
   table("tSales", ["Date", "Item", "Qty", "Total", "Paid", "Due", "Customer", "By"], d.recentSales.map((x) => ({ cells: [dFmt(x.date), esc(x.item), x.qty, inr(x.total), inr(x.paid), x.due > 0 ? `<span class="bad">${inr(x.due)}</span>` : "–", esc(x.customer ?? ""), esc(x.by)] })), [2, 3, 4, 5], "No sales in this period");
   table("tDues", ["Customer", "Due", "Since", "Pay by"], d.dues.map((x) => ({ cells: [esc(x.customer), `<b>${inr(x.due)}</b>`, dFmt(x.oldest.slice(0, 10)), x.nextDue ? dFmt(x.nextDue) : "–"] })), [1], "Nobody owes anything 👍");
   table("tPur", ["Date", "Supplier", "Total"], d.purchases.map((x) => ({ cells: [dFmt(x.date), esc(x.supplier ?? "–"), inr(x.total)] })), [2], "No purchases yet");

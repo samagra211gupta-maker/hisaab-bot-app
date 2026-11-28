@@ -93,6 +93,7 @@ export async function handle(req: Request): Promise<Response> {
         sales: report.sales.total, salesCount: report.sales.count, collected: report.collected, expenses: report.expenses,
         profit: report.grossProfit, netProfit: report.netProfit, costMissing: report.costMissing, pendingDues: report.pendingDues,
         pendingCustomers: report.pendingCustomers, netCash: report.netCash, newDues: report.newDues,
+        stockValue: report.stockValue, stockValueMissingCost: report.stockValueMissingCost, purchases: report.purchases,
       },
       daily: chart.daily,
       topItems: report.topItems,
@@ -103,7 +104,11 @@ export async function handle(req: Request): Promise<Response> {
       })),
       dues: [...dues.values()].filter((d) => d.due > 0).sort((a, b) => a.oldest.localeCompare(b.oldest)),
       stock: V.filter((v) => v.active !== false && (v.stock_set_at || v.stock_qty !== 0 || !v.is_general || V.filter((x) => x.item_id === v.item_id).length === 1))
-        .map((v) => ({ item: nameOf(v.id, v.item_id), stock: v.stock_qty, set: !!v.stock_set_at, cost: v.cost_price != null ? Number(v.cost_price) : null, low: low.has(nameOf(v.id, v.item_id)) })),
+        .map((v) => {
+          const cost = v.cost_price != null ? Number(v.cost_price) : null;
+          return { item: nameOf(v.id, v.item_id), stock: v.stock_qty, set: !!v.stock_set_at, cost,
+            value: cost != null && v.stock_qty > 0 ? v.stock_qty * cost : null, low: low.has(nameOf(v.id, v.item_id)) };
+        }),
       purchases: ((purchases ?? []) as R[]).slice(0, 20).map((p) => ({ supplier: p.supplier_name, date: p.bill_date, total: p.total != null ? Number(p.total) : null })),
       unsaved: report.unsaved,
     });

@@ -51,6 +51,13 @@ Deno.test("owner: 'dashboard' -> link -> login once -> this business's data only
   const d = await (await data(session)).json();
   check(d.cards.sales === 2000 && d.cards.salesCount === 1, "only business 1's sales: " + JSON.stringify(d.cards));
   check(d.cards.profit === 800, "profit (owner): " + d.cards.profit);
+  check(d.cards.purchases === 0, "purchases in the period: " + d.cards.purchases);
+  T.variants.find((v: any) => v.id === 13).stock_qty = 190; T.variants.find((v: any) => v.id === 13).cost_price = 80; T.variants.find((v: any) => v.id === 13).stock_set_at = "x";
+  T.purchases.push({ id: 950, business_id: 1, supplier_name: "Sharma Traders", bill_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), total: 8000 });
+  const d2 = await (await data(session)).json();
+  check(d2.cards.stockValue === 15200, "stock value 190 × ₹80: " + d2.cards.stockValue);
+  check(d2.cards.purchases === 8000, "purchases ₹8,000: " + d2.cards.purchases);
+  check(d2.stock.find((x: any) => x.item === "Bottle").value === 15200, "Value column");
   check(!JSON.stringify(d).includes("Ladoo"), "nothing from business 2");
   check(T.dashboard_sessions[0].session_hash === await sha256(session), "only the session hash is stored");
 });

@@ -38,6 +38,9 @@ export interface ReportData {
   lowStock: { name: string; stock: number }[];
   unsaved: { count: number; lines: string[] };
   daily: { date: string; total: number }[];
+  stockValue: number;            // owner-only: stock × cost price (cost known, stock above 0)
+  stockValueMissingCost: number; // items in stock without a cost price (not counted)
+  purchases: number;             // owner-only: money spent on stock (supplier bills) in the period
   expensesByCategory: { category: string; amount: number }[];
 }
 
@@ -49,9 +52,13 @@ export async function computeReport(businessId: number, from: string, to: string
     b.from("expenses").select("amount, category, date").gte("date", from).lte("date", to),
     b.from("receivables").select("amount, amount_received, status, created_at, customer_name"),
     b.from("items").select("id, name"),
-    b.from("variants").select("id, item_id, name, is_general, stock_qty, stock_set_at, active"),
+    b.from("variants").select("id, item_id, name, is_general, stock_qty, stock_set_at, active, cost_price"),
     b.from("stock_movements").select("variant_id, change_qty, type, sale_id, id").order("id", { ascending: true }),
     b.from("pending_entries").select("id, status, entry_type, extracted_json, created_at").eq("status", "expired"),
+  ]);
+  const [{ data: purch }, { data: purchLines }] = await Promise.all([
+    b.from("purchases").select("id, total, bill_date").gte("bill_date", from).lte("bill_date", to),
+    b.from("purchase_items").select("purchase_id, line_total"),
   ]);
   const S = (sales ?? []) as Row[];
   const sum = (a: Row[], f: (r: Row) => number) => a.reduce((x, r) => x + (Number(f(r)) || 0), 0);
@@ -104,6 +111,12 @@ export async function computeReport(businessId: number, from: string, to: string
   const byCat = new Map<string, number>();
   for (const e of (exps ?? []) as Row[]) byCat.set(e.category, (byCat.get(e.category) ?? 0) + Number(e.amount));
   const collected = salesCollected + duesPaid;
+  // Stock value at cost (what the stock in hand cost to buy); only positive stock with a known cost
+  const inStock = V.filter((v) => v.active !== false && Number(v.stock_qty) > 0);
+  const stockValue = inStock.filter((v) => v.cost_price != null).reduce((a, v) => a + Number(v.stock_qty) * Number(v.cost_price), 0);
+  // Money spent on stock: each bill's total, or the sum of its lines if the total wasn't written
+  const purchases = ((purch ?? []) as Row[]).reduce((a, p) => a + (p.total != null ? Number(p.total)
+    : ((purchLines ?? []) as Row[]).filter((l) => l.purchase_id === p.id).reduce((x, l) => x + Number(l.line_total ?? 0), 0)), 0);
   return {
     from, to, sales: { count: S.length, total: salesTotal, collected: salesCollected },
     duesPaid, collected, expenses, netCash: collected - expenses, newDues, pendingDues, pendingCustomers,
@@ -111,6 +124,7 @@ export async function computeReport(businessId: number, from: string, to: string
     topItems: [...top.values()].sort((a, b) => b.qty - a.qty).slice(0, 5),
     lowStock,
     unsaved: { count: unsavedRows.length, lines },
+    stockValue, stockValueMissingCost: inStock.filter((v) => v.cost_price == null).length, purchases,
     daily, expensesByCategory: [...byCat.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount),
   };
 }
@@ -126,10 +140,12 @@ export async function reportText(user: User, lang: Lang, period: Period): Promis
   if (owner) {
     L.push(t(lang, "repCollected", { total: rupees(r.collected), sales: rupees(r.sales.collected), dues: rupees(r.duesPaid) }));
     L.push(t(lang, "repExpenses", { total: rupees(r.expenses) }));
+    L.push(t(lang, "repPurchases", { total: rupees(r.purchases) }));
     L.push(t(lang, "repNetCash", { total: rupees(r.netCash) }));
     L.push(t(lang, "repDues", { new: rupees(r.newDues), pending: rupees(r.pendingDues), n: r.pendingCustomers }));
     if (r.grossProfit != null) L.push(t(lang, "repProfit", { gross: rupees(Math.round(r.grossProfit)), net: rupees(Math.round(r.netProfit ?? 0)) }) + (r.costMissing ? ` ${t(lang, "repCostMissing", { n: r.costMissing })}` : ""));
   }
+  if (owner) L.push(t(lang, "repStockValue", { total: rupees(Math.round(r.stockValue)) }) + (r.stockValueMissingCost ? ` ${t(lang, "repStockValueMissing", { n: r.stockValueMissingCost })}` : ""));
   L.push(r.lowStock.length ? t(lang, "repLowStock", { list: data(r.lowStock.slice(0, 6).map((x) => `${x.name} ${x.stock}`).join(", ")) }) : t(lang, "repStockOk"));
   if (owner && r.unsaved.count) L.push(t(lang, "repUnsaved", { n: r.unsaved.count, list: data(r.unsaved.lines.map((x) => `  • ${x}`).join("\n")) }));
   return t(lang, "repTitle", { when: data(when), body: data(L.join("\n")) });

@@ -894,13 +894,14 @@ const scenarios: Scenario[] = [
     await c.say("aaj ka hisaab");
     c.expect("owner: 'aaj ka hisaab'", "sales ₹4,650 (3), collected ₹3,650 (sale ₹3,150 + udhaar mein se mila ₹500), kharcha ₹200, net ₹3,450, new dues ₹1,500, pending ₹1,000, profit ₹800, low stock Keychain 7, 1 unsaved",
       all(has(/Sale: ₹4,650 \(3 sale\)/), has(/Paisa aaya: ₹3,650 \(sale ₹3,150 \+ udhaar mein se mila ₹500\)/), has(/Kharcha: ₹200/), has(/net cash\): ₹3,450/),
-        has(/Naya baaki: ₹1,500/), has(/Kul baaki: ₹1,000 \(1 customer\)/), has(/Munafa: ₹800/), has(/Kam stock: Keychain 7/), has(/Bina save entries: 1/), has(/4 Keychain/)));
+        has(/Naya baaki: ₹1,500/), has(/Kul baaki: ₹1,000 \(1 customer\)/), has(/Munafa: ₹800/), has(/Kam stock: Keychain 7/), has(/Bina save entries: 1/), has(/4 Keychain/),
+        has(/Stock ki keemat: ₹10,800 \(cost par\)/), has(/Maal kharida: ₹0/)));
     await c.say("kal ka hisaab");
     c.expect("owner: 'kal ka hisaab'", "yesterday: no sales", has(/Sale: ₹0 \(0 sale\)/));
     T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
     c.from("910000000002");
     await c.say("aaj ka hisaab batao");
-    c.expect("staff: 'aaj ka hisaab batao'", "sales + stock only: no collection, expenses, profit, cost", (t) => /Sale: ₹4,650/.test(t) && /Kam stock/.test(t) && !/Paisa aaya|Kharcha|Munafa|net cash|Bina save/.test(t));
+    c.expect("staff: 'aaj ka hisaab batao'", "sales + stock only: no collection, expenses, profit, cost", (t) => /Sale: ₹4,650/.test(t) && /Kam stock/.test(t) && !/Paisa aaya|Kharcha|Munafa|net cash|Bina save|keemat|Maal kharida|cost/i.test(t));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

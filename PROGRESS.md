@@ -302,6 +302,14 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Opening stock set through `set_stock` (6 opening counts): White Mug 600, Magic Mug 100, Bottle 200, Keychain 1000, Thermos 300, Pen 2000. Cost prices unchanged.
 - Report wording: "Paisa aaya: ₹X (sale ₹Y + udhaar mein se mila ₹Z)" (was "purana baaki"). Quick tests 47 + 13; deployed.
 
+## Stock value + purchases (28 Nov evening, deployed)
+- **Owner-only:**
+  - "Stock value" = stock × cost price over items in stock with a known cost (₹1,36,800 for the opening stock). Items in stock without a cost are noted, not counted.
+  - "Purchases" = money spent on supplier bills in the period (bill total, or the sum of its lines).
+- **Dashboard:** 2 new cards ("Stock value", subtitle "maal ki keemat (cost par)"; "Purchases"); the stock table has a Value column and a Total row; Gross profit says "Abhi koi sale nahi" when the period has no sales.
+- **WhatsApp report (owners):** "📦 Stock ki keemat: ₹… (cost par)" and "🚚 Maal kharida: ₹…". Staff never see cost or value (tested).
+- Quick tests 47 + 13; REPORT scenario 3/3.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
