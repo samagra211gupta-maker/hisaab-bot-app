@@ -179,13 +179,20 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **One message per user at a time:** `users.busy_until` (migration 20261129000003, only adds a column). The next message waits for the previous one (max 45 s), so a tap and a typed number never get two contradictory replies.
 - **Gemini's spoken-number fallback** is not used next to a clear number word ("paanch ki che": "che" is not 6).
 - **Products by sound** (Roman and Devanagari: "ki chain", "botal", "थर्मास"). If only Gemini thinks the words are a product ("ki che" → Keychain), the bot asks "Kya yeh Keychain tha?".
-- **A rate that isn't a whole number** (₹1,400 for 3) is asked, never shown as ₹466.67.
+- ~~A rate that isn't a whole number is asked~~: replaced in phone test 3 (below). Never shown as ₹466.67.
 - **Several set-aside entries:** "pichli save kar do" lists them all with "Sab save karo". Each "Save karein?" also says how many others are still waiting.
 - **Tests:** the founder's exact transcripts; quick 41/41; real-Gemini 142/144 (the 2 misses were fixed: Devanagari spellings by sound, and a test that didn't expect the "Kitne Keychain?" question), then affected scenarios 50/50.
 - **Backups** now include `businesses` (the script refuses tables it doesn't know); backup `2026-11-28_1241` was taken before the column was added.
 
+## Phone test 3 fixes (28 Nov)
+- **The total is what counts; the rate is optional.** It is shown only when total ÷ quantity is a whole number, and never asked ("3 Thermos = ₹1,400"). The founder: "khud hi calculate karlo".
+- **"Finished" is judged by the entry itself:** nothing missing, no open question. A finished entry is always set aside when a new sale comes, never cancelled, even with the Badlo menu open. The ₹1,400 entry had been cancelled because of the old rate question.
+- **ONE prompt for all set-aside entries:** one entry gives "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]. Several give "2 pichli entries save nahi hui hain: 1. … 2. … Sab save karein?" [Sab save karo] [Dekho / chuniye]. A typed "haan" saves all; "cancel" keeps all cancelled.
+- Tests: the founder's exact cases (PHONE3 scenarios); quick 41/41; real-Gemini 148/149 on the final code (the 1 miss was an old test that expected the outdated "cancel"; updated, 1/1). Deployed 28 Nov.
+
 ## Notes for Stage 4
 
+- **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
 - **Unusual-price warning (founder, 28 Nov):** when a rate is far from the item's usual price (e.g. Bottle ₹50 vs usual ₹200), warn in the confirmation and ask. Use `items.default_sell_price` (and/or recent sales). Owner-only details (cost price) must never show to non-owners.
 
 ## Later (after Stage 4)

@@ -85,8 +85,8 @@ Deno.test("mishearings: 'ki chain' / 'botal' / 'thermas' match by sound; 'ki che
   eq(item("mug", ["White Mug"]).question?.key, "q_item_choice", "plain mug still asks which mug");
 });
 
-Deno.test("odd rate: ₹1,400 for 3 is not shown as ₹466.67; the rate is asked", () => {
+Deno.test("odd rate: ₹1,400 for 3 is saved as the total, never shown as ₹466.67, never asked", () => {
   const r = checkSale(raw({ item_words: "thermos", item_candidates: ["Thermos"], quantity: 3, total: 1400, fully_paid: true, payment_stated: true }), ALL, "owner_direct");
-  eq(r.sale.unit_price, null, "no decimal rate"); eq(r.sale.total, 1400, "total kept"); eq(r.question?.kind, "rate_odd", "asks the rate");
+  eq(r.sale.unit_price, null, "no decimal rate"); eq(r.sale.total, 1400, "total kept"); eq(r.question, null, "nothing asked: finished");
   eq(checkSale(raw({ item_words: "thermos", item_candidates: ["Thermos"], quantity: 3, total: 1200, fully_paid: true, payment_stated: true }), ALL, "owner_direct").sale.unit_price, 400, "₹1,200 / 3 = ₹400");
 });

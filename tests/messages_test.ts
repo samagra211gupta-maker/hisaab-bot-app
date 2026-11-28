@@ -10,7 +10,7 @@ const WORST = {
   amount: rupees(1000000), total: rupees(1000000), paid: rupees(999999), balance: rupees(999999),
   rate: rupees(99999), calc: rupees(1000000), qty: 9999, n: 1000000, item: "Magic Mug", words: "steel bottle",
   names: "White Mug ya Magic Mug", old: "9999 Magic Mug @ ₹99,999 = ₹10,00,000", line: "9999 Magic Mug @ ₹99,999 = ₹10,00,000",
-  summary: "…", ex: "…", what: "…", hint: "…", text: "das bottle do hazaar poora payment", date: "30 नवंबर", guess: "Keychain", date_iso: "2026-11-30", owner: 1,
+  summary: "…", ex: "…", what: "…", hint: "…", text: "das bottle do hazaar poora payment", date: "30 नवंबर", guess: "Keychain", list: "1. 3 Thermos = ₹1,200, poora mila", date_iso: "2026-11-30", owner: 1,
 };
 
 // WhatsApp limits: reply-button titles and the list's menu button <= 20, list rows <= 24

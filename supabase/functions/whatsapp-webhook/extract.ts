@@ -80,7 +80,6 @@ export type QuestionKind =
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
   | "balance_mismatch"    // total, paid and baaki were all said, but they don't add up
-  | "rate_odd"            // total ÷ quantity is not a whole number: ask the rate
   | "number_which"        // a typed number wasn't used: quantity, rate or payment?
   | "unused_number";      // same, when there are several sales (typed answer)
 // key + params: the message (messages.ts) that asks it, shown in the user's language
@@ -801,15 +800,12 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   if (said && !raw.fully_paid && total == null && unit == null && raw.amount_paid != null && raw.balance != null) {
     total = round2(raw.amount_paid + raw.balance);
   }
-  // Fill the missing one of rate / total. A rate is only worked out if it is a whole number:
-  // ₹1,400 for 3 is never shown as "@ ₹466.67"; the rate is asked instead.
-  let oddRate = false;
+  // Fill the missing one of rate / total. The TOTAL is what counts; the rate is optional and is
+  // only shown if it is a whole number (₹1,400 for 3 shows "3 Thermos = ₹1,400", never "@ ₹466.67",
+  // and is never asked: founder, 28 Nov "khud hi calculate karlo").
   if (qty && qty > 0) {
     if (total == null && unit != null) total = round2(unit * qty);
-    if (unit == null && total != null) {
-      if (Number.isInteger(round2(total / qty))) unit = round2(total / qty);
-      else oddRate = true;
-    }
+    if (unit == null && total != null && Number.isInteger(round2(total / qty))) unit = round2(total / qty);
   }
 
   // HARD RULE: payment is never assumed. Payment info counts only if it came from the
@@ -850,7 +846,6 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   else if (!item && options.length > 1) question = q("item", "q_item_choice", {}, options);
   else if (!item) question = q("item", "q_item_unknown", { words: raw.item_words ?? "", owner: isOwner ? 1 : 0 }, items);
   else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
-  else if (oddRate) question = q("rate_odd", "q_rate_odd", { qty, item: item.name, total: rupees(total!) });
   else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid && !raw.advance) {
     question = q("paid_is_total", "q_paid_is_total", { qty, item: item.name, amount: rupees(raw.amount_paid) });
   } else if (unit == null && total == null) question = q("price", "q_price", { qty, item: item.name });

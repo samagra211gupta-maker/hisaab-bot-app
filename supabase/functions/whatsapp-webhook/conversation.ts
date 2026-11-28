@@ -74,7 +74,7 @@ interface PendingState {
   parked_at?: string;           // when it was put aside (status is then "expired")
   parked_complete?: boolean;    // it was finished (only waiting for Save): it can be saved later
   parked_cancelled?: boolean;   // the user said "Cancel" to saving it
-  parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row
+  parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row (-1 = about all of them)
 }
 interface OpenNumber { n: number; voice: boolean }
 interface PendingRow { id: number; extracted_json: PendingState; created_at: string }
@@ -118,7 +118,7 @@ const LANG_NAMES: Record<string, Lang> = {
 };
 
 // Questions where a plain number is the answer (handled in code, no AI)
-const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid", "balance_mismatch", "rate_odd"];
+const NUMBER_ANSWERS = ["quantity", "total_mismatch", "payment", "payment_amount", "overpaid", "balance_mismatch"];
 
 // The Badlo menu (no numbered-looking examples, so "4" can't be mistaken for option 4)
 const EDIT_FIELDS: { key: string; title: MsgKey; words: string[] }[] = [
@@ -287,9 +287,29 @@ function parkedWaiting(rows: PendingRow[]): PendingRow[] {
     .sort((a, b) => b.id - a.id);
 }
 
+// The prompt about set-aside entries has been answered: a later typed "haan" is for the current entry
+async function clearParkedAsk(user: User, pending: PendingRow | null) {
+  if (pending?.extracted_json.parked_ask != null) {
+    const { parked_ask: _done, ...rest } = pending.extracted_json;
+    await updateState(user, pending.id, rest as PendingState);
+  }
+}
+
+// Typed "cancel" after the several-entries prompt: all of them stay cancelled
+async function cancelAllParked(user: User, from: string, pending: PendingRow | null) {
+  const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
+    .eq("user_id", user.id).eq("status", "expired");
+  for (const r of parkedWaiting((rows ?? []) as PendingRow[])) {
+    await db(user).from("pending_entries").update({ extracted_json: { ...r.extracted_json, parked_cancelled: true } }).eq("id", r.id);
+  }
+  await clearParkedAsk(user, pending);
+  return await sendText(from, t(langOf(user), "previousKeptCancelled"), user);
+}
+
 // "Sab save karo": every finished entry still waiting
 async function saveAllParked(user: User, from: string, pending: PendingRow | null) {
   const lang = langOf(user);
+  await clearParkedAsk(user, pending);
   const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
     .eq("user_id", user.id).eq("status", "expired");
   const complete = parkedWaiting((rows ?? []) as PendingRow[]).filter((r) => r.extracted_json.parked_complete);
@@ -491,7 +511,9 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   if (replacing) {
     const rs = replacing.extracted_json;
     const old = (rs.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
-    const complete = !rs.question && rs.asked?.kind === "confirm" && (rs.sales ?? []).length > 0;
+    // FINISHED = nothing is missing or being asked (judged by the entry itself, not by which
+    // screen the user is on: an entry in the Badlo menu with nothing missing is finished too)
+    const complete = !rs.question && (rs.sales ?? []).length > 0;
     const parked = await parkIfWaiting(user, replacing, complete);
     console.log(`New sale while pending ${replacing.id} was waiting: ${!parked ? "it was already finished" : complete ? "kept aside (finished), asking" : "cancelled (unfinished)"}`);
     if (parked && complete) askAboutOld = { id: replacing.id, old };
@@ -505,18 +527,34 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   }, null, items, paras(prefix, note));
 
   // The finished entry that was put aside: ask now, so it is never lost silently
-  if (askAboutOld) {
-    const fresh = await getAwaiting(user);
-    if (fresh) await updateState(user, fresh.id, { ...fresh.extracted_json, parked_ask: askAboutOld.id });
-    const { data: older } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
-      .eq("user_id", user.id).eq("status", "expired");
-    const others = parkedWaiting((older ?? []) as PendingRow[]).filter((r) => r.id !== askAboutOld!.id && r.extracted_json.parked_complete).length;
-    const body = paras(t(lang, "previousSaveAsk", { old: askAboutOld.old }), others ? t(lang, "previousOthers", { n: others }) : "");
-    await sendButtons(from, body, [
-      { id: `k:${askAboutOld.id}:0:save`, title: t(lang, "btnSavePrevious") },
-      { id: `k:${askAboutOld.id}:0:cancel`, title: t(lang, "btnCancelPrevious") },
+  if (askAboutOld) await askAboutParked(user, from);
+}
+
+// ONE prompt about every finished entry still set aside (last 30 minutes):
+//   one entry   -> "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]
+//   several     -> "3 pichli entries save nahi hui hain: 1. … 2. … Sab save karein?" [Sab save karo] [Dekho / chuniye]
+async function askAboutParked(user: User, from: string) {
+  const lang = langOf(user);
+  const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
+    .eq("user_id", user.id).eq("status", "expired");
+  const waiting = parkedWaiting((rows ?? []) as PendingRow[]).filter((r) => r.extracted_json.parked_complete);
+  if (!waiting.length) return;
+  const fresh = await getAwaiting(user);
+  if (fresh) await updateState(user, fresh.id, { ...fresh.extracted_json, parked_ask: waiting.length === 1 ? waiting[0].id : -1 });
+  const lineOf = (r: PendingRow) => (r.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ");
+  if (waiting.length === 1) {
+    const body = t(lang, "previousSaveAsk", { old: lineOf(waiting[0]) });
+    return await sendButtons(from, body, [
+      { id: `k:${waiting[0].id}:0:save`, title: t(lang, "btnSavePrevious") },
+      { id: `k:${waiting[0].id}:0:cancel`, title: t(lang, "btnCancelPrevious") },
     ], user, lines(body, t(lang, "fbPrevious")), t(lang, "previousSaveAskShort"));
   }
+  const list = data(waiting.slice(0, 9).map((r, i) => `${i + 1}. ${lineOf(r)}`).join("\n"));
+  const body = t(lang, "previousManyAsk", { n: waiting.length, list });
+  await sendButtons(from, body, [
+    { id: `k:0:0:all`, title: t(lang, "previousAll") },
+    { id: `k:0:0:pick`, title: t(lang, "btnPickPrevious") },
+  ], user, lines(body, t(lang, "fbPrevious")), t(lang, "previousSaveAskShort"));
 }
 
 // The numbers still to be asked about (older waiting rows kept them only in the question)
@@ -558,6 +596,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
 
   // 0. Right after "Pichli entry save karein?": a typed "haan" / "cancel" is for THAT question
   if (state.parked_ask && (YES.has(word) || word === "cancel" || word === "कैंसल")) {
+    if (state.parked_ask === -1) return YES.has(word) ? await saveAllParked(user, from, pending) : await cancelAllParked(user, from, pending);
     return await resolveParked(user, from, state.parked_ask, YES.has(word) ? "save" : "cancel", pending);
   }
 
@@ -613,7 +652,6 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     const total = state.sales[idx]?.total;
     if (state.asked.kind === "quantity") e.quantity = Math.round(num);
     else if (state.asked.kind === "total_mismatch") { e.total = num; e.unit_price = null; }
-    else if (state.asked.kind === "rate_odd") { e.unit_price = num; } // the total stays; a mismatch is asked
     else if (state.asked.kind === "balance_mismatch") { e.total = num; e.unit_price = null; e.balance = null; } // the real total
     else if (state.asked.kind === "payment_amount" && total != null && num === total) {
       // Contradiction: "Kuch baaki hai" was tapped, but the full total was typed. Ask.
@@ -758,7 +796,11 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   const rowId = Number(rowStr);
 
   // "Pichli entry save karein?" [Haan, save] [Cancel]: about an entry put aside, not the waiting one
-  if (kind === "k") return value === "all" ? await saveAllParked(user, from, pending) : await resolveParked(user, from, rowId, value, pending);
+  if (kind === "k") {
+    if (value === "all") return await saveAllParked(user, from, pending);
+    if (value === "pick") return await savePreviousByText(user, from, pending); // the list to choose from
+    return await resolveParked(user, from, rowId, value, pending);
+  }
 
   // A tap on a button from an older message: refuse politely
   if (!pending || pending.id !== rowId) {

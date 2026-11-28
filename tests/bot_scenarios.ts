@@ -400,21 +400,45 @@ const scenarios: Scenario[] = [
     await c.say("quantity 5 hi hai");
     c.expect("'quantity 5 hi hai'", "not asked about 40 again: confirmation", all(not(/40 bhi likha/), has(/5 Keychain @ ₹50/), has(/Save/)));
   }],
-  ["PHONE2 odd rate is asked, not shown as decimals", async (c) => {
+  // ---------------- 28 Nov phone test 3 (founder's exact cases) ----------------
+  ["PHONE3 odd total is saved, rate not asked; it is FINISHED and set aside", async (c) => {
     await c.say("3 thermos 1400 poora paid");
-    c.expect("'3 thermos 1400 poora paid'", "'3 Thermos, ₹1,400 total. Ek ka rate kitna tha?', no ₹466.67", all(has(/₹1,400 total/), has(/rate kitna/), not(/466/)));
+    c.expect("'3 thermos 1400 poora paid'", "'3 Thermos = ₹1,400', poora mila, Save; no rate question, no ₹466.67",
+      (t, r) => /3 Thermos/.test(t) && /₹1,400 total/.test(t) && /poora mila/.test(t) && !/rate kitna|466/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.say("3 thermos 1200");
+    c.expect("'3 thermos 1200' while it waits for Save", "NOT cancelled: 'Pichli entry (3 Thermos = ₹1,400 …) save nahi hui thi. Save karein?'",
+      all(not(/cancel kar di/), has(/Pichli entry \(3 Thermos = ₹1,400/), has(/Save karein\?/)));
+    await c.tap("Haan, save");
+    c.expect("tap 'Haan, save'", "the ₹1,400 entry is confirmed", all(has(/Pichli entry bhi confirm/), has(/₹1,400/)));
   }],
-  ["PHONE2 several set-aside entries are never lost", async (c) => {
+  ["PHONE3 a finished entry in the Badlo menu is set aside, not cancelled", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    await c.tap("✏️ Badlo");
+    await c.say("5 keychain 250 poora paid");
+    c.expect("new sale while the Badlo menu is open", "the finished 10 Bottle is set aside and asked about", all(not(/cancel kar di/), has(/Pichli entry \(10 Bottle/)));
+  }],
+  ["PHONE3 ONE prompt lists all unsaved entries", async (c) => {
     await c.say("3 thermos 1200 poora paid");
     await c.say("4 thermos 1600 poora paid");
     await c.say("5 bottle 1000 poora paid");
-    c.expect("third sale while 2 wait for Save", "asks about the 4 Thermos AND says 1 more is waiting", all(has(/Pichli entry \(4 Thermos/), has(/1 aur entry/)));
+    const prompts = c.stepReplies.filter((r) => /save nahi hui/.test(r.text));
+    c.expect("third sale while 2 wait for Save", "exactly ONE prompt: '2 pichli entries save nahi hui hain' listing both + [Sab save karo] [Dekho / chuniye]",
+      () => prompts.length === 1 && /2 pichli entries/.test(prompts[0].text) && /3 Thermos/.test(prompts[0].text) && /4 Thermos/.test(prompts[0].text) &&
+        ["Sab save karo", "Dekho / chuniye"].every((x) => prompts[0].choices.some((ch) => ch.title === x)));
+    await c.tap("Dekho / chuniye");
+    c.expect("tap 'Dekho / chuniye'", "list of both, each choosable, + 'Sab save karo'", (_t, r) => r?.kind === "list" && r.choices.length === 3);
+    await c.tap("1. 4 Thermos");
+    c.expect("choose '4 Thermos'", "only that one saved", (t) => /Pichli entry bhi confirm/.test(t) && /4 Thermos/.test(t) && !/3 Thermos @/.test(t));
     await c.say("pichli save kar do");
-    c.expect("'pichli save kar do'", "lists both + 'Sab save karo'",
-      (t, r) => /2 entries save nahi/.test(t) && !!r?.choices.some((x) => x.title === "Sab save karo") && r!.choices.length === 3);
-    await c.tap("Sab save karo");
-    c.expect("tap 'Sab save karo'", "both thermos entries confirmed; the bottle sale still waits",
-      (t) => /3 Thermos/.test(t) && /4 Thermos/.test(t) && c.pendingStatuses().filter((s) => s === "confirmed").length === 2 && c.pendingStatuses().includes("awaiting"));
+    c.expect("'pichli save kar do'", "the remaining 3 Thermos is saved", all(has(/Pichli entry bhi confirm/), has(/3 Thermos/)));
+  }],
+  ["PHONE3 typed 'haan' after the several-entries prompt saves them all", async (c) => {
+    await c.say("3 thermos 1200 poora paid");
+    await c.say("4 thermos 1600 poora paid");
+    await c.say("5 bottle 1000 poora paid");
+    await c.say("haan");
+    c.expect("typed 'haan'", "both thermos entries saved; the bottle sale still waits",
+      (t) => /3 Thermos/.test(t) && /4 Thermos/.test(t) && c.pendingStatuses().filter((x) => x === "confirmed").length === 2 && c.pendingStatuses().includes("awaiting"));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------
@@ -539,8 +563,9 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.tap("Customer");
     await c.say("10 bottle 2000");
-    c.expect("'10 bottle 2000' instead of a name", "NOT saved as customer name; old cancelled + payment buttons",
-      (t, r) => /cancel kar di/.test(t) && !/Badla: .*10 bottle 2000/i.test(t) && c.isPaymentQuestion(t, r));
+    // The old entry was FINISHED (only the customer was being edited): set aside + asked, never cancelled
+    c.expect("'10 bottle 2000' instead of a name", "NOT saved as customer name; new payment buttons; finished old entry set aside ('Save karein?')",
+      (t) => !/Badla: .*10 bottle 2000/i.test(t) && /₹2,000 mein se kitna payment mila/.test(t) && /Pichli entry \(10 Bottle.*Save karein\?/.test(t) && !/cancel kar di/.test(t));
   }],
 
   ["NEW SALE in Hindi at payment question", async (c) => {

@@ -217,23 +217,19 @@ const M = {
     english: (p) => `"${p.words}" is not in the list. Was it ${p.guess}? Please choose below.`,
     hindi: (p) => `"${p.words}" लिस्ट में नहीं है। क्या यह ${p.guess} था? नीचे से चुनिए।`,
   },
-  // total ÷ quantity is not a whole number (₹1,400 for 3): show the total, ask the rate
-  q_rate_odd: {
-    hinglish: (p) => `${p.qty} ${p.item}, ${p.total} total. Ek ka rate kitna tha? Sirf number likhiye.`,
-    english: (p) => `${p.qty} ${p.item}, ${p.total} total. What was the rate per piece? Just the number.`,
-    hindi: (p) => `${p.qty} ${p.item}, ${p.total} टोटल। एक का रेट कितना था? सिर्फ़ नंबर लिखिए।`,
-  },
   previousPick: {
     hinglish: (p) => `${p.n} entries save nahi hui thin. Kaunsi save karni hai?`,
     english: (p) => `${p.n} entries were not saved. Which one should I save?`,
     hindi: (p) => `${p.n} एंट्री सेव नहीं हुई थीं। कौन सी सेव करनी है?`,
   },
   previousAll: { hinglish: () => "Sab save karo", english: () => "Save all", hindi: () => "सब सेव करो" },
-  previousOthers: {
-    hinglish: (p) => `(Iske alawa ${p.n} aur entry save nahi hui hai: "pichli save karo" likhiye.)`,
-    english: (p) => `(${p.n} more entry is also not saved: type "save previous".)`,
-    hindi: (p) => `(इसके अलावा ${p.n} और एंट्री सेव नहीं हुई है: "पिछली सेव करो" लिखिए।)`,
+  // Several finished entries put aside: ONE prompt listing all of them
+  previousManyAsk: {
+    hinglish: (p) => `${p.n} pichli entries save nahi hui hain:\n${p.list}\nSab save karein?`,
+    english: (p) => `${p.n} earlier entries are not saved:\n${p.list}\nSave them all?`,
+    hindi: (p) => `${p.n} पिछली एंट्री सेव नहीं हुई हैं:\n${p.list}\nसब सेव करें?`,
   },
+  btnPickPrevious: { hinglish: () => "Dekho / chuniye", english: () => "See / choose", hindi: () => "देखें / चुनें" },
   menuPick: { hinglish: () => "Chuniye", english: () => "Choose", hindi: () => "चुनिए" },
   q_item_unknown: {
     hinglish: (p) => `"${p.words}" list mein nahi hai. Inme se kaunsa tha?\n${p.hint}`,
