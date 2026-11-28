@@ -127,7 +127,8 @@ export type Intent = typeof INTENTS[number];
 // for question: what is asked about
 export interface Target {
   customer_words: string | null; item_words: string | null; variant_words: string | null;
-  quantity: number | null; amount: number | null; question_kind: "stock" | "other" | null;
+  quantity: number | null; amount: number | null; question_kind: "stock" | "dues" | "report" | "other" | null;
+  period: "today" | "yesterday" | "week" | "month" | null; // question_kind "report": which days
 }
 const TARGET_SCHEMA = {
   type: "OBJECT",
@@ -138,10 +139,12 @@ const TARGET_SCHEMA = {
     variant_words: nullableString("Size/design words as written, else null"),
     quantity: { type: "INTEGER", nullable: true, description: "Quantity of THAT sale, only if stated" },
     amount: { type: "NUMBER", nullable: true, description: "An amount of THAT sale (total, paid or due), only if stated" },
-    question_kind: { type: "STRING", nullable: true, enum: ["stock", "other"], description: "question: 'stock' if it asks how many are left / in stock" },
+    question_kind: { type: "STRING", nullable: true, enum: ["stock", "dues", "report", "other"],
+      description: "question: 'stock' = how many left; 'dues' = who owes how much / pending dues list; 'report' = the day's/week's account (sales, collection, expenses: 'aaj ka hisaab'); else 'other'" },
+    period: { type: "STRING", nullable: true, enum: ["today", "yesterday", "week", "month"], description: "report: aaj=today, kal (past)=yesterday, is hafte=week, is mahine=month" },
   },
-  required: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
-  propertyOrdering: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind"],
+  required: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind", "period"],
+  propertyOrdering: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind", "period"],
 };
 // stock_received: the supplier bill's header (only as written)
 export interface BillInfo { supplier_name: string | null; bill_total: number | null; bill_day: number | null; bill_month: number | null }
@@ -262,8 +265,10 @@ intent (what the sender WANTS, one per message):
   cartons, bubble wrap, ribbon, gum), ink, paper, banners, rent, salary, electricity, courier, auto/petrol/
   transport, repairs, tea. "500 ka cello tape", "cartons 750", "auto 120", "flex banner 900" are expenses.
   A product from the known list with a quantity is a sale or stock, not an expense.
-- question: asking for information ("kitne bottle bache", "aaj ki sale kitni", "profit kitna"). target.question_kind
-  = "stock" if it asks how many are left / in stock.
+- question: asking for information ("kitne bottle bache", "aaj ki sale kitni", "profit kitna"). target.question_kind:
+  "stock" = how many are left; "dues" = who owes what ("kaun kitna dena hai", "baaki list"); "report" = an account
+  of a period ("aaj ka hisaab", "kal ka hisaab", "is hafte ka hisaab") with target.period; otherwise "other".
+- payment_received: target.customer_words = who paid, target.amount = how much (only as said).
 - setup: adding or changing items, variants, prices or users in plain words ("pen ka cost 13 hai").
 - other: greetings, chit-chat, or truly unclear.
 A sale that is NOT in the known list is still a sale. When in doubt between a new sale and a change to a saved
@@ -462,7 +467,7 @@ function toBase64(bytes: Uint8Array): string {
 
 // ---------- Ask Gemini ----------
 export interface Extraction { intent: Intent; target: Target; bill: BillInfo; entries: RawEntry[]; takenBack: number[]; raw: unknown }
-const EMPTY_TARGET: Target = { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null };
+const EMPTY_TARGET: Target = { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null, period: null };
 
 // model: the cheap model by default; conversation.ts decides (in code) when to use the stronger one
 export async function extractEntries(

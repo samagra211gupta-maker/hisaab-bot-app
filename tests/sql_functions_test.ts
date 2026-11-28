@@ -197,3 +197,31 @@ Deno.test("receive_stock: purchase + lines + stock up + cost updated (owner) in 
   eq(failed, true, "cross-business refused");
   eq((await one(db, `select count(*)::int n from purchases`)).n, 2, "the failed one left nothing");
 });
+
+Deno.test("receive_payment: oldest due first, partial then paid, a payments row per part; double tap does nothing", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  await save(db, await pending(db), saleJson(b, { amount_paid: 0, balance_due: 600, customer_name: "Sharma ji" }));
+  await save(db, await pending(db), saleJson(b, { amount_paid: 1000, balance_due: 1000, customer_name: "Sharma ji" }));
+  const ids = (await db.query<any>(`select id from receivables order by id`)).rows.map((r) => r.id);
+  const pid = await pending(db);
+  const pay = (amount: number) => JSON.stringify({ amount, source_message_id: "w", receivable_ids: ids });
+  const r = (await one(db, `select receive_payment(1, $1, 1, $2::jsonb) as r`, [pid, pay(900)])).r;
+  eq(r.parts.map((p: any) => [Number(p.paid), Number(p.left)]), [[600, 0], [300, 700]], "oldest first");
+  eq((await db.query<any>(`select status, amount_received::int from receivables order by id`)).rows, [{ status: "paid", amount_received: 600 }, { status: "partial", amount_received: 300 }], "dues");
+  eq((await one(db, `select count(*)::int n, sum(amount)::int s from payments`)), { n: 2, s: 900 }, "payments rows");
+  eq((await one(db, `select receive_payment(1, $1, 1, $2::jsonb) as r`, [pid, pay(900)])).r, null, "double tap");
+  // More than is due: the rest is NOT saved, it comes back as unallocated
+  const r2 = (await one(db, `select receive_payment(1, $1, 1, $2::jsonb) as r`, [await pending(db), pay(1000)])).r;
+  eq(Number(r2.unallocated), 300, "300 left over");
+  eq((await one(db, `select sum(amount_received)::int s from receivables`)).s, 1600, "all dues paid, no more");
+  // Another business's due: refused, nothing saved
+  const ladoo = await one(db, `select id, item_id from variants where business_id = 2`);
+  await db.exec(`insert into pending_entries(business_id, user_id, entry_type, extracted_json) values (2, 3, 'sale', '{}')`);
+  const p2 = (await one(db, `select max(id) id from pending_entries where business_id = 2`)).id;
+  await one(db, `select save_sale(2, $1, 3, $2::jsonb, 'w', null) as r`, [p2, saleJson(ladoo, { amount_paid: 0, balance_due: 100, customer_name: "X" })]);
+  const otherDue = (await one(db, `select id from receivables where business_id = 2`)).id;
+  let failed = false;
+  try { await one(db, `select receive_payment(1, $1, 1, $2::jsonb) as r`, [await pending(db), JSON.stringify({ amount: 50, receivable_ids: [otherDue] })]); } catch { failed = true; }
+  eq(failed, true, "cross-business refused");
+});

@@ -261,6 +261,22 @@ const M = {
     english: (p) => `➕ New item added: ${p.name}. (Cost later: "cost: ${p.name} 150")`,
     hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (कॉस्ट बाद में: "cost: ${p.name} 150")`,
   },
+  // ---------- Step 2: payments + dues ----------
+  payConfirm: {
+    hinglish: (p) => `💰 Payment: ${p.name} ne ${p.amount} diye.\nBaaki ${p.before} → ${p.after}\n\nSahi hai to ✅ Save dabaiye.`,
+    english: (p) => `💰 Payment: ${p.name} paid ${p.amount}.\nDue ${p.before} → ${p.after}\n\nIf this is right, tap ✅ Save.`,
+    hindi: (p) => `💰 पेमेंट: ${p.name} ने ${p.amount} दिए।\nबाकी ${p.before} → ${p.after}\n\nसही है तो ✅ सेव करें।`,
+  },
+  paySaved: { hinglish: (p) => `✅ Payment save ho gaya: ${p.name} ${p.amount}. Ab baaki: ${p.after}`, english: (p) => `✅ Payment saved: ${p.name} ${p.amount}. Now due: ${p.after}`, hindi: (p) => `✅ पेमेंट सेव हो गया: ${p.name} ${p.amount}। अब बाकी: ${p.after}` },
+  payHowMuch: { hinglish: (p) => `${p.name} ne kitne diye? (Baaki ${p.due}) Sirf number likhiye.`, english: (p) => `How much did ${p.name} pay? (Due ${p.due}) Just the number.`, hindi: (p) => `${p.name} ने कितने दिए? (बाकी ${p.due}) सिर्फ़ नंबर लिखिए।` },
+  payTooMuch: { hinglish: (p) => `${p.name} ne ${p.amount} diye, par baaki sirf ${p.due} hai. Kitna lena hai?`, english: (p) => `${p.name} paid ${p.amount}, but only ${p.due} is due. How much to record?`, hindi: (p) => `${p.name} ने ${p.amount} दिए, पर बाकी सिर्फ़ ${p.due} है। कितना लेना है?` },
+  payNoDue: { hinglish: (p) => `"${p.name}" ka koi pending baaki nahi mila. Kiska payment hai?`, english: (p) => `No pending due for "${p.name}". Whose payment is it?`, hindi: (p) => `"${p.name}" का कोई बाकी नहीं मिला। किसका पेमेंट है?` },
+  payWho: { hinglish: () => "Kiska payment hai? Neeche se chuniye:", english: () => "Whose payment is it? Choose below:", hindi: () => "किसका पेमेंट है? नीचे से चुनिए:" },
+  btnOtherCustomer: { hinglish: () => "Doosra customer", english: () => "Another customer", hindi: () => "दूसरा कस्टमर" },
+  duesNone: { hinglish: () => "Abhi kisi ka koi baaki nahi hai 👍", english: () => "Nobody owes anything right now 👍", hindi: () => "अभी किसी का कोई बाकी नहीं है 👍" },
+  duesList: { hinglish: (p) => `📒 Baaki (sabse purana pehle):\n${p.list}\n\nKul baaki: ${p.total}`, english: (p) => `📒 Dues (oldest first):\n${p.list}\n\nTotal due: ${p.total}`, hindi: (p) => `📒 बाकी (सबसे पुराना पहले):\n${p.list}\n\nकुल बाकी: ${p.total}` },
+  duesSince: { hinglish: (p) => `${p.date} se`, english: (p) => `since ${p.date}`, hindi: (p) => `${p.date} से` },
+  duesBy: { hinglish: (p) => `dena ${p.date} tak`, english: (p) => `due by ${p.date}`, hindi: (p) => `देना ${p.date} तक` },
   // ---------- Step 1: stock received (supplier bills) ----------
   purchaseAsk: {
     hinglish: (p) => `📦 Stock aaya${p.head}:\n${p.list}${p.extra ? `\n\n${p.extra}` : ""}\n\nSahi hai to ✅ Save dabaiye.`,

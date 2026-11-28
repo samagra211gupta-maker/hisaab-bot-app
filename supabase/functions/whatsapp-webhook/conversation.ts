@@ -21,6 +21,7 @@
 
 import { forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
+import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import {
   addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
@@ -252,6 +253,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
 
   // "General mein kitne?" (owner, after giving new variants their counts): the typed number
   if (user.role === "owner" && parseNumber(text) != null && await handleGeneralCount(user, lang, from, parseNumber(text)!)) return;
+  // "Sharma ji ne kitne diye?" answered with a number
+  if (parseNumber(text) != null && await handlePaymentAmount(user, lang, from, parseNumber(text)!)) return;
 
   // Owner setup: "stock: ...", "cost: ...", "naya item: ...", "naam: ...", "variant: ..." ("rate 250" during an
   // edit is a correction, not setup)
@@ -522,6 +525,9 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     return await changeSavedSale(user, from, text, waId, intent, target, entries, said, items, prefix, intent === "correct_sale" ? replacing : null);
   }
   // "kitne bottle bache?": stock (not secret); other questions come in Stage 8
+  if (intent === "question" && target.question_kind === "dues") {
+    return await sendText(from, paras(prefix, await duesList(user, lang), still), user);
+  }
   if (intent === "question") {
     const reply = target.question_kind === "stock" || (target.item_words && /bach|stock|kitne|kitna|left|बच|स्टॉक/iu.test(text))
       ? stockAnswer(lang, items, target.item_words)
@@ -532,7 +538,13 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   if (intent === "stock_received") {
     return await startPurchase(user, lang, from, text, waId, entries, u.bill, items, paras(prefix, still) || "");
   }
-  const later: Partial<Record<string, MsgKey>> = { payment_received: "label_payment_received", expense: "label_expense" };
+  // Payment received against dues: its own flow (customer matched, amount checked, confirmed)
+  if (intent === "payment_received") {
+    const e0 = entries[0];
+    const amount = [target.amount, e0?.amount_paid, e0?.total].find((n) => n != null && said.has(n)) ?? null;
+    return await startPayment(user, lang, from, target.customer_words ?? e0?.customer_name ?? null, amount, waId, paras(prefix, still) || "");
+  }
+  const later: Partial<Record<string, MsgKey>> = { expense: "label_expense" };
   if (later[intent]) return await sendText(from, paras(prefix, t(lang, "laterStage", { what: t(lang, later[intent]!), ex: t(lang, "example") }), still), user);
   if (intent === "setup") return await sendText(from, paras(prefix, t(lang, user.role === "owner" ? "setupHint" : "ownerOnly"), still), user);
 
@@ -663,7 +675,7 @@ async function understand(user: User, text: string, waId: string, items: Item[],
         user_id: user.id, message_id: waId, kind: voice ? "audio" : "text", text,
         cheap_result: cheap?.raw ?? null, strong_result: strong?.raw ?? null, reason: callId ? why : "cap_reached",
       });
-      if (!cheap) return { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null }, bill: { supplier_name: null, bill_total: null, bill_day: null, bill_month: null }, entries: [], back: [] };
+      if (!cheap) return { intent: "other", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null, period: null }, bill: { supplier_name: null, bill_total: null, bill_day: null, bill_month: null }, entries: [], back: [] };
     }
   }
   const g = got!;
@@ -960,6 +972,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  if (kind === "y") return await handlePaymentChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "d") {
     if (value === "edit") return await startEditSale(user, from, rowId, pending);

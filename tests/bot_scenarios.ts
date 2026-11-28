@@ -686,13 +686,13 @@ const scenarios: Scenario[] = [
     c.expect("the long Hindi sentence", "10 Bottle @ ₹200, Gupta ji, ₹1,000 mila, ₹1,000 baaki (30 Nov)",
       all(has(/10 Bottle @ ₹200/), has(/गुप्ता|Gupta/), has(/₹1,000 mila/), has(/₹1,000 baaki \(30 Nov\)/)));
   }],
-  ["UNDERSTAND stock question; payment says 'jaldi'", async (c) => {
+  ["UNDERSTAND stock question; payment understood", async (c) => {
     await c.say("stock: bottle 200");
     await c.tap("✅ Save");
     await c.say("kitne bottle bache hain abhi");
     c.expect("'kitne bottle bache hain abhi'", "'📦 Abhi ka stock: • Bottle: 200'", has(/Abhi ka stock[\s\S]*Bottle: 200/));
     await c.say("Sharma ji ne 3000 de diye purane hisaab ke");
-    c.expect("payment received", "comes in a later stage ('jaldi')", has(/jaldi/));
+    c.expect("payment received (no dues saved yet)", "understood as a payment: 'Abhi kisi ka koi baaki nahi hai'", has(/kisi ka koi baaki nahi/));
   }],
   ["STRONGER model: normal sale, answers and buttons never use it", async (c) => {
     await c.say("10 bottle 2000");
@@ -787,6 +787,53 @@ const scenarios: Scenario[] = [
     await c.tap("✅ Save");
     const v500 = T.variants.find((v) => v.name === "500ml");
     c.expect("staff Save", "stock 150; cost stays ₹90 (staff bills don't change cost)", () => v500.stock_qty === 150 && v500.cost_price === 90);
+  }],
+
+  // ---------------- Step 2: payments received + dues ----------------
+  ["PAYMENT oldest due first; similar name asked; dues list", async (c) => {
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("5 bottle 1000 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("2 thermos 800, 300 mila, Gupta ji");
+    await c.tap("✅ Save");
+    await c.say("kaun kitna dena hai");
+    c.expect("'kaun kitna dena hai'", "dues by customer, oldest first, with the total", (t) => /Baaki \(sabse purana pehle\)/.test(t) && /1\. Sharma ji: ₹1,600/.test(t) && /2\. Gupta ji: ₹500/.test(t) && /Kul baaki: ₹2,100/.test(t));
+    await c.say("Sharma ji ne 900 de diye");
+    c.expect("'Sharma ji ne 900 de diye'", "'💰 Sharma ji ne ₹900 diye. Baaki ₹1,600 → ₹700' for Save; nothing changed yet",
+      (t, r) => /Sharma ji ne ₹900 diye/.test(t) && /₹1,600 → ₹700/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save") && T.payments.length === 0);
+    await c.tap("✅ Save");
+    c.expect("Save", "oldest due (₹600) paid, the next one ₹300 received; 2 payment rows",
+      (t) => /Payment save ho gaya/.test(t) && /₹700/.test(t) && T.receivables[0].status === "paid" && T.receivables[1].amount_received === 300 && T.receivables[1].status === "partial" && T.payments.length === 2);
+    await c.say("sharmaji ne 200 diye");
+    c.expect("'sharmaji ne 200 diye' (same name without 'ji' spacing)", "the same customer: 'Sharma ji ne ₹200 diye. Baaki ₹700 → ₹500'", all(has(/Sharma ji ne ₹200/), has(/₹700 → ₹500/)));
+  }],
+  ["PAYMENT amount asked; more than due asked; no due -> choose", async (c) => {
+    await c.say("2 thermos 800, 300 mila, Gupta ji");
+    await c.tap("✅ Save");
+    await c.say("Gupta ji ka payment aa gaya");
+    c.expect("no amount said", "'Gupta ji ne kitne diye? (Baaki ₹500)'", has(/Gupta ji ne kitne diye\? \(Baaki ₹500\)/));
+    await c.say("300");
+    c.expect("'300'", "confirm ₹500 → ₹200", has(/₹500 → ₹200/));
+    await c.tap("❌ Cancel");
+    await c.say("Gupta ji ne 5000 diye");
+    c.expect("more than due", "'baaki sirf ₹500 hai' + [Sirf ₹500]", (t, r) => /baaki sirf ₹500/.test(t) && !!r?.choices.some((x) => x.title === "Sirf ₹500"));
+    await c.tap("Sirf ₹500");
+    c.expect("tap 'Sirf ₹500'", "confirm ₹500 → ₹0", has(/₹500 → ₹0/));
+    await c.tap("✅ Save");
+    await c.say("Verma ji ne 200 diye");
+    c.expect("'Verma ji ne 200 diye' (no dues at all now)", "'Abhi kisi ka koi baaki nahi hai'", has(/kisi ka koi baaki nahi/));
+  }],
+  ["PAYMENT Hindi; unknown name -> list of customers with dues", async (c) => {
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("शर्मा जी ने 600 रुपये दे दिए");
+    c.expect("Hindi payment ('शर्मा जी' vs saved 'Sharma ji')", "asked: 'kya yeh Sharma ji hain (₹600 baaki)?'", has(/kya yeh Sharma ji hain \(pehle wale, ₹600 baaki\)/));
+    await c.tap("Haan, Sharma ji");
+    c.expect("tap Haan", "confirm ₹600 → ₹0", has(/Sharma ji ne ₹600 diye[\s\S]*₹600 → ₹0/));
+    await c.tap("❌ Cancel");
+    await c.say("Verma ji ne 200 diye");
+    c.expect("'Verma ji' has no due", "'koi pending baaki nahi mila. Kiska payment hai?' + Sharma ji to choose", (t, r) => /pending baaki nahi mila/.test(t) && !!r?.choices.some((x) => x.title.startsWith("Sharma ji")));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

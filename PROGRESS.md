@@ -250,6 +250,16 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Also: "10 bottle 2000 paid" read as "paid in full, no total" → the paid amount is the total (never with "poora" + another amount). "5 bhi likha" is dropped only if the reply really changed a value. Short business commands ("sale delete karo") get the one stronger try if the cheap model says "other".
 - Tests: receive_stock on Postgres (11/11 database tests); 3 generated bill photos (printed, handwritten, with an unknown item) + typed + variant + staff scenarios; full suite 231/231.
 
+## Step 2: payments received + dues (deployed 28 Nov)
+- "Sharma ji ne 600 de diye" (any phrasing, voice): the customer is matched against open dues.
+  - Same name ignoring honorifics/spaces (Sharmaji = Sharma ji) = the same customer.
+  - A similar name ("शर्मा जी") is asked: "kya yeh Sharma ji hain (₹X baaki)?".
+  - No due for that name: "Kiska payment hai?" + the customers with dues.
+- **Amount:** must be a number the person said; if missing: "Gupta ji ne kitne diye? (Baaki ₹500)". More than is due: "baaki sirf ₹500 hai" [Sirf ₹500] [Cancel].
+- **Confirm:** "💰 Sharma ji ne ₹900 diye. Baaki ₹1,600 → ₹700" [✅ Save]. Save = `receive_payment` (migration 20261129000007): spread over that customer's dues OLDEST FIRST (partial / paid), a payments row per part, never more than due.
+- **Dues list:** "kaun kitna dena hai" / "baaki list": all pending dues by customer, oldest first, with "since" and "due by" dates and the total.
+- Full suite 241/241 before deploy.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

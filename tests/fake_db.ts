@@ -26,7 +26,7 @@ const STARTING_ITEMS = [
 // Every item has a "General" variant (stock + cost live on variants), ids 11-15
 const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
   cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
-const BUSINESS_TABLES = ["purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
+const BUSINESS_TABLES = ["payments", "purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 
 export const T: Record<string, any[]> = {};
@@ -47,6 +47,7 @@ export function resetDb() {
   T.receivables = [];
   T.ai_calls = [];
   T.purchases = [];
+  T.payments = [];
   T.purchase_items = [];
   T.misunderstood_messages = [];
   nextId = 100;
@@ -153,7 +154,7 @@ const RPC: Record<string, (a: any) => any> = {
       v.stock_qty -= s.quantity;
       if ((s.balance_due ?? 0) > 0) {
         T.receivables.push({ id: nextId++, business_id: b, sale_id: sale.id, customer_name: s.customer_name || "unknown", amount: s.balance_due,
-          amount_received: 0, due_date: s.due_date, status: "pending", created_by: a.p_user_id });
+          amount_received: 0, due_date: s.due_date, status: "pending", created_by: a.p_user_id, created_at: new Date().toISOString() });
       }
       out.push({ sale_id: sale.id, item_id: s.item_id, variant_id: s.variant_id, stock_after: v.stock_qty, stock_set: !!v.stock_set_at });
     }
@@ -179,6 +180,29 @@ const RPC: Record<string, (a: any) => any> = {
       return { variant_id: l.variant_id, stock_after: v.stock_qty, old_cost: old, new_cost: l.unit_cost };
     });
     return { purchase_id: purchase.id, lines: out };
+  },
+  receive_payment(a) {
+    const b = a.p_business_id, p = a.p_payment;
+    if (!(p.amount > 0)) throw new Error("payment amount must be positive");
+    const pe = T.pending_entries.find((x) => x.id === a.p_pending_id && x.business_id === b && x.user_id === a.p_user_id && x.status === "awaiting");
+    if (!pe) return null;
+    for (const id of p.receivable_ids) if (!T.receivables.some((r) => r.id === id && r.business_id === b)) throw new Error(`due ${id} is not a due of business ${b}`);
+    pe.status = "confirmed";
+    let left = p.amount;
+    const parts: any[] = [];
+    for (const id of p.receivable_ids) {
+      if (left <= 0) break;
+      const r = T.receivables.find((x) => x.id === id);
+      if (!["pending", "partial"].includes(r.status)) continue;
+      const pay = Math.min(left, r.amount - (r.amount_received ?? 0));
+      if (pay <= 0) continue;
+      r.amount_received = (r.amount_received ?? 0) + pay;
+      r.status = r.amount_received >= r.amount ? "paid" : "partial";
+      T.payments.push({ id: nextId++, business_id: b, receivable_id: id, amount: pay, received_by_user_id: a.p_user_id, date: today() });
+      left -= pay;
+      parts.push({ receivable_id: id, paid: pay, left: r.amount - r.amount_received });
+    }
+    return { parts, unallocated: left };
   },
   claim_strong_call(a) {
     const used = T.ai_calls.filter((r) => r.business_id === a.p_business_id && r.ist_date === today()).length;
