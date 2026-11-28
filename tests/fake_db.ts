@@ -69,12 +69,15 @@ function builder(table: string) {
     eq: (k: string, v: any) => { filters.push(["eq", k, v]); return b; },
     in: (k: string, v: any[]) => { filters.push(["in", k, v]); return b; },
     lt: (k: string, v: any) => { filters.push(["lt", k, v]); return b; },
+    gte: (k: string, v: any) => { filters.push(["gte", k, v]); return b; },
+    lte: (k: string, v: any) => { filters.push(["lte", k, v]); return b; },
     single: () => { single = true; return b; },
     maybeSingle: () => { maybe = true; return b; },
     then: (res: any, rej: any) => Promise.resolve().then(() => {
       const rows = (T[table] ??= []);
       const match = (r: any) => filters.every(([f, k, v]) =>
-        f === "eq" ? r[k] === v : f === "lt" ? String(r[k] ?? "") < String(v) : v.includes(r[k]));
+        f === "eq" ? r[k] === v : f === "lt" ? String(r[k] ?? "") < String(v)
+          : f === "gte" ? String(r[k] ?? "") >= String(v) : f === "lte" ? String(r[k] ?? "") <= String(v) : v.includes(r[k]));
       let out: any[];
       if (op === "insert") {
         // Column defaults, like the real database

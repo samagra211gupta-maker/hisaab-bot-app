@@ -268,6 +268,13 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Save = `save_expense` (migration 20261129000008): new categories + rows in one transaction.
 - Full suite 251/251 before deploy.
 
+## Step 4: daily report on WhatsApp (deployed 28 Nov)
+- "aaj ka hisaab", "kal ka", "is hafte ka" (Monday onwards), "is mahine ka" → `report.ts` computeReport (also used by the dashboard).
+- Contents: sales total + count, top items, money collected (paid at sale + dues received), expenses, net cash, new dues, total pending dues (and how many customers), gross profit (sales − cost at sale; with a note of sales without a cost) and profit after expenses, low stock (under 20, or under 10% of the opening count), entries left unsaved in the period.
+- Owners see everything; staff see only sales, top items and stock.
+- Also: when "poora" comes with a larger amount and Gemini makes total = paid, the total is left open (asked), never picked.
+- Full suite 253/254 (1 test too strict: an ambiguous sentence correctly asked the rate; test updated).
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.

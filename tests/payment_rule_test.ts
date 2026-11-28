@@ -97,3 +97,11 @@ Deno.test("'10 bottle 2000 paid' read as 'paid in full, no total': the paid amou
   const c = checkSale(keepStatedNumbers([raw({ total: null, amount_paid: 1500, fully_paid: true })], "10 bottle 2000, poora payment, 1500 mile")[0], ITEMS, "owner_direct");
   eq(c.sale.total, null, "'poora' + 2000 + 1500: no total picked");
 });
+
+Deno.test("'poora payment, 1500 mile' read as total 1500 fully paid, with 2000 also said: the total is left open", () => {
+  const e = keepStatedNumbers([raw({ total: 1500, amount_paid: 1500, fully_paid: true })], "10 bottle 2000, poora payment, 1500 mile")[0];
+  eq(e.total, null, "total open");
+  eq(unusedAfter(e), true, "2000 is still to be asked about");
+});
+import { unusedNumbers } from "../supabase/functions/whatsapp-webhook/extract.ts";
+function unusedAfter(e: RawEntry) { return unusedNumbers("10 bottle 2000, poora payment, 1500 mile", [e]).includes(2000); }

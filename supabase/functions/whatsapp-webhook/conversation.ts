@@ -23,6 +23,7 @@ import { forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
+import { reportText } from "./report.ts";
 import {
   addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
@@ -526,6 +527,10 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     return await changeSavedSale(user, from, text, waId, intent, target, entries, said, items, prefix, intent === "correct_sale" ? replacing : null);
   }
   // "kitne bottle bache?": stock (not secret); other questions come in Stage 8
+  // "aaj ka hisaab" / "kal ka" / "is hafte ka" / "is mahine ka": the report (staff: sales + stock only)
+  if (intent === "question" && target.question_kind === "report") {
+    return await sendText(from, paras(prefix, await reportText(user, lang, target.period ?? "today"), still), user);
+  }
   if (intent === "question" && target.question_kind === "dues") {
     return await sendText(from, paras(prefix, await duesList(user, lang), still), user);
   }

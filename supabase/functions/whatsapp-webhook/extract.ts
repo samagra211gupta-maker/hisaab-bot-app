@@ -758,6 +758,15 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null || c.balance != null);
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
     c.full_word_conflict = paymentStated && fullWordConflict(text, c);
+    // "10 bottle 2000, poora payment, 1500 mile" read as "total 1500, fully paid": a LARGER amount was
+    // also said, so the total is not 1500 for sure. Leave it open: "2000 kya hai?" offers [Total ₹2,000],
+    // then "Poora ₹2,000 mila ya sirf ₹1,500?" is asked (never picked).
+    if (c.full_word_conflict && c.total != null && c.total === c.amount_paid &&
+        [...nums].some((n) => n > (c.total as number) && n !== c.quantity)) {
+      console.log(`"poora" + a larger amount: total ${c.total} left open`);
+      c.total = null;
+      c.unit_price = null;
+    }
     // A number that belongs to the variant's size ("500 ml") is never money or a quantity
     // (unless it was also said separately)
     const sizeNums = c.variant_words ? numbersIn(c.variant_words) : new Set<number>();

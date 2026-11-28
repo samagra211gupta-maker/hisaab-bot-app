@@ -405,7 +405,8 @@ const scenarios: Scenario[] = [
     await c.say("quantity 5 hi hai");
     c.expect("'quantity 5 hi hai' (changes nothing)", "the same number is STILL asked about (never dropped silently)", has(new RegExp(`${n || "none"} bhi likha tha`)));
     await c.say(`${n} galti se likha`);
-    c.expect(`'${n} galti se likha'`, "dropped: confirmation", all(not(/bhi likha/), has(/5 Keychain/), has(/Save/)));
+    c.expect(`'${n} galti se likha'`, "dropped; then the confirmation, or (if the total is now unknown) the rate is asked: never a guess",
+      (t) => !/bhi likha/.test(t) && /5 Keychain/.test(t) && (/Save/.test(t) || /kis rate/.test(t)));
   }],
   // ---------------- 28 Nov phone test 3 (founder's exact cases) ----------------
   ["PHONE3 odd total is saved, rate not asked; it is FINISHED and set aside", async (c) => {
@@ -868,6 +869,36 @@ const scenarios: Scenario[] = [
   ["EXPENSE from a bill photo text", async (c) => {
     await c.say("Electricity bill: Amount payable Rs 2,340 paid today");
     c.expect("electricity bill text", "₹2,340 (Bijli)", has(/₹2,340[^\n]*\(Bijli\)/));
+  }],
+
+  // ---------------- Step 4: the daily report ----------------
+  ["REPORT 'aaj ka hisaab': every number; staff see only sales + stock", async (c) => {
+    await c.say("stock: bottle 100, thermos 30, keychain 10");
+    await c.tap("✅ Save");
+    await c.say("cost: bottle 120");
+    await c.tap("✅ Save");
+    await c.say("10 bottle 2000 poora paid");
+    await c.tap("✅ Save");
+    await c.say("5 thermos 2500, 1000 mila, Gupta ji");
+    await c.tap("✅ Save");
+    await c.say("Gupta ji ne 500 diye");
+    await c.tap("✅ Save");
+    await c.say("200 chai");
+    await c.tap("✅ Save");
+    await c.say("4 keychain 200 poora paid");
+    await c.say("3 keychain 150 poora paid");
+    await c.tap("Cancel"); // the 4 keychain entry stays unsaved
+    await c.tap("✅ Save");
+    await c.say("aaj ka hisaab");
+    c.expect("owner: 'aaj ka hisaab'", "sales ₹4,650 (3), collected ₹3,650 (sale ₹3,150 + dues ₹500), kharcha ₹200, net ₹3,450, new dues ₹1,500, pending ₹1,000, profit ₹800, low stock Keychain 7, 1 unsaved",
+      all(has(/Sale: ₹4,650 \(3 sale\)/), has(/Paisa aaya: ₹3,650 \(sale ₹3,150 \+ purana baaki ₹500\)/), has(/Kharcha: ₹200/), has(/net cash\): ₹3,450/),
+        has(/Naya baaki: ₹1,500/), has(/Kul baaki: ₹1,000 \(1 customer\)/), has(/Munafa: ₹800/), has(/Kam stock: Keychain 7/), has(/Bina save entries: 1/), has(/4 Keychain/)));
+    await c.say("kal ka hisaab");
+    c.expect("owner: 'kal ka hisaab'", "yesterday: no sales", has(/Sale: ₹0 \(0 sale\)/));
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("aaj ka hisaab batao");
+    c.expect("staff: 'aaj ka hisaab batao'", "sales + stock only: no collection, expenses, profit, cost", (t) => /Sale: ₹4,650/.test(t) && /Kam stock/.test(t) && !/Paisa aaya|Kharcha|Munafa|net cash|Bina save/.test(t));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------
