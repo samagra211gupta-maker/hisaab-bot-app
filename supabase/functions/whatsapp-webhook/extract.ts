@@ -19,6 +19,10 @@ export const ENTRY_TYPES = [
 ] as const;
 
 export interface Item { id: number; name: string; category: string | null }
+// The business the message is for (its name and what it sells go into the AI instructions)
+export interface BizInfo { name: string; description: string | null }
+const DEFAULT_DESCRIPTION = "a small trading business in India";
+const about = (b: BizInfo) => `${b.name}, ${b.description || DEFAULT_DESCRIPTION}`;
 
 // What Gemini returns for each entry (all fields present, unknown = null)
 export interface RawEntry {
@@ -148,10 +152,9 @@ const entrySchema = (items: Item[]) => ({
 });
 
 // ---------- Instructions for Gemini ----------
-function buildPrompt(userName: string, role: string, items: Item[], today: string, weekday: string): string {
+function buildPrompt(biz: BizInfo, userName: string, role: string, items: Item[], today: string, weekday: string): string {
   const itemList = items.length ? items.map((i) => `- ${i.name}`).join("\n") : "(none yet)";
-  return `You read WhatsApp messages from the team of Print Guru, a small trading business in India
-selling printed mugs, magic mugs, bottles, keychains and thermos. Messages are in Hindi, English or
+  return `You read WhatsApp messages from the team of ${about(biz)}. Messages are in Hindi, English or
 Hinglish (Roman or Devanagari script). Extract every business entry in the message.
 
 Today is ${today} (${weekday}), India time.
@@ -233,9 +236,9 @@ const TRANSCRIPT_SCHEMA = {
 
 export interface SpokenNumber { words: string; value: number }
 
-export async function transcribeAudio(audio: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; transcript: string; numbers: SpokenNumber[] }> {
-  const prompt = `You write down WhatsApp voice notes from the team of a small trading business in India
-(printed mugs, magic mugs, bottles, keychains, thermos). People speak Hindi, Hinglish or English.
+export async function transcribeAudio(audio: Uint8Array, mime: string, items: Item[], biz: BizInfo): Promise<{ clear: boolean; transcript: string; numbers: SpokenNumber[] }> {
+  const prompt = `You write down WhatsApp voice notes from the team of ${about(biz)}.
+People speak Hindi, Hinglish or English.
 
 Write down EXACTLY what was said, word for word, nothing more:
 - Hindi or Hinglish speech: write it in Roman letters as spoken (e.g. "das bottle Sharma ji ko").
@@ -330,10 +333,10 @@ function toBase64(bytes: Uint8Array): string {
 // ---------- Ask Gemini ----------
 export async function extractEntries(
   parts: GeminiPart[],
-  ctx: { userName: string; role: string; items: Item[] },
+  ctx: { biz: BizInfo; userName: string; role: string; items: Item[] },
 ): Promise<{ entries: RawEntry[]; takenBack: number[] }> {
   const { date, weekday } = todayIST();
-  const prompt = buildPrompt(ctx.userName, ctx.role, ctx.items, date, weekday);
+  const prompt = buildPrompt(ctx.biz, ctx.userName, ctx.role, ctx.items, date, weekday);
   const { json } = await generateJson(prompt, parts, buildSchema(ctx.items));
   return { entries: Array.isArray(json?.entries) ? json.entries : [], takenBack: numberList(json?.taken_back) };
 }
@@ -346,12 +349,12 @@ const numberList = (x: unknown): number[] =>
 export async function correctEntries(
   replyParts: GeminiPart[],
   ctx: {
-    userName: string; role: string; items: Item[];
+    biz: BizInfo; userName: string; role: string; items: Item[];
     originalText: string; entries: RawEntry[]; shownToUser: string;
   },
 ): Promise<{ relation: "update" | "new"; entries: RawEntry[]; takenBack: number[]; messageAlone: { item_words: string | null; quantity: number | null } }> {
   const { date, weekday } = todayIST();
-  const prompt = buildPrompt(ctx.userName, ctx.role, ctx.items, date, weekday) + `
+  const prompt = buildPrompt(ctx.biz, ctx.userName, ctx.role, ctx.items, date, weekday) + `
 
 NOW: a sale is waiting for the sender's confirmation. The user's next WhatsApp message is attached.
 Original message: ${JSON.stringify(ctx.originalText)}
@@ -683,9 +686,9 @@ const PHOTO_SCHEMA = {
   propertyOrdering: ["clear", "text"],
 };
 
-export async function readPhoto(image: Uint8Array, mime: string, items: Item[]): Promise<{ clear: boolean; text: string }> {
-  const prompt = `You copy the writing from a photo sent by the team of a small trading business in India
-(printed mugs, magic mugs, bottles, keychains, thermos). It is usually a register / notebook page, a
+export async function readPhoto(image: Uint8Array, mime: string, items: Item[], biz: BizInfo): Promise<{ clear: boolean; text: string }> {
+  const prompt = `You copy the writing from a photo sent by the team of ${about(biz)}.
+It is usually a register / notebook page, a
 bill or cash memo, or a note. Known products: ${items.map((i) => i.name).join(", ") || "(none)"}.
 
 Copy EXACTLY what is written, line by line, in reading order:

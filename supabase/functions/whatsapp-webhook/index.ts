@@ -10,7 +10,7 @@
 // which handles extraction, questions, buttons and confirmation.
 // =====================================================================
 
-import { supabase } from "./db.ts";
+import { findUserByPhone, forBusiness } from "./tenant.ts";
 import { sendText } from "./whatsapp.ts";
 import { handleUserMessage } from "./conversation.ts";
 import { type Lang, t } from "./messages.ts";
@@ -137,7 +137,7 @@ async function handlePayload(payload: any) {
       }
 
       for (const msg of value?.messages ?? []) {
-        await handleMessage(msg);
+        await handleMessage(msg, phoneNumberId);
       }
     }
   }
@@ -147,7 +147,7 @@ async function handlePayload(payload: any) {
 const SILENT_TYPES = ["reaction", "system", "unsupported", "request_welcome"];
 
 // deno-lint-ignore no-explicit-any
-async function handleMessage(msg: any) {
+async function handleMessage(msg: any, phoneNumberId: string) {
   const from: string = msg.from; // sender's number, e.g. "919876543210"
   const type = ["text", "audio", "image", "interactive"].includes(msg.type) ? msg.type : "other";
   // For a button tap / list choice, log the title the user tapped
@@ -155,13 +155,9 @@ async function handleMessage(msg: any) {
   const body: string | null = msg.text?.body ?? msg.image?.caption ?? tapped?.title ?? null;
   const mediaId: string | null = msg.audio?.id ?? msg.image?.id ?? null;
 
-  // 0. Who is this? Match the sender's number to an active registered user.
-  const { data: user, error: userError } = await supabase
-    .from("users")
-    .select("id, name, role, language, language_chosen, held_message")
-    .eq("phone", from)
-    .eq("active", true)
-    .maybeSingle();
+  // 0. Who is this? Match the sender's number to an active registered user, and their
+  //    business (one phone = one business in v1; see tenant.ts).
+  const { user: found, business, error: userError } = await findUserByPhone(from, phoneNumberId);
 
   if (userError) {
     console.error("User lookup failed:", userError);
@@ -169,7 +165,7 @@ async function handleMessage(msg: any) {
     return;
   }
 
-  if (!user) {
+  if (!found || !business) {
     // Unknown number: reply politely and store NOTHING (not even in messages_log).
     // The log line shows only the last 4 digits, for privacy.
     console.log(`Unregistered number ...${from.slice(-4)} (${msg.type}): nothing stored`);
@@ -179,9 +175,13 @@ async function handleMessage(msg: any) {
     return;
   }
 
+  // Everything from here on belongs to this user's business
+  const user = { ...found, biz: { name: business.name, description: business.short_description } };
+  const db = forBusiness(user.business_id);
+
   // 1. Save the original message. wa_message_id is unique, so if Meta sends
   //    the same message twice the insert is skipped and we stop here.
-  const { data: inserted, error } = await supabase
+  const { data: inserted, error } = await db
     .from("messages_log")
     .upsert(
       {
@@ -201,7 +201,7 @@ async function handleMessage(msg: any) {
   if (error) {
     // Don't fail silently: tell the sender so the message is not lost (PRD reliability rule)
     console.error("Could not log message:", error);
-    await sendText(from, t((user.language ?? "hinglish") as Lang, "logFailed"), user.id);
+    await sendText(from, t((user.language ?? "hinglish") as Lang, "logFailed"), user);
     return;
   }
   if (!inserted || inserted.length === 0) {

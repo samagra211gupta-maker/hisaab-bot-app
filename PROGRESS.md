@@ -103,7 +103,19 @@ Phone numbers are added directly to the database and never written into code or 
 - **Hindi style (founder's rule):** simple spoken Hindi, the way shop staff talk. Not formal or Sanskritised. Everyday words, including common English ones written in Devanagari, are fine:
   "पेमेंट मिला?" not "भुगतान प्राप्त हुआ?"; "कितने बेचे?" not "कितनी इकाइयों का विक्रय हुआ?"; "सेव करें" / "बदलो"; "बाकी" not "शेष राशि"; "आइटम", "रेट", "टोटल", "कस्टमर" are fine.
 
-## Planned: multi-business (SaaS) support (plan only; build after Stage 3, BEFORE Stage 4)
+## Multi-business: BUILT 28 Nov on git branch `multi-business`, NOT deployed, migration NOT applied (founder reviews first)
+
+- Migration `supabase/migrations/20261129000001_multi_business.sql`: the businesses table (Print Guru = #1); business_id on all 11 tables (existing rows → 1); item names and expense categories unique per business; composite foreign keys (a row can only point at items/users/sales of its own business); users.default_channel (owner_direct / staff_direct / walk_in) replaces the hard-coded "dhruv_direct"; RLS policies for future logins (token's business_id).
+- **Apply order (one sitting):** (1) the migration: business_id gets a TEMPORARY default of 1, so the live (old) code keeps working; (2) deploy the `multi-business` code; (3) `supabase/later/20261129000002_multi_business_drop_defaults.sql`, which removes the default so no row can ever be written without a business. Step 3's file is kept outside `migrations/` on purpose, so a `db push` can't apply it too early.
+- Code: `tenant.ts` is the only file that talks to the database. `forBusiness(id)` adds `business_id = id` to every read/update/delete, stamps inserts, and refuses rows of another business. `findUserByPhone` maps phone → user + business (inactive business, or a business with its own WhatsApp number receiving on another number = "not registered"). The AI instructions use the business's own name and description.
+- Tests:
+  - `tests/tenant_test.ts` (quick, no Gemini): two businesses; a code check that nothing else queries the database; reads, updates, deletes and inserts across businesses are blocked; phone → business; a Save tap with another business's entry id does nothing. Proved by breaking the filter on purpose: the tests failed.
+  - The fake database now enforces business_id + same-business users like the real one.
+  - `tests/migration_check.ts` applies ALL migrations to a throwaway in-memory Postgres (PGlite) with sample live rows and checks the same isolation in SQL (incl. RLS).
+  - Results: quick 28/28; real-Gemini 110/110 (incl. a second business "Sharma Sweets").
+- Still open for later stages: reports/cron loop per business (Stage 7); cost per business (Stage 10); same person in two businesses needs per-business WhatsApp numbers.
+
+## Multi-business plan (approved 27 Nov; build after Stage 3, BEFORE Stage 4)
 
 Why before Stage 4: Stage 4 starts writing real sales and stock. Adding `business_id` before any real data exists is a small change; adding it afterwards means migrating live data.
 Note: PRD section 6 lists multi-business as "later". The founder moved it forward on 27 Nov. CLAUDE.md's table list will be updated when this is built.

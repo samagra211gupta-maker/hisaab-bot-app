@@ -25,9 +25,11 @@ Not in scope: GST invoicing, Tally replacement, staff task assignment, customer-
 
 ## Database tables
 
-- users(id, name, phone, role, active)
+- businesses(id, name, short_description, timezone, currency, whatsapp_phone_number_id, active)  // multi-business: Print Guru = #1
+- EVERY table below also has business_id (not null). All bot queries go through tenant.ts forBusiness(id); composite foreign keys block cross-business links.
+- users(id, business_id, name, phone, role, default_channel, active)  // phone unique across businesses (v1)
 - items(id, name, category, unit, cost_price, default_sell_price, stock_qty, warning_level, reorder_level, warning_alert_sent, reorder_alert_sent)
-- sales(id, date, item_id, quantity, unit_price, total, amount_paid, balance_due, due_date, customer_name, customer_phone, sold_by_user_id, channel [owner_direct | dhruv_direct | walk_in], cost_price_at_sale, notes, source_message_id)
+- sales(id, date, item_id, quantity, unit_price, total, amount_paid, balance_due, due_date, customer_name, customer_phone, sold_by_user_id, channel [owner_direct | staff_direct | walk_in], cost_price_at_sale, notes, source_message_id)
 - stock_movements(id, date, item_id, change_qty, type [received | sold | correction], user_id, sale_id, source_message_id)
 - receivables(id, sale_id nullable, customer_name, customer_phone, amount, amount_received, due_date, status [pending | partial | paid], created_by)
 - payments(id, receivable_id, amount, date, received_by_user_id, source_message_id)
@@ -37,7 +39,7 @@ Not in scope: GST invoicing, Tally replacement, staff task assignment, customer-
 - alerts_log(id, type, user_id, ref_id, sent_at)
 
 Expense categories (owner editable): raw_material, courier_transport, rent, salary, electricity, marketing, other.
-Channel is set from the sender: father -> owner_direct, Dhruv -> dhruv_direct, Lovely -> walk_in (unless she says otherwise).
+Channel is set from the sender (users.default_channel): father -> owner_direct, Dhruv -> staff_direct, Lovely -> walk_in (unless she says otherwise).
 
 ## Core flow
 

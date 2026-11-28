@@ -11,6 +11,7 @@
 // =====================================================================
 
 import { Chat, report, requireKey } from "./harness.ts";
+import { T } from "./fake_db.ts";
 
 requireKey();
 const started = Date.now();
@@ -250,6 +251,27 @@ const scenarios: Scenario[] = [
     await c.say(`${asked} galti se likha`);
     c.expect(`'${asked} galti se likha'`, "that number dropped, no longer asked",
       all(has(/10 Bottle/), not(new RegExp(`${asked || "none"} bhi likha tha`))));
+  }],
+
+  // ---------------- Multi-business: a second business on the same bot ----------------
+  ["MULTI-BUSINESS second business uses only its own items", async (c) => {
+    T.businesses.push({ id: 2, name: "Sharma Sweets", short_description: "a sweet shop in Jaipur selling ladoo boxes and kaju katli", whatsapp_phone_number_id: null, active: true });
+    T.users.push({ id: 2, business_id: 2, name: "Sharma", role: "owner", phone: "910000000099", active: true,
+      language: "hinglish", language_chosen: true, held_message: null, default_channel: "owner_direct" });
+    T.items.push({ id: 50, business_id: 2, name: "Ladoo Box", category: "sweets" }, { id: 51, business_id: 2, name: "Kaju Katli", category: "sweets" });
+    c.from("910000000099");
+    await c.say("10 ladoo box 3000 poora paid");
+    c.expect("business 2: '10 ladoo box 3000 poora paid'", "10 Ladoo Box @ ₹300, ₹3,000, poora mila",
+      all(has(/10 Ladoo Box @ ₹300/), has(/₹3,000 total/), has(/poora mila/)));
+    await c.say("5 white mug 1000");
+    c.expect("business 2: '5 white mug 1000' (a Print Guru item)", "not matched to Print Guru's White Mug; asks which product (its own items only)",
+      (t, r) => !/5 White Mug/.test(t) && !(r?.choices ?? []).some((x) => /White Mug|Bottle|Thermos/.test(x.title)));
+    c.from("910000000000");
+    await c.say("5 white mug 1000 poora paid");
+    c.expect("business 1 in the same run", "Print Guru still sees its own White Mug", all(has(/5 White Mug @ ₹200/), has(/poora mila/)));
+    c.expect("database", "every row belongs to its own business", () =>
+      T.pending_entries.every((p) => p.business_id === T.users.find((u) => u.id === p.user_id)?.business_id) &&
+      T.pending_entries.some((p) => p.business_id === 2) && T.pending_entries.some((p) => p.business_id === 1));
   }],
 
   // ---------------- Typed number words (step 3.4) ----------------

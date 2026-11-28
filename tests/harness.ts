@@ -12,6 +12,7 @@
 
 import { handleUserMessage } from "../supabase/functions/whatsapp-webhook/conversation.ts";
 import { resetDb, T } from "./fake_db.ts";
+import { findUserByPhone } from "../supabase/functions/whatsapp-webhook/tenant.ts";
 
 // ---------- Captured bot replies ----------
 export interface Reply {
@@ -90,9 +91,14 @@ globalThis.fetch = (async (input: any, init?: any) => {
   throw new Error(`Test blocked an unexpected network call to ${url}`);
 }) as typeof fetch;
 
-// ---------- The fake user (read fresh from the fake DB for every message, like the webhook does) ----------
-const PHONE = "910000000000";
-const currentUser = () => structuredClone(T.users[0]);
+// ---------- The fake user: looked up by phone for every message, exactly like the webhook does
+// (phone -> user + business). Chat.from(phone) switches to another user, e.g. of another business.
+let PHONE = "910000000000";
+async function currentUser() {
+  const { user, business } = await findUserByPhone(PHONE, null);
+  if (!user || !business) throw new Error(`Test phone ${PHONE} is not a registered user`);
+  return { ...user, biz: { name: business.name, description: business.short_description } };
+}
 let msgCounter = 0;
 
 // ---------- Results ----------
@@ -103,6 +109,7 @@ export class Chat {
   private start = 0;
   constructor(public scenario: string) {
     resetDb();
+    PHONE = "910000000000";
     this.start = replies.length;
   }
 
@@ -117,7 +124,7 @@ export class Chat {
   async say(text: string) {
     this.stepStart = replies.length;
     this.log(`👤 ${text}`);
-    await handleUserMessage(currentUser(), PHONE, { id: `wamid.in${++msgCounter}`, type: "text", text: { body: text } });
+    await handleUserMessage(await currentUser(), PHONE, { id: `wamid.in${++msgCounter}`, type: "text", text: { body: text } });
     this.showStep();
   }
 
@@ -127,7 +134,7 @@ export class Chat {
     const mediaId = `media${++msgCounter}`;
     if (file) MEDIA.set(mediaId, new URL(`./audio/${file}`, import.meta.url).pathname);
     this.log(`👤 [voice note${file ? ": " + file : " (broken)"}]`);
-    await handleUserMessage(currentUser(), PHONE, {
+    await handleUserMessage(await currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus" },
     });
     this.showStep();
@@ -141,7 +148,7 @@ export class Chat {
     const mediaId = `media${++msgCounter}`;
     MEDIA.set(mediaId, new URL(`./audio/sale_simple.ogg`, import.meta.url).pathname);
     this.log(`👤 [voice note, transcript: "${transcript}"]`);
-    await handleUserMessage(currentUser(), PHONE, {
+    await handleUserMessage(await currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus" },
     });
     cannedTranscript = null;
@@ -154,7 +161,7 @@ export class Chat {
     const mediaId = `media${++msgCounter}`;
     MEDIA.set(mediaId, new URL(`./images/${file}`, import.meta.url).pathname);
     this.log(`👤 [photo: ${file}${caption ? ` + caption "${caption}"` : ""}]`);
-    await handleUserMessage(currentUser(), PHONE, {
+    await handleUserMessage(await currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "image",
       image: { id: mediaId, mime_type: "image/jpeg", ...(caption ? { caption } : {}) },
     });
@@ -175,7 +182,7 @@ export class Chat {
     }
     this.log(`👤 [tap "${choice.title}"${olderBy ? " on an OLD message" : ""}]`);
     const type = msg!.kind === "list" ? "list_reply" : "button_reply";
-    await handleUserMessage(currentUser(), PHONE, {
+    await handleUserMessage(await currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "interactive",
       interactive: { type, [type]: { id: choice.id, title: choice.title } },
     });
@@ -195,6 +202,9 @@ export class Chat {
   isPaymentQuestion(_text: string, r?: Reply) {
     return ["full", "part", "none"].every((v) => r?.choices.some((c) => new RegExp(`^p:\\d+:\\d+:${v}$`).test(c.id)));
   }
+
+  /** Send the next messages from another registered phone (e.g. a user of another business) */
+  from(phone: string) { PHONE = phone; }
 
   /** Change the test user (e.g. language) before the next message */
   setUser(patch: Record<string, unknown>) { Object.assign(T.users[0], patch); }

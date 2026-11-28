@@ -7,7 +7,10 @@
 // never left without a reply.
 // =====================================================================
 
-import { supabase } from "./db.ts";
+import { forBusiness } from "./tenant.ts";
+
+// Who a message is sent to (for the log): the user and their business. null = not a registered user.
+export type Recipient = { id: number; business_id: number } | null;
 import type { Localized } from "./messages.ts";
 
 const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
@@ -29,7 +32,7 @@ const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "
 
 // Low-level send: returns true if WhatsApp accepted the message
 // deno-lint-ignore no-explicit-any
-async function send(to: string, payload: Record<string, any>, logBody: string, userId: number | null, log: boolean, logType: string): Promise<boolean> {
+async function send(to: string, payload: Record<string, any>, logBody: string, who: Recipient, log: boolean, logType: string): Promise<boolean> {
   const res = await fetch(`${GRAPH_API}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
@@ -40,9 +43,9 @@ async function send(to: string, payload: Record<string, any>, logBody: string, u
     console.error(`WhatsApp send (${logType}) failed:`, res.status, JSON.stringify(result));
     return false;
   }
-  if (log) {
-    await supabase.from("messages_log").insert({
-      user_id: userId,
+  if (log && who) { // a message to an unregistered number is never stored
+    await forBusiness(who.business_id).from("messages_log").insert({
+      user_id: who.id,
       from_phone: to,
       direction: "out",
       wa_message_id: result?.messages?.[0]?.id ?? null,
@@ -54,19 +57,19 @@ async function send(to: string, payload: Record<string, any>, logBody: string, u
 }
 
 // Only Localized text (from messages.ts) can be sent: a hard-coded reply fails the type check.
-export async function sendText(to: string, text: Localized, userId: number | null, log = true): Promise<boolean> {
-  return await send(to, { type: "text", text: { body: text } }, text, userId, log, "text");
+export async function sendText(to: string, text: Localized, who: Recipient, log = true): Promise<boolean> {
+  return await send(to, { type: "text", text: { body: text } }, text, who, log, "text");
 }
 
 // Up to 3 tap-able reply buttons under a message.
 // fallbackText is sent instead if the buttons can't be sent.
 // overflowBody: short body used when `body` is too long for a button message
 // (the long summary is then sent as text first), e.g. "Sab sahi hai?".
-export async function sendButtons(to: string, body: Localized, buttons: Choice[], userId: number, fallbackText: Localized, overflowBody: Localized): Promise<boolean> {
+export async function sendButtons(to: string, body: Localized, buttons: Choice[], who: Recipient, fallbackText: Localized, overflowBody: Localized): Promise<boolean> {
   if (buttons.length > MAX_BUTTONS) throw new Error("Max 3 buttons");
   let text: string = body;
   if (text.length > BUTTON_BODY_MAX) {
-    await sendText(to, body, userId);
+    await sendText(to, body, who);
     text = overflowBody;
   }
   const ok = await send(to, {
@@ -76,12 +79,12 @@ export async function sendButtons(to: string, body: Localized, buttons: Choice[]
       body: { text },
       action: { buttons: buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: cut(b.title, BUTTON_TITLE_MAX) } })) },
     },
-  }, `${text}\n[buttons: ${buttons.map((b) => b.title).join(" | ")}]`, userId, true, "interactive");
-  return ok || await sendText(to, fallbackText, userId);
+  }, `${text}\n[buttons: ${buttons.map((b) => b.title).join(" | ")}]`, who, true, "interactive");
+  return ok || await sendText(to, fallbackText, who);
 }
 
 // A "menu" button that opens a list of up to 10 choices.
-export async function sendList(to: string, body: Localized, buttonLabel: Localized, rows: Choice[], userId: number, fallbackText: Localized): Promise<boolean> {
+export async function sendList(to: string, body: Localized, buttonLabel: Localized, rows: Choice[], who: Recipient, fallbackText: Localized): Promise<boolean> {
   const ok = await send(to, {
     type: "interactive",
     interactive: {
@@ -92,8 +95,8 @@ export async function sendList(to: string, body: Localized, buttonLabel: Localiz
         sections: [{ title: cut(buttonLabel, ROW_TITLE_MAX), rows: rows.slice(0, MAX_ROWS).map((r) => ({ id: r.id, title: cut(r.title, ROW_TITLE_MAX) })) }],
       },
     },
-  }, `${body}\n[list: ${rows.map((r) => r.title).join(" | ")}]`, userId, true, "interactive");
-  return ok || await sendText(to, fallbackText, userId);
+  }, `${body}\n[list: ${rows.map((r) => r.title).join(" | ")}]`, who, true, "interactive");
+  return ok || await sendText(to, fallbackText, who);
 }
 
 // ---------- Download a media file (voice note / photo) sent to the bot ----------
