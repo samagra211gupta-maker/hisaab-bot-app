@@ -28,11 +28,20 @@ const realFetch = globalThis.fetch;
 const MEDIA = new Map<string, string>(); // media id -> test audio file
 const GEMINI_GAP_MS = Number(Deno.env.get("TEST_GEMINI_GAP_MS") ?? 4500); // ~13 calls/minute max
 let lastGemini = 0;
+// A fixed transcript for the next voice note (see Chat.voiceSaid): Gemini's transcription answer
+// is replaced by this one, so the founder's EXACT transcripts can be replayed. Everything after
+// the transcript (extraction, corrections) still uses real Gemini.
+let cannedTranscript: unknown = null;
 
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input instanceof Request ? input.url : input);
 
   if (url.includes("generativelanguage.googleapis.com")) {
+    if (cannedTranscript && String(init?.body ?? "").includes("Transcribe this voice note.")) {
+      const text = JSON.stringify(cannedTranscript);
+      cannedTranscript = null;
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+    }
     const wait = lastGemini + GEMINI_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     lastGemini = Date.now();
@@ -121,6 +130,21 @@ export class Chat {
     await handleUserMessage(currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus" },
     });
+    this.showStep();
+  }
+
+  /** A voice note whose transcript is fixed (the founder's exact words), plus the numbers
+   *  Gemini would list for it. The audio file only needs to pass the silence check. */
+  async voiceSaid(transcript: string, numbers: { words: string; value: number }[] = []) {
+    cannedTranscript = { clear: true, transcript, numbers };
+    this.stepStart = replies.length;
+    const mediaId = `media${++msgCounter}`;
+    MEDIA.set(mediaId, new URL(`./audio/sale_simple.ogg`, import.meta.url).pathname);
+    this.log(`👤 [voice note, transcript: "${transcript}"]`);
+    await handleUserMessage(currentUser(), PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus" },
+    });
+    cannedTranscript = null;
     this.showStep();
   }
 

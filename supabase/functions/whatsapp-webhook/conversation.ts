@@ -22,8 +22,8 @@
 import { supabase } from "./db.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  checkSale, correctEntries, extractEntries, guardCorrection, keepStatedNumbers,
-  audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, transcribeAudio, unusedNumbers,
+  checkSale, correctEntries, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
 import { GeminiBusyError, GeminiLimitError } from "./gemini.ts";
@@ -59,12 +59,17 @@ interface PendingState {
   // "Kuch baaki hai"), "edit" / "edit_*" (after "Badlo"), "number_which", or "confirm".
   asked: { kind: string; index: number; value?: number };
   editing?: boolean;            // true after "Badlo": the next change shows "Badla: ..." first
+  // HARD RULE memory: numbers the user said/typed that are not used yet. Each is asked about
+  // (after a missing product/quantity) until it is used, or taken back ("galti se bola").
+  // voice: it was spoken, so the question says "bola" instead of "likha".
+  open_numbers?: OpenNumber[];
   shown: string;                // last text shown to the user (context for Gemini)
   original_text: string;
   replies: string[];            // the user's later typed replies, in order
   source_message_ids: string[]; // WhatsApp ids of every message that built this entry
   previous_id: number | null;   // the row this one replaced
 }
+interface OpenNumber { n: number; voice: boolean }
 interface PendingRow { id: number; extracted_json: PendingState; created_at: string }
 
 // Which channel a sale belongs to, from who sent it (CLAUDE.md rule)
@@ -165,8 +170,8 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
   if (msg.type === "audio") {
     const heard = await transcribeVoice(user, from, msg);
     if (!heard) return;
-    if (pending) return await handleReplyText(user, from, heard, msg.id, pending);
-    return await startNewEntry(user, from, heard, msg.id, "");
+    if (pending) return await handleReplyText(user, from, heard, msg.id, pending, true);
+    return await startNewEntry(user, from, heard, msg.id, "", null, true);
   }
 
   // Photo (register page, bill, note): copy the writing exactly, show it, then handle it like typed text
@@ -250,8 +255,14 @@ async function transcribeVoice(user: User, from: string, msg: any): Promise<stri
     await sendText(from, t(lang, "voiceUnclear"), user.id);
     return null;
   }
-  await sendText(from, t(lang, "heard", { text: result.transcript }), user.id);
-  return result.transcript;
+  // Spoken numbers: our reader and Gemini's digits checked together (an unknown spelling such as
+  // "pachbees" gets Gemini's 25, shown as "pachbees (25)" so a mishearing is easy to spot)
+  const spoken = readSpokenNumbers(result.transcript, result.numbers);
+  if (spoken.shown !== result.transcript) {
+    await supabase.from("messages_log").update({ body: spoken.shown }).eq("wa_message_id", msg.id);
+  }
+  await sendText(from, t(lang, "heard", { text: spoken.shown }), user.id);
+  return spoken.text;
 }
 
 // ---------------------------------------------------------------------
@@ -296,14 +307,19 @@ async function chooseLanguage(user: User, from: string, code: string): Promise<u
 // replacing: a waiting entry that this message may replace. It is cancelled ONLY if the
 // message really contains a sale; otherwise it stays waiting (an unclear message must
 // never wipe out a waiting sale).
-async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "", replacing: PendingRow | null = null) {
+// voice: the message was a voice note (questions then say "bola", not "likha").
+async function startNewEntry(user: User, from: string, text: string, waId: string, prefix: Localized | "", replacing: PendingRow | null = null, voice = false) {
   const lang = langOf(user);
   const items = await loadItems();
   if (!items) return await sendText(from, t(lang, "sorry"), user.id);
 
   let entries: RawEntry[];
+  let back: number[];
   try {
-    entries = keepStatedNumbers(await extractEntries([{ text }], { userName: user.name, role: user.role, items }), text);
+    const got = await extractEntries([{ text }], { userName: user.name, role: user.role, items });
+    // Self-correction ("do hazaar, nahi nahi dhai hazaar"): the later statement wins
+    back = takenBackNumbers(text, got.takenBack);
+    entries = dropTakenBack(keepStatedNumbers(got.entries, text), text, back);
   } catch (err) {
     console.error("Extraction failed:", err);
     return await sendText(from, aiFailureText(user, err), user.id);
@@ -335,31 +351,37 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   const note = others.length ? t(lang, "otherEntriesNote") : "";
   await present(user, from, {
     entries: sales, original_text: text, replies: [], source_message_ids: [waId],
-    conflict: unusedNumberQuestion(text, sales),
+    open_numbers: unusedNumbers(text, sales, back).map((n) => ({ n, voice })),
   }, null, items, paras(prefix, note));
 }
 
-// HARD RULE: a typed number that ended up nowhere is asked about, never dropped silently
-function unusedNumberQuestion(text: string, entries: RawEntry[]): Conflict | null {
-  const unused = unusedNumbers(text, entries);
-  if (!unused.length) return null;
-  const n = unused[0];
-  console.log(`Typed number(s) ${JSON.stringify(unused)} not used: asking`);
-  if (entries.length > 1) return { index: 0, kind: "unused_number", key: "q_unused_number", params: { n } };
-  return { index: 0, kind: "number_which", key: "q_number_which", params: { n }, value: n };
+// The numbers still to be asked about (older waiting rows kept them only in the question)
+function openNumbersOf(state: PendingState | undefined): OpenNumber[] {
+  if (!state) return [];
+  if (state.open_numbers) return state.open_numbers;
+  const q = state.question;
+  const n = q?.value ?? (q?.kind === "unused_number" ? Number(q.params.n) : null);
+  return n != null && Number.isFinite(n) ? [{ n, voice: false }] : [];
+}
+
+// HARD RULE: a typed/spoken number that ended up nowhere is asked about, never dropped silently
+function numberQuestion(o: OpenNumber, saleCount: number): Conflict {
+  const params = { n: o.n, voice: o.voice ? 1 : 0 };
+  if (saleCount > 1) return { index: 0, kind: "unused_number", key: "q_unused_number", params, value: o.n };
+  return { index: 0, kind: "number_which", key: "q_number_which", params, value: o.n };
 }
 
 // HARD RULE: a message that names its own product + quantity is a NEW sale. The waiting
 // entry is cancelled (only if still waiting, and only if the message really is a sale)
 // and the user is told exactly what was cancelled.
-async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string) {
-  return await startNewEntry(user, from, text, waId, "", pending);
+async function replaceWithNewSale(user: User, from: string, pending: PendingRow, text: string, waId: string, voice = false) {
+  return await startNewEntry(user, from, text, waId, "", pending, voice);
 }
 
 // ---------------------------------------------------------------------
 // Typed reply while an entry is waiting
 // ---------------------------------------------------------------------
-async function handleReplyText(user: User, from: string, text: string, waId: string, pending: PendingRow) {
+async function handleReplyText(user: User, from: string, text: string, waId: string, pending: PendingRow, voice = false) {
   const lang = langOf(user);
   const state = pending.extracted_json;
   const word = normalize(text);
@@ -367,7 +389,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
 
   // FIRST, at any question: a message with its own product + quantity is a new sale
   if (mentionsProductAndQuantity(text, await loadItems() ?? [])) {
-    return await replaceWithNewSale(user, from, pending, text, waId);
+    return await replaceWithNewSale(user, from, pending, text, waId, voice);
   }
 
   // 0. Typed "haan"/"nahi" to the bot's own yes/no questions
@@ -422,7 +444,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
       }, pending, await loadItems() ?? []);
     } else { e.amount_paid = num; e.fully_paid = false; userGavePayment(e); } // payment, payment_amount, overpaid
     const r = await present(user, from, withReply(state, entries, text, waId), pending, await loadItems() ?? [], "", true);
-    if (r === "race") return await startNewEntry(user, from, text, waId, "");
+    if (r === "race") return await startNewEntry(user, from, text, waId, "", null, voice);
     return;
   }
 
@@ -451,7 +473,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   // a quantity that the user really typed): cancel the waiting entry, start fresh
   const alone = result.messageAlone;
   const aloneIsSale = !!alone.item_words && alone.quantity != null && numbersIn(text).has(alone.quantity);
-  if (result.relation === "new" || aloneIsSale) return await replaceWithNewSale(user, from, pending, text, waId);
+  if (result.relation === "new" || aloneIsSale) return await replaceWithNewSale(user, from, pending, text, waId, voice);
 
   const sales = result.entries.filter((e) => e.entry_type === "sale");
   if (sales.length === 0) {
@@ -459,22 +481,26 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     return await sendText(from, t(lang, cancelled ? "entryCancelled" : "alreadySaved"), user.id);
   }
   // Code checks on what Gemini returned:
-  //  a. only numbers the user typed in this reply may change; nothing may disappear
-  const guarded = guardCorrection(state.entries, sales, text);
+  //  a. only numbers the user typed in this reply may change; nothing may disappear;
+  //     a number the user took back ("galti se bola") is not used
+  const back = takenBackNumbers(text, result.takenBack);
+  const guarded = dropTakenBack(guardCorrection(state.entries, sales, text), text, back);
   //  b. a complete sale on its own (product + quantity + amount typed in this reply), or a
   //     different product AND quantity, is a separate new sale, not an edit
   if (looksLikeNewSale(state.entries, guarded) || isWholeSale(text, sales)) {
     console.log("Correction changed product and quantity: treating as a new sale");
-    return await replaceWithNewSale(user, from, pending, text, waId);
+    return await replaceWithNewSale(user, from, pending, text, waId, voice);
   }
   //  c. a changed quantity must never silently change the rate
   const { entries, conflict } = reconcile(state.entries, state.sales, guarded);
-  //  d. every number typed in this reply must be used, or asked about
-  const ask = conflict ?? unusedNumberQuestion(text, entries);
-  const r = await present(user, from, { ...withReply(state, entries, text, waId), conflict: ask }, pending, items, "", true);
+  //  d. every number in this reply must be used, or asked about; numbers still open from
+  //     before stay open unless this reply took them back (a correction can answer the question)
+  const before = openNumbersOf(state).filter((o) => !back.includes(o.n));
+  const fresh = unusedNumbers(text, entries, back).filter((n) => !before.some((o) => o.n === n)).map((n) => ({ n, voice }));
+  const r = await present(user, from, { ...withReply(state, entries, text, waId), conflict, open_numbers: [...before, ...fresh] }, pending, items, "", true);
   // The waiting entry was saved/changed meanwhile (e.g. Save tapped at the same moment):
   // handle this message as a new entry instead of editing a finished one
-  if (r === "race") await startNewEntry(user, from, text, waId, "");
+  if (r === "race") await startNewEntry(user, from, text, waId, "", null, voice);
 }
 
 // The reply names the product, the quantity AND an amount itself ("10 bottle 2000"):
@@ -639,7 +665,8 @@ async function resolveChoice(user: User, from: string, pending: PendingRow, kind
 // ---------------------------------------------------------------------
 // Check the entries, store a new waiting row, and show the next step
 // ---------------------------------------------------------------------
-type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids"> & { conflict?: Conflict | null };
+type BaseState = Pick<PendingState, "entries" | "original_text" | "replies" | "source_message_ids"> &
+  { conflict?: Conflict | null; open_numbers?: OpenNumber[] }; // open_numbers left out = keep the previous row's
 
 // Returns "race" if the previous row was no longer waiting (saved or changed by a
 // message handled at the same moment): then nothing is sent and the caller decides.
@@ -657,14 +684,23 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   }
   const checks = base.entries.map((e) => checkSale(e, items, channel, user.role === "owner"));
   const sales = checks.map((c) => c.sale);
-  // A conflict raised by the conversation comes first; otherwise the first checkSale question
-  const { conflict, ...rest } = base;
-  const qi = conflict ? conflict.index : checks.findIndex((c) => c.question);
-  const cq = qi >= 0 && !conflict ? checks[qi].question : null;
-  const question: Conflict | null = conflict ?? (cq ? {
-    index: qi, kind: cq.kind, key: cq.key, params: cq.params,
-    ...(cq.options ? { option_ids: cq.options.map((i) => i.id) } : {}),
-  } : null);
+  // Numbers still to be asked about (dropped once they are used somewhere)
+  const open = (base.open_numbers ?? openNumbersOf(previous?.extracted_json))
+    .filter((o) => !isNumberUsed({ raw: String(o.n), values: [o.n] }, base.entries));
+  // Which question first:
+  //  1. a conflict raised by the conversation
+  //  2. a missing product or quantity ("Kitne White Mug beche?"), so no line shows "? White Mug"
+  //  3. a number that was said/typed but not used ("30000 kya hai?")
+  //  4. the first other checkSale question (price, payment, customer...)
+  const { conflict, open_numbers: _o, ...rest } = base;
+  const fromCheck = (i: number): Conflict | null => {
+    const cq = i >= 0 ? checks[i].question : null;
+    return cq ? { index: i, kind: cq.kind, key: cq.key, params: cq.params, ...(cq.options ? { option_ids: cq.options.map((x) => x.id) } : {}) } : null;
+  };
+  const basic = checks.findIndex((c) => c.question && (c.question.kind === "item" || c.question.kind === "quantity"));
+  if (open.length) console.log(`Number(s) ${JSON.stringify(open.map((o) => o.n))} not used yet: asking`);
+  const question: Conflict | null = conflict ?? fromCheck(basic) ??
+    (open.length ? numberQuestion(open[0], base.entries.length) : null) ?? fromCheck(checks.findIndex((c) => c.question));
 
   // After an edit, first show what changed: "Badla: 4 Bottle @ ₹200 = ₹800"
   const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm");
@@ -677,6 +713,7 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   const state: PendingState = {
     ...rest,
     sales,
+    open_numbers: open,
     question,
     asked: question ? { kind: question.kind, index: question.index, ...(question.value != null ? { value: question.value } : {}) } : { kind: "confirm", index: -1 },
     shown: "",
