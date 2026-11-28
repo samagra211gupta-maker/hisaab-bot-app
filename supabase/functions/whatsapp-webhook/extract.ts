@@ -21,7 +21,14 @@ export const ENTRY_TYPES = [
 export interface Item {
   id: number; name: string; category: string | null;
   // Stage 4 (loaded by conversation.ts; never sent to the AI): stock, usual selling price, cost
-  stock_qty?: number; stock_set_at?: string | null; default_sell_price?: number | null; cost_price?: number | null;
+  aliases?: string[];      // other names ("magic cup" = Magic Mug)
+  variants?: Variant[];    // its variants (at least "General"); stock and cost live HERE
+}
+// A variant of an item (Bottle 500ml). Cost is owner-only and never sent to the AI.
+export interface Variant {
+  id: number; item_id: number; name: string; is_general: boolean;
+  cost_price: number | null; stock_qty: number; stock_set_at: string | null; active: boolean;
+  sold_count?: number; // how often it was sold (most-sold first in the "Kaunsi?" question)
 }
 // The business the message is for (its name and what it sells go into the AI instructions)
 export interface BizInfo { name: string; description: string | null }
@@ -33,6 +40,8 @@ export interface RawEntry {
   entry_type: typeof ENTRY_TYPES[number];
   item_words: string | null;       // the item words EXACTLY as written ("mug", "थर्मस")
   item_candidates: string[];       // every known item those words could mean
+  variant_words?: string | null;   // size/design words as written ("500 ml", "red"): which variant
+  variant_id?: number;             // set by OUR code (button / typed answer / an edit), never by the AI
   quantity: number | null;
   unit_price: number | null;
   total: number | null;
@@ -61,7 +70,8 @@ export interface RawEntry {
 // A sale after our own checks (what we show and later save)
 export interface Sale {
   item_id: number | null;
-  item_name: string | null;
+  item_name: string | null;      // shown name: "Bottle 500ml" when the item has several variants
+  variant_id: number | null;
   quantity: number | null;
   unit_price: number | null;
   total: number | null;
@@ -82,6 +92,7 @@ export type QuestionKind =
   | "paid_but_due"        // fully paid, yet a due date was given
   | "rate_after_qty"      // quantity changed: keep the rate or keep the total? (conversation.ts)
   | "customer_same"       // the name looks like an existing customer: the same one? (conversation.ts)
+  | "variant"             // the item has several variants and none was named ("Kaunsi bottle?")
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
   | "full_or_part"        // said "poora" AND a smaller amount: which one is true?
   | "paid_is_total"       // only one amount ("500 paid"): is it the full total?
@@ -94,12 +105,13 @@ export interface Question {
   key: MsgKey;
   params: Record<string, string | number>;
   options?: Item[]; // for kind "item": the products to choose from
+  variantOptions?: Variant[]; // for kind "variant": the variants to choose from (in order)
 }
 
 // ---------- The JSON shape Gemini must answer in ----------
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
-  "entry_type", "item_words", "item_candidates", "quantity", "unit_price", "total", "amount_paid",
+  "entry_type", "item_words", "item_candidates", "variant_words", "quantity", "unit_price", "total", "amount_paid",
   "fully_paid", "balance", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
@@ -142,6 +154,7 @@ const entrySchema = (items: Item[]) => ({
       description: "ALL known items the item words could refer to; several if ambiguous",
       items: items.length ? { type: "STRING", enum: items.map((i) => i.name) } : { type: "STRING" },
     },
+    variant_words: nullableString("Size/design words for the item exactly as written ('500 ml', 'red'), else null"),
     quantity: { type: "INTEGER", nullable: true },
     unit_price: { type: "NUMBER", nullable: true, description: "Rupees per unit, only if stated" },
     total: { type: "NUMBER", nullable: true, description: "Total rupees, only if stated" },
@@ -165,7 +178,11 @@ const entrySchema = (items: Item[]) => ({
 
 // ---------- Instructions for Gemini ----------
 function buildPrompt(biz: BizInfo, userName: string, role: string, items: Item[], today: string, weekday: string): string {
-  const itemList = items.length ? items.map((i) => `- ${i.name}`).join("\n") : "(none yet)";
+  // Names, variants and other names only (never stock or cost)
+  const itemList = items.length ? items.map((i) => {
+    const vs = (i.variants ?? []).filter((v) => v.active !== false && !v.is_general).map((v) => v.name);
+    return `- ${i.name}${vs.length ? ` (variants: ${vs.join(", ")})` : ""}${i.aliases?.length ? ` (also called: ${i.aliases.join(", ")})` : ""}`;
+  }).join("\n") : "(none yet)";
   return `You read WhatsApp messages from the team of ${about(biz)}. Messages are in Hindi, English or
 Hinglish (Roman or Devanagari script). Extract every business entry in the message.
 
@@ -197,6 +214,8 @@ Rules:
 - item_words: the item words exactly as written (e.g. "mug", "white mugs", "थर्मस"). Do not complete
   or correct them. item_candidates: EVERY known item the words could mean. If the words fit more than
   one known item (e.g. just "mug" fits both White Mug and Magic Mug), list all of them; never pick one.
+- variant_words: size or design words for the item exactly as written ("500 ml", "500ml", "red", "Ganesh
+  design"), else null. A number that is part of a size ("500 ml", "1 litre") is NOT a quantity or money.
 - Money is in rupees. "5k" = 5000, "1.5 lakh" = 150000, "dhai sau" = 250.
 - Sale: quantity = number of units. unit_price = price per unit only if stated ("200 ka ek", "@200").
   total = total amount only if stated. amount_paid = money received now ("mila", "diya", "advance",
@@ -435,7 +454,7 @@ product words and the quantity that the message itself states (null for anything
 // Every number we keep must appear in what the user actually typed.
 
 const NUMBER_FIELDS = ["quantity", "unit_price", "total", "amount_paid", "balance"] as const;
-const KEEP_FIELDS = ["item_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance",
+const KEEP_FIELDS = ["item_words", "variant_words", "quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance",
   "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "notes"] as const;
 
 // A number, optionally with a unit. The unit must be a WHOLE word: "5k" / "5 k" = 5000, but
@@ -533,7 +552,8 @@ export function isNumberUsed(g: { raw: string; values: number[] }, entries: RawE
     }
     // A number that only sits in a NOTE ("300 discount") does not count as used: it may change
     // the money (₹500 baaki vs ₹200), so it is asked about. Names and phone numbers do count.
-    strings.push(e.customer_phone ?? "", e.customer_name ?? "", e.item_words ?? "");
+    // ...and a size in the variant ("500 ml") is used by the variant, not an unexplained number
+    strings.push(e.customer_phone ?? "", e.customer_name ?? "", e.item_words ?? "", e.variant_words ?? "");
   }
   const blob = strings.join(" ").replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
   return g.values.some((v) => used.has(v)) || blob.includes(g.raw);
@@ -648,6 +668,16 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     c.payment_stated = paymentStated && (c.amount_paid != null || c.fully_paid != null || c.balance != null);
     c.paid_for_total = null; // locked to the total by conversation.ts once the total is known
     c.full_word_conflict = paymentStated && fullWordConflict(text, c);
+    // A number that belongs to the variant's size ("500 ml") is never money or a quantity
+    // (unless it was also said separately)
+    const sizeNums = c.variant_words ? numbersIn(c.variant_words) : new Set<number>();
+    for (const f of NUMBER_FIELDS) {
+      const v = c[f] as number | null;
+      if (v != null && sizeNums.has(v) && numberGroups(text).filter((g) => g.values.includes(v)).length <= 1) {
+        console.log(`Dropped ${f}=${v}: it is the size in "${c.variant_words}"`);
+        c[f] = null;
+      }
+    }
     // A due day must be a number the user said, like every other number
     if (c.due_day != null && !nums.has(c.due_day)) c.due_day = null;
     // A sale date must be written as a date in the message
@@ -707,6 +737,8 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       c.full_word_conflict = fullWordConflict(reply, c as unknown as RawEntry);
     }
     if (c.customer_name === o.customer_name && o.customer_checked) c.customer_checked = o.customer_checked;
+    // A variant chosen earlier stays while the product is the same
+    if (c.variant_id == null && o.variant_id != null && (c.item_words ?? "") === (o.item_words ?? "")) c.variant_id = o.variant_id;
     // A changed due day must be a number said in this reply
     if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
     return resolveSaleDate(resolveDueDate(c as unknown as RawEntry, todayIST().date), todayIST().date);
@@ -799,6 +831,11 @@ Copy EXACTLY what is written, line by line, in reading order:
 // Returns the cleaned sale plus ONE question to ask if something is missing/wrong.
 export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, isOwner = false): { sale: Sale; question: Question | null } {
   const { item, options, guess } = matchItem(raw, items);
+  // The variant: chosen already, the only one, or named in the message ("500 ml"); otherwise asked
+  const variants = (item?.variants ?? []).filter((v) => v.active !== false);
+  const variant = !item ? null
+    : (raw.variant_id ? variants.find((v) => v.id === raw.variant_id) : undefined)
+      ?? (variants.length === 1 ? variants[0] : matchVariant([raw.variant_words, raw.item_words], variants));
   const qty = raw.quantity;
   let unit = raw.unit_price;
   let total = raw.total;
@@ -830,7 +867,8 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
 
   const sale: Sale = {
     item_id: item?.id ?? null,
-    item_name: item?.name ?? raw.item_words,
+    item_name: item ? (variants.length > 1 && variant ? `${item.name} ${variant.name}` : item.name) : raw.item_words,
+    variant_id: variant?.id ?? null,
     quantity: qty,
     unit_price: unit,
     total,
@@ -853,7 +891,11 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
   else if (!raw.item_words && options.length === 0) question = q("item", "q_item_missing", {}, items);
   else if (!item && options.length > 1) question = q("item", "q_item_choice", {}, options);
   else if (!item) question = q("item", "q_item_unknown", { words: raw.item_words ?? "", owner: isOwner ? 1 : 0 }, items);
-  else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
+  else if (variants.length > 1 && !variant) {
+    // "Kaunsi bottle?": most-sold first, General / mixed last
+    const ordered = [...variants].sort((a, b) => Number(a.is_general) - Number(b.is_general) || (b.sold_count ?? 0) - (a.sold_count ?? 0));
+    question = { kind: "variant", key: "q_variant", params: { item: item.name }, variantOptions: ordered };
+  } else if (!qty || qty <= 0) question = q("quantity", "q_quantity", { item: item.name });
   else if (unit == null && total == null && raw.payment_stated && raw.amount_paid != null && !raw.fully_paid && !raw.advance) {
     question = q("paid_is_total", "q_paid_is_total", { qty, item: item.name, amount: rupees(raw.amount_paid) });
   } else if (unit == null && total == null) question = q("price", "q_price", { qty, item: item.name });
@@ -894,6 +936,9 @@ function matchItem(raw: RawEntry, items: Item[]): { item: Item | null; options: 
   const words = raw.item_words?.trim().toLowerCase() ?? "";
   const exact = words ? items.find((i) => i.name.toLowerCase() === words) : undefined;
   if (exact) return { item: exact, options: [exact] };
+  // Another name the owner set ("naam: magic cup = magic mug")
+  const byAlias = words ? items.filter((i) => (i.aliases ?? []).some((a) => a && (words === a.toLowerCase() || words.includes(a.toLowerCase())))) : [];
+  if (byAlias.length === 1) return { item: byAlias[0], options: byAlias };
 
   // Our own matches: the written words, Hindi words for the category, or the same SOUND
   // ("ki chain", "botal", "thermas": see soundKey)
@@ -942,6 +987,21 @@ function cleanNote(note: string | null): string | null {
 export function itemForWords(words: string, items: Item[]): Item | null {
   const { item } = matchItem({ item_words: words.trim(), item_candidates: [] } as unknown as RawEntry, items);
   return item;
+}
+
+// The variant named in these words ("500 ml" / "500ml" -> "500ml"); exact name first. null if none or unclear.
+const compact = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export function matchVariant(texts: (string | null | undefined)[], variants: Variant[]): Variant | null {
+  const named = variants.filter((v) => !v.is_general && compact(v.name).length >= 2);
+  for (const tx of texts.map((x) => compact(x ?? "")).filter(Boolean)) {
+    const exact = named.filter((v) => compact(v.name) === tx);
+    if (exact.length === 1) return exact[0];
+    const inside = named.filter((v) => tx.includes(compact(v.name)));
+    // the longest name wins ("1500ml" over "500ml" when the text says 1500ml)
+    inside.sort((a, b) => compact(b.name).length - compact(a.name).length);
+    if (inside.length && (inside.length === 1 || compact(inside[0].name).length > compact(inside[1].name).length)) return inside[0];
+  }
+  return null;
 }
 
 // Hindi words for an item's category ("बोतल" -> Bottle)

@@ -31,12 +31,13 @@ function setupTwoBusinesses() {
   T.users.push({ id: 2, business_id: 2, name: "Sharma", role: "owner", phone: B_PHONE, active: true,
     language: "hinglish", language_chosen: true, held_message: null, default_channel: "owner_direct" });
   T.items.push({ id: 50, business_id: 2, name: "Ladoo Box", category: "sweets" }, { id: 51, business_id: 2, name: "Bottle", category: "bottle" });
+  T.variants.push({ id: 60, business_id: 2, item_id: 50, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
   const waiting = (id: number, business_id: number, user_id: number, item: string) => ({
     id, business_id, user_id, entry_type: "sale", status: "awaiting", created_at: new Date().toISOString(),
     extracted_json: {
       entries: [], question: null, asked: { kind: "confirm", index: -1 }, shown: "", original_text: "", replies: [],
       source_message_ids: [], previous_id: null,
-      sales: [{ item_id: 1, item_name: item, quantity: 10, unit_price: 200, total: 2000, amount_paid: 2000, balance_due: 0,
+      sales: [{ item_id: business_id === 1 ? 1 : 50, variant_id: business_id === 1 ? 11 : 60, item_name: item, quantity: 10, unit_price: 200, total: 2000, amount_paid: 2000, balance_due: 0,
         due_date: null, sale_date: null, customer_name: null, customer_phone: null, channel: "owner_direct", notes: null }],
     },
   });

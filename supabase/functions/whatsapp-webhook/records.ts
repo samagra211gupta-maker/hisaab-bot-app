@@ -15,7 +15,7 @@
 
 import { forBusiness } from "./tenant.ts";
 import { sendButtons, sendList, sendText } from "./whatsapp.ts";
-import { itemForWords, type Item, round2, type Sale, soundKey, todayIST } from "./extract.ts";
+import { itemForWords, type Item, matchVariant, round2, type Sale, soundKey, todayIST, type Variant } from "./extract.ts";
 import { data, type Lang, lines, type Localized, type MsgKey, rupees, saleLine, shortLine, t } from "./messages.ts";
 import type { User } from "./conversation.ts";
 
@@ -34,7 +34,7 @@ export type SaveResult = { status: "ok"; stock: Localized | "" } | { status: "al
 export async function saveEntry(user: User, lang: Lang, rowId: number,
   state: { sales: Sale[]; source_message_ids?: string[]; replaces_sale_id?: number | null }, items: Item[]): Promise<SaveResult> {
   const payload = state.sales.map((s) => ({
-    item_id: s.item_id, quantity: s.quantity, unit_price: s.unit_price, total: s.total,
+    item_id: s.item_id, variant_id: s.variant_id, quantity: s.quantity, unit_price: s.unit_price, total: s.total,
     amount_paid: s.amount_paid ?? 0, balance_due: s.balance_due ?? 0, due_date: s.due_date, sale_date: s.sale_date,
     customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel, notes: s.notes,
   }));
@@ -49,12 +49,13 @@ export async function saveEntry(user: User, lang: Lang, rowId: number,
   if (!res) return { status: "already" };
   console.log("Saved:", JSON.stringify(res));
 
-  // Stock left per item (the last result for each item counts)
+  // Stock left per variant (the last result for each variant counts)
   const after = new Map<number, { stock: number; set: boolean }>();
-  for (const r of res.sales ?? []) after.set(r.item_id, { stock: r.stock_after, set: r.stock_set });
+  for (const r of res.sales ?? []) after.set(r.variant_id, { stock: r.stock_after, set: r.stock_set });
+  const nameOf = (variantId: number) => state.sales.find((x) => x.variant_id === variantId)?.item_name ?? "?";
   const parts: string[] = [];
-  for (const [itemId, a] of after) {
-    const name = items.find((i) => i.id === itemId)?.name ?? "?";
+  for (const [variantId, a] of after) {
+    const name = nameOf(variantId);
     parts.push(!a.set ? t(lang, "stockNotSet", { item: name })
       : a.stock < 0 ? t(lang, "stockNegative", { item: name, n: a.stock, owner: isOwner(user) ? 1 : 0 })
       : t(lang, "stockLeft", { item: name, n: a.stock }));
@@ -64,14 +65,11 @@ export async function saveEntry(user: User, lang: Lang, rowId: number,
   // Staff sales: tell the owner(s) about stock below zero and sales below cost
   if (!isOwner(user)) {
     const alerts: { key: MsgKey; params: Record<string, string | number> }[] = [];
-    for (const [itemId, a] of after) {
-      if (a.set && a.stock < 0) {
-        const s = state.sales.find((x) => x.item_id === itemId)!;
-        alerts.push({ key: "ownerAlertNegative", params: { item: s.item_name ?? "?", n: a.stock, who: user.name, line: "" } });
-      }
+    for (const [variantId, a] of after) {
+      if (a.set && a.stock < 0) alerts.push({ key: "ownerAlertNegative", params: { item: nameOf(variantId), n: a.stock, who: user.name, line: "" } });
     }
     for (const s of state.sales) {
-      const cost = items.find((i) => i.id === s.item_id)?.cost_price;
+      const cost = variantOf(items, s)?.cost_price;
       const rate = rateOf(s);
       if (cost != null && rate != null && rate < cost) {
         alerts.push({ key: "ownerAlertLoss", params: { item: s.item_name ?? "?", cost: rupees(cost), who: user.name, line: "" } });
@@ -91,43 +89,50 @@ async function tellOwners(user: User, text: (lang: Lang) => Localized) {
   }
 }
 
+const variantOf = (items: Item[], s: Sale): Variant | undefined =>
+  items.find((i) => i.id === s.item_id)?.variants?.find((v) => v.id === s.variant_id);
+
 // ---------------------------------------------------------------------
 // Warnings on the confirmation (before Save)
 // ---------------------------------------------------------------------
 export async function saleWarnings(user: User, sales: Sale[], items: Item[]): Promise<Warning[]> {
   const out: Warning[] = [];
-  const qtyByItem = new Map<number, number>();
-  for (const s of sales) if (s.item_id) qtyByItem.set(s.item_id, (qtyByItem.get(s.item_id) ?? 0) + (s.quantity ?? 0));
-  // Low stock (only once opening stock was set)
-  for (const [itemId, qty] of qtyByItem) {
-    const it = items.find((i) => i.id === itemId);
-    if (it?.stock_set_at && qty > (it.stock_qty ?? 0)) out.push({ key: "warnStock", params: { item: it.name, n: it.stock_qty ?? 0 } });
+  // More sold than in stock (only once the variant's count was set). Information only: never asked.
+  const qtyByVariant = new Map<number, number>();
+  for (const s of sales) if (s.variant_id) qtyByVariant.set(s.variant_id, (qtyByVariant.get(s.variant_id) ?? 0) + (s.quantity ?? 0));
+  for (const [variantId, qty] of qtyByVariant) {
+    const s = sales.find((x) => x.variant_id === variantId)!;
+    const v = variantOf(items, s);
+    if (v?.stock_set_at && qty > v.stock_qty) out.push({ key: "warnStock", params: { item: s.item_name ?? "?", n: v.stock_qty } });
   }
   for (const s of sales) {
-    const it = items.find((i) => i.id === s.item_id);
+    const v = variantOf(items, s);
     const rate = rateOf(s);
-    if (!it || rate == null) continue;
-    // Unusual rate: under half or over double the usual (set price, else the last 10 sales' average)
-    const usual = it.default_sell_price ?? await recentAverageRate(user, it.id);
+    if (!v || rate == null) continue;
+    // Unusual rate: under half or over double the average of this variant's last 10 sales
+    // (only once it has at least 5; prices vary, no fixed "usual rate")
+    const usual = await recentAverageRate(user, v.id);
     if (usual && (rate < usual / 2 || rate > usual * 2)) {
-      out.push({ key: "warnPrice", params: { item: it.name, usual: rupees(Math.round(usual)), rate: rupees(Math.round(rate)) } });
+      out.push({ key: "warnPrice", params: { item: s.item_name ?? "?", usual: rupees(Math.round(usual)), rate: rupees(Math.round(rate)) } });
     }
-    // Below cost (a loss): shown only to owners; staff sales are reported to the owner after Save
-    if (isOwner(user) && it.cost_price != null && rate < it.cost_price) {
-      out.push({ key: "warnLoss", params: { item: it.name, rate: rupees(round2(rate)), cost: rupees(it.cost_price) } });
+    // Below the variant's cost (a loss): owners only; staff sales are reported to the owner after Save
+    if (isOwner(user) && v.cost_price != null && rate < v.cost_price) {
+      out.push({ key: "warnLoss", params: { item: s.item_name ?? "?", rate: rupees(round2(rate)), cost: rupees(v.cost_price) } });
     }
   }
   return out;
 }
 
-async function recentAverageRate(user: User, itemId: number): Promise<number | null> {
+const MIN_SALES_FOR_PRICE_WARNING = 5;
+async function recentAverageRate(user: User, variantId: number): Promise<number | null> {
   const { data: rows } = await db(user).from("sales").select("id, unit_price, total, quantity")
-    .eq("item_id", itemId).eq("status", "active").order("id", { ascending: false });
+    .eq("variant_id", variantId).eq("status", "active").order("id", { ascending: false });
   // deno-lint-ignore no-explicit-any
   const rates: number[] = ((rows ?? []) as any[]).slice(0, 10)
     .map((r) => r.unit_price != null ? Number(r.unit_price) : r.quantity ? Number(r.total) / r.quantity : null)
     .filter((x): x is number => x != null);
-  return rates.length ? rates.reduce((a: number, b: number) => a + b, 0) / rates.length : null;
+  if (rates.length < MIN_SALES_FOR_PRICE_WARNING) return null;
+  return rates.reduce((a: number, b: number) => a + b, 0) / rates.length;
 }
 
 // ---------------------------------------------------------------------
@@ -171,59 +176,138 @@ export function matchCustomer(typed: string, customers: Customer[]): { kind: "ex
 }
 
 // ---------------------------------------------------------------------
-// Owner setup: "stock: white mug 550, bottle 200" / "rate: bottle 200" / "cost: bottle 120" /
-// "naya item: steel bottle 350". Shown back for ✅ Save first (nothing changes before that).
+// Owner setup (shown back for ✅ Save first; nothing changes before that):
+//   stock: white mug 600, bottle 500ml 285      (sets the count; also any later correction)
+//   cost: white mug 38, bottle 500ml 95         (owner-only)
+//   naya item: pen                               (new item, with its "General" variant)
+//   naam: magic cup = magic mug                  (another name for an item)
+//   variant: bottle 200ml, 300ml, 500ml          (new variants; their count + cost asked ONCE)
 // ---------------------------------------------------------------------
-const SETUP_RE = /^\s*(opening\s+stock|stock|rates?|usual\s+rates?|cost|cost\s+price|costs|naya\s+item|new\s+item)\s*[:\-]\s*([\s\S]+)$/iu;
-type SetupKind = "stock" | "rate" | "cost" | "item";
+const SETUP_RE = /^\s*(opening\s+stock|stock|cost|cost\s+price|costs|naya\s+item|new\s+item|naam|name|alias|variants?)\s*[:\-]\s*([\s\S]+)$/iu;
+type SetupKind = "stock" | "cost" | "item" | "alias" | "variant";
 export const isSetupMessage = (text: string) => SETUP_RE.test(text);
-const kindOf = (w: string): SetupKind => /stock/i.test(w) ? "stock" : /rate/i.test(w) ? "rate" : /cost/i.test(w) ? "cost" : "item";
+const kindOf = (w: string): SetupKind => /stock/i.test(w) ? "stock" : /cost/i.test(w) ? "cost" : /item/i.test(w) ? "item" : /variant/i.test(w) ? "variant" : "alias";
 const EXAMPLE: Record<SetupKind, string> = {
-  stock: "stock: white mug 550, bottle 200", rate: "rate: bottle 200, white mug 150", cost: "cost: bottle 120", item: "naya item: steel bottle 350",
+  stock: "stock: white mug 600, bottle 500ml 285", cost: "cost: white mug 38, bottle 500ml 95", item: "naya item: pen",
+  alias: "naam: magic cup = magic mug", variant: "variant: bottle 200ml, 300ml, 500ml",
 };
+const activeVariants = (i: Item) => (i.variants ?? []).filter((v) => v.active !== false);
+const variantLabel = (i: Item, v: Variant) => activeVariants(i).length > 1 ? `${i.name} ${v.name}` : i.name;
+
+// "bottle 500ml" -> Bottle + its 500ml variant; "pen" -> Pen + its only variant.
+// prev: the item of the previous part, for "stock: bottle 200ml 50, 300ml 80".
+function itemAndVariant(words: string, items: Item[], prev: Item | null): { item: Item; variant: Variant } | { problem: string } {
+  const tokens = words.trim().split(/\s+/);
+  let problem: string | null = null;
+  // Shortest item name first ("bottle" + "200ml"), then longer ("white mug" + nothing)
+  for (let n = 1; n <= tokens.length; n++) {
+    const item = itemForWords(tokens.slice(0, n).join(" "), items);
+    if (!item) continue;
+    const rest = tokens.slice(n).join(" ");
+    const vs = activeVariants(item);
+    if (!rest) {
+      if (vs.length === 1) return { item, variant: vs[0] };
+      problem ??= `${item.name}: ${vs.map((v) => v.name).join(", ")}`;
+      continue;
+    }
+    const v = matchVariant([rest], vs) ?? (/^(general|mixed|mix)$/i.test(rest) ? vs.find((x) => x.is_general) ?? null : null);
+    if (v) return { item, variant: v };
+    problem ??= `${item.name} "${rest}": ${vs.map((x) => x.name).join(", ")}`;
+  }
+  if (prev) {
+    const v = matchVariant([words], activeVariants(prev));
+    if (v) return { item: prev, variant: v };
+  }
+  return { problem: problem ?? words };
+}
 
 export async function handleSetup(user: User, lang: Lang, from: string, text: string, items: Item[], waId: string) {
   if (!isOwner(user)) return await sendText(from, t(lang, "ownerOnly"), user);
   const m = text.match(SETUP_RE)!;
   const kind = kindOf(m[1]);
   const body = m[2].trim();
+  const problem = (lines0: string) => sendText(from, t(lang, "setupProblem", { lines: data(lines0), names: data(items.map((i) => i.name).join(", ")), ex: data(EXAMPLE[kind]) }), user);
   let setup: Record<string, unknown>;
-  let shown: string;
+  let msg: Localized;
+
   if (kind === "item") {
-    const p = body.match(/^(.+?)(?:\s+(?:₹|rs\.?\s*)?([\d,]+))?\s*$/iu);
-    const name = titleCase((p?.[1] ?? "").replace(/[,.;]+$/, ""));
-    const price = p?.[2] ? Number(p[2].replace(/,/g, "")) : null;
-    if (!name) return await sendText(from, t(lang, "setupProblem", { lines: data(body), names: data(items.map((i) => i.name).join(", ")), ex: data(EXAMPLE.item) }), user);
-    if (items.some((i) => sameName(i.name, name))) return await sendText(from, t(lang, "setupItemExists", { name: data(name) }), user);
-    setup = { kind, name, category: categoryFor(name, items), price };
-    shown = `${name}${price != null ? ` (${rupees(price)})` : ""}`;
+    const name = titleCase(body.replace(/[\d₹,.;]+/g, " ").trim());
+    if (!name) return await problem(body);
+    if (items.some((i) => sameName(i.name, name) || (i.aliases ?? []).some((a) => sameName(a, name)))) return await sendText(from, t(lang, "setupItemExists", { name: data(name) }), user);
+    setup = { kind, name, category: categoryFor(name, items) };
+    msg = t(lang, "setupItemAsk", { list: data(`• ${name}`) });
+  } else if (kind === "alias") {
+    const p = body.split(/\s*(?:=|ko|matlab|means)\s*/iu);
+    const item = p.length === 2 ? itemForWords(p[1], items) : null;
+    const alias = (p[0] ?? "").trim().toLowerCase();
+    if (!item || !alias) return await problem(body);
+    setup = { kind, item_id: item.id, alias };
+    msg = t(lang, "setupAliasAsk", { alias: data(alias), item: data(item.name) });
+  } else if (kind === "variant") {
+    // "bottle 200ml, 300ml, 500ml": the item first, then the variant names
+    const parts = body.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+    let item: Item | null = null, firstName = "";
+    const tokens = (parts[0] ?? "").split(/\s+/);
+    for (let n = tokens.length - 1; n >= 1 && !item; n--) {
+      item = itemForWords(tokens.slice(0, n).join(" "), items);
+      if (item) firstName = tokens.slice(n).join(" ");
+    }
+    if (!item) return await problem(body);
+    const names = [firstName, ...parts.slice(1)].map((x) => x.trim()).filter(Boolean);
+    const existing = activeVariants(item).map((v) => v.name.toLowerCase());
+    const fresh = [...new Set(names)].filter((x) => !existing.includes(x.toLowerCase()));
+    if (!fresh.length) return await sendText(from, t(lang, "setupItemExists", { name: data(`${item.name} ${names.join(", ")}`) }), user);
+    setup = { kind, item_id: item.id, item_name: item.name, names: fresh };
+    msg = t(lang, "setupVariantAsk", { item: data(item.name), list: data(fresh.map((x) => `• ${x}`).join("\n")) });
   } else {
-    const rows: { item_id: number; name: string; value: number }[] = [];
+    const rows: { variant_id: number; item_id: number; name: string; value: number }[] = [];
     const bad: string[] = [];
+    let prev: Item | null = null;
     for (const part of body.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)) {
       const p = part.match(/^(.+?)\s*[:=\-]?\s*(?:₹|rs\.?\s*)?([\d,]+)\s*(?:pcs|pc|piece|nag|rs|rupaye|rupees)?\.?$/iu);
-      const item = p ? itemForWords(p[1], items) : null;
-      if (!p || !item) { bad.push(`• ${part}`); continue; }
-      rows.push({ item_id: item.id, name: item.name, value: Number(p[2].replace(/,/g, "")) });
+      const found: { item: Item; variant: Variant } | { problem: string } = p ? itemAndVariant(p[1], items, prev) : { problem: part };
+      if ("problem" in found) { bad.push(`• ${found.problem}`); continue; }
+      prev = found.item;
+      rows.push({ variant_id: found.variant.id, item_id: found.item.id, name: variantLabel(found.item, found.variant), value: Number(p![2].replace(/,/g, "")) });
     }
-    if (bad.length || !rows.length) {
-      return await sendText(from, t(lang, "setupProblem", { lines: data(bad.join("\n") || body), names: data(items.map((i) => i.name).join(", ")), ex: data(EXAMPLE[kind]) }), user);
+    if (bad.length || !rows.length) return await problem(bad.join("\n") || body);
+    // Stock for NEW variants of an item whose General still holds stock: never count it twice.
+    // Suggest General = old General - what went into the new variants (at least 0); the owner confirms.
+    let general: Record<string, unknown> | null = null;
+    if (kind === "stock") {
+      for (const itemId of new Set(rows.map((r) => r.item_id))) {
+        const item = items.find((i) => i.id === itemId)!;
+        const g = activeVariants(item).find((v) => v.is_general);
+        const newRows = rows.filter((r) => r.item_id === itemId && r.variant_id !== g?.id &&
+          !activeVariants(item).find((v) => v.id === r.variant_id)?.stock_set_at);
+        if (g && g.stock_qty > 0 && newRows.length && !rows.some((r) => r.variant_id === g.id)) {
+          const moved = newRows.reduce((a, r) => a + r.value, 0);
+          general = { variant_id: g.id, item_id: itemId, item: item.name, old: g.stock_qty, moved, left: Math.max(g.stock_qty - moved, 0) };
+          break; // one item at a time
+        }
+      }
     }
-    setup = { kind, rows };
-    shown = rows.map((r) => `• ${r.name}: ${kind === "stock" ? r.value : rupees(r.value)}`).join("\n");
+    setup = { kind, rows, general };
+    const list = data(rows.map((r) => `• ${r.name}: ${kind === "stock" ? r.value : rupees(r.value)}`).join("\n"));
+    msg = t(lang, kind === "stock" ? "setupStockAsk" : "setupCostAsk", { list });
+    if (general) msg = lines(msg, t(lang, "setupGeneralSplit", general as Record<string, string | number>));
   }
   const { data: row, error } = await db(user).from("pending_entries")
     .insert({ user_id: user.id, entry_type: "setup", extracted_json: { setup, source_message_id: waId }, status: "awaiting" })
     .select("id").single();
   if (error || !row) return await sendText(from, t(lang, "sorry"), user);
-  const ask: MsgKey = kind === "stock" ? "setupStockAsk" : kind === "rate" ? "setupRateAsk" : kind === "cost" ? "setupCostAsk" : "setupItemAsk";
-  const msg = t(lang, ask, { list: data(shown) });
-  await sendButtons(from, msg, [
+  const general = (setup as { general?: unknown }).general;
+  await sendButtons(from, msg, general ? [
+    { id: `u:${row.id}:0:save`, title: t(lang, "btnGeneralOk") },
+    { id: `u:${row.id}:0:general`, title: t(lang, "btnGeneralOther") },
+    { id: `u:${row.id}:0:cancel`, title: t(lang, "btnCancel") },
+  ] : [
     { id: `u:${row.id}:0:save`, title: t(lang, "btnSave") },
     { id: `u:${row.id}:0:cancel`, title: t(lang, "btnCancel") },
   ], user, msg, t(lang, "allCorrect"));
 }
 
+// u:<row>:0:save|general|cancel
 export async function handleSetupChoice(user: User, lang: Lang, from: string, rowId: number, action: string) {
   const { data: row } = await db(user).from("pending_entries").select("id, status, entry_type, extracted_json")
     .eq("id", rowId).eq("user_id", user.id).maybeSingle();
@@ -233,26 +317,69 @@ export async function handleSetupChoice(user: User, lang: Lang, from: string, ro
     await db(user).from("pending_entries").update({ status: "expired" }).eq("id", rowId).eq("status", "awaiting");
     return await sendText(from, t(lang, "setupCancelled"), user);
   }
+  const setup = row.extracted_json.setup;
+  // "General mein kitne?": the next typed number is General's count (see handleGeneralCount)
+  if (action === "general" && setup.general) {
+    await db(user).from("pending_entries").update({ extracted_json: { ...row.extracted_json, waiting_general_count: true } }).eq("id", rowId);
+    return await sendText(from, t(lang, "askGeneralCount", { item: data(setup.general.item) }), user);
+  }
+  return await applySetup(user, lang, from, rowId, row.extracted_json, setup.general ? setup.general.left : null);
+}
+
+// The owner's typed number after "General mein kitne?" (only while such a setup waits)
+export async function handleGeneralCount(user: User, lang: Lang, from: string, num: number): Promise<boolean> {
+  const { data: rows } = await db(user).from("pending_entries").select("id, status, entry_type, extracted_json")
+    .eq("user_id", user.id).eq("status", "awaiting").eq("entry_type", "setup");
+  // deno-lint-ignore no-explicit-any
+  const row = ((rows ?? []) as any[]).filter((r) => r.extracted_json?.waiting_general_count).sort((a, b) => b.id - a.id)[0];
+  if (!row) return false;
+  await applySetup(user, lang, from, row.id, row.extracted_json, Math.max(0, Math.round(num)));
+  return true;
+}
+
+// deno-lint-ignore no-explicit-any
+async function applySetup(user: User, lang: Lang, from: string, rowId: number, json: any, generalCount: number | null) {
+  const setup = json.setup;
   // Only once: mark confirmed first (a double tap does nothing twice)
   const { data: claimed } = await db(user).from("pending_entries").update({ status: "confirmed" }).eq("id", rowId).eq("status", "awaiting").select("id");
   if (!claimed?.length) return await sendText(from, t(lang, "alreadySaved"), user);
-  const setup = row.extracted_json.setup;
-  const rows = (setup.rows ?? []) as { item_id: number; name: string; value: number }[];
+  const rows = (setup.rows ?? []) as { variant_id: number; item_id: number; name: string; value: number }[];
   let done: string;
   if (setup.kind === "stock") {
-    const { error } = await db(user).rpc("set_stock", { p_user_id: user.id, p_items: rows.map((r) => ({ item_id: r.item_id, qty: r.value })), p_source_message_id: row.extracted_json.source_message_id ?? null });
+    const counts = rows.map((r) => ({ variant_id: r.variant_id, qty: r.value }));
+    if (setup.general && generalCount != null) counts.push({ variant_id: setup.general.variant_id, qty: generalCount });
+    const { error } = await db(user).rpc("set_stock", { p_user_id: user.id, p_items: counts, p_source_message_id: json.source_message_id ?? null });
     if (error) { console.error("set_stock failed:", error); return await undoClaim(user, lang, from, rowId); }
-    done = rows.map((r) => `• ${r.name}: ${r.value}`).join("\n");
-  } else if (setup.kind === "rate" || setup.kind === "cost") {
+    done = rows.map((r) => `• ${r.name}: ${r.value}`).join("\n") + (setup.general && generalCount != null ? `\n• ${setup.general.item} General: ${generalCount}` : "");
+  } else if (setup.kind === "cost") {
     for (const r of rows) {
-      const { error } = await db(user).from("items").update(setup.kind === "rate" ? { default_sell_price: r.value } : { cost_price: r.value }).eq("id", r.item_id);
-      if (error) { console.error("price update failed:", error); return await undoClaim(user, lang, from, rowId); }
+      const { error } = await db(user).from("variants").update({ cost_price: r.value }).eq("id", r.variant_id);
+      if (error) { console.error("cost update failed:", error); return await undoClaim(user, lang, from, rowId); }
     }
     done = rows.map((r) => `• ${r.name}: ${rupees(r.value)}`).join("\n");
+  } else if (setup.kind === "alias") {
+    const { data: it } = await db(user).from("items").select("id, aliases").eq("id", setup.item_id).maybeSingle();
+    const aliases = [...new Set([...(it?.aliases ?? []), setup.alias])];
+    const { error } = await db(user).from("items").update({ aliases }).eq("id", setup.item_id);
+    if (error) { console.error("alias update failed:", error); return await undoClaim(user, lang, from, rowId); }
+    done = `• "${setup.alias}" = ${it ? "✓" : ""}`;
+  } else if (setup.kind === "variant") {
+    for (const name of setup.names as string[]) {
+      const { error } = await db(user).from("variants").insert({ item_id: setup.item_id, name, is_general: false });
+      if (error) { console.error("add variant failed:", error); return await undoClaim(user, lang, from, rowId); }
+    }
+    const names = setup.names as string[];
+    const item = String(setup.item_name).toLowerCase();
+    await sendText(from, t(lang, "setupDone", { list: data(names.map((x) => `• ${setup.item_name} ${x}`).join("\n")) }), user);
+    // The ONE time the bot asks about stock: the new variants' current count (and cost)
+    return await sendText(from, t(lang, "setupVariantNext", {
+      stock: data(`stock: ${item} ${names.map((x, i) => `${x} ${i === 0 ? "50" : "…"}`).join(", ")}`),
+      cost: data(`cost: ${item} ${names.map((x, i) => `${x} ${i === 0 ? "60" : "…"}`).join(", ")}`),
+    }), user);
   } else {
-    const { error } = await db(user).from("items").insert({ name: setup.name, category: setup.category, default_sell_price: setup.price });
-    if (error) { console.error("add item failed:", error); return await undoClaim(user, lang, from, rowId); }
-    done = `• ${setup.name}${setup.price != null ? ` (${rupees(setup.price)})` : ""}`;
+    const added = await addItem(user, setup.name, []);
+    if (!added) return await undoClaim(user, lang, from, rowId);
+    done = `• ${setup.name}`;
   }
   return await sendText(from, t(lang, "setupDone", { list: data(done) }), user);
 }
@@ -278,7 +405,11 @@ export async function addItem(user: User, words: string, items: Item[]): Promise
   if (existing) return existing;
   const { data: row, error } = await db(user).from("items").insert({ name, category: categoryFor(name, items) }).select("id").single();
   if (error || !row) { console.error("add item failed:", error); return null; }
-  return { id: row.id, name, category: categoryFor(name, items) };
+  // Every item has its "General" variant (its stock and cost live there)
+  const { data: v, error: vErr } = await db(user).from("variants").insert({ item_id: row.id, name: "General", is_general: true }).select("id").single();
+  if (vErr || !v) { console.error("add General variant failed:", vErr); return null; }
+  const general: Variant = { id: v.id, item_id: row.id, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true };
+  return { id: row.id, name, category: categoryFor(name, items), variants: [general] };
 }
 
 // ---------------------------------------------------------------------
@@ -295,12 +426,16 @@ async function allowedSale(user: User, saleId: number): Promise<SaleRow | null> 
   if (isOwner(user)) return s;
   return s.sold_by_user_id === user.id && s.date === todayIST().date ? s : null; // staff: own sales, same day
 }
-const rowSale = (s: SaleRow, items: Item[]): Sale => ({
-  item_id: s.item_id, item_name: items.find((i) => i.id === s.item_id)?.name ?? "?", quantity: s.quantity,
+const rowSale = (s: SaleRow, items: Item[]): Sale => {
+  const item = items.find((i) => i.id === s.item_id);
+  const v = item?.variants?.find((x) => x.id === s.variant_id);
+  return {
+  item_id: s.item_id, item_name: item && v ? variantLabel(item, v) : item?.name ?? "?", variant_id: s.variant_id, quantity: s.quantity,
   unit_price: s.unit_price != null ? Number(s.unit_price) : null, total: Number(s.total), amount_paid: Number(s.amount_paid),
   balance_due: Number(s.balance_due), due_date: s.due_date, sale_date: s.date === todayIST().date ? null : s.date,
   customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel, notes: s.notes,
-});
+  };
+};
 
 export async function startFix(user: User, lang: Lang, from: string, items: Item[]) {
   let q = db(user).from("sales").select("*").eq("status", "active");
@@ -345,8 +480,8 @@ export async function handleFixChoice(user: User, lang: Lang, from: string, sale
         { id: `d:${saleId}:0:keep`, title: t(lang, "btnFixKeep") },
       ], user, body, t(lang, "allCorrect"));
     }
-    const it = items.find((i) => i.id === s.item_id);
-    const stock = it?.stock_set_at ? t(lang, "stockAfter", { list: t(lang, "stockLeft", { item: it.name, n: r.stock_after }) }) : "";
+    const v = items.find((i) => i.id === s.item_id)?.variants?.find((x) => x.id === s.variant_id);
+    const stock = v?.stock_set_at ? t(lang, "stockAfter", { list: t(lang, "stockLeft", { item: sale.item_name ?? "?", n: r.stock_after }) }) : "";
     return await sendText(from, t(lang, "fixDeleted", { line: shortLine(lang, sale), stock }), user);
   }
   return await sendText(from, t(lang, "sorry"), user);

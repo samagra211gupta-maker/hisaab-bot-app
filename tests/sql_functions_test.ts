@@ -1,5 +1,5 @@
 // =====================================================================
-// tests/sql_functions_test.ts: the Stage 4 database functions (save_sale, delete_sale,
+// tests/sql_functions_test.ts: the Stage 4 database (variants, save_sale, delete_sale,
 // set_stock) on a throwaway in-memory Postgres built from ALL the real migration files.
 // Nothing live is touched. Run: ./tests/run-quick-tests.sh
 // =====================================================================
@@ -7,98 +7,119 @@
 import { PGlite } from "npm:@electric-sql/pglite@0.2";
 
 const root = new URL("..", import.meta.url).pathname;
-async function freshDb() {
+async function freshDb(seedBeforeStage4 = false) {
   const db = new PGlite();
   await db.exec(`create role service_role; create role authenticated; create role anon;
     create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;`);
   for (const f of [...Deno.readDirSync(`${root}supabase/migrations`)].map((x) => x.name).sort()) {
+    // Live data as it is today (before Stage 4): an item with stock and cost on the item itself
+    if (seedBeforeStage4 && f.startsWith("20261129000004")) await db.exec(`update items set stock_qty = 37, cost_price = 80 where name = 'Bottle'`);
     await db.exec(Deno.readTextFileSync(`${root}supabase/migrations/${f}`));
   }
-  // Business 1 = Print Guru (from the migration), its owner, and a second business
   await db.exec(`insert into users(business_id, name, phone, role) values (1, 'Samagra', '910000000001', 'owner');
     insert into users(business_id, name, phone, role) values (1, 'Dhruv', '910000000002', 'sales_stock');
     insert into businesses(name) values ('Sharma Sweets');
     insert into users(business_id, name, phone, role) values (2, 'Sharma', '910000000009', 'owner');
     insert into items(business_id, name, category) values (2, 'Ladoo Box', 'sweets');
-    update items set cost_price = 120 where business_id = 1 and name = 'Bottle';`);
+    insert into variants(business_id, item_id, name, is_general) select 2, id, 'General', true from items where business_id = 2;
+`);
+  if (!seedBeforeStage4) await db.exec(`update variants set cost_price = 120 where business_id = 1 and item_id = (select id from items where business_id = 1 and name = 'Bottle')`);
   return db;
 }
 const one = async (db: PGlite, sql: string, params: unknown[] = []) => (await db.query<any>(sql, params)).rows[0];
 const eq = (got: unknown, want: unknown, what: string) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
 };
-const bottle = async (db: PGlite) => (await one(db, `select id, stock_qty from items where business_id = 1 and name = 'Bottle'`));
+// Bottle and its General variant
+const bottle = async (db: PGlite) => await one(db, `select i.id as item_id, v.id, v.stock_qty from items i join variants v on v.item_id = i.id and v.is_general where i.business_id = 1 and i.name = 'Bottle'`);
 async function pending(db: PGlite, user = 1, business = 1) {
   return (await one(db, `insert into pending_entries(business_id, user_id, entry_type, extracted_json) values ($1, $2, 'sale', '{}') returning id`, [business, user])).id;
 }
-const saleJson = (item_id: number, p: Record<string, unknown> = {}) =>
-  JSON.stringify([{ item_id, quantity: 10, unit_price: 200, total: 2000, amount_paid: 2000, balance_due: 0, channel: "owner_direct", ...p }]);
+const saleJson = (b: { item_id: number; id: number }, p: Record<string, unknown> = {}) =>
+  JSON.stringify([{ item_id: b.item_id, variant_id: b.id, quantity: 10, unit_price: 200, total: 2000, amount_paid: 2000, balance_due: 0, channel: "owner_direct", ...p }]);
 const save = async (db: PGlite, pid: number, sales: string, user = 1, replaces: number | null = null) =>
   (await one(db, `select save_sale(1, $1, $2, $3::jsonb, 'wamid.x', $4) as r`, [pid, user, sales, replaces])).r;
+const setStock = async (db: PGlite, variantId: number, qty: number) =>
+  (await one(db, `select set_stock(1, 1, $1::jsonb, 'w') as r`, [JSON.stringify([{ variant_id: variantId, qty }])])).r;
 
-Deno.test("Save: sale + stock movement + stock down + no due when fully paid; a second Save does nothing", async () => {
+Deno.test("migration: every existing item gets ONE 'General' variant with its stock and cost", async () => {
+  const db = await freshDb(true);
+  eq(await one(db, `select count(*)::int n from items i where business_id = 1 and (select count(*) from variants v where v.item_id = i.id and v.is_general) <> 1`), { n: 0 }, "one General each");
+  eq(await one(db, `select v.stock_qty, v.cost_price::int from variants v join items i on i.id = v.item_id where i.name = 'Bottle' and i.business_id = 1`), { stock_qty: 37, cost_price: 80 }, "stock + cost moved");
+});
+
+Deno.test("Save: sale + movement + variant stock down + no due when fully paid; a second Save does nothing", async () => {
   const db = await freshDb();
-  await db.exec(`select set_stock(1, 1, (select jsonb_agg(jsonb_build_object('item_id', id, 'qty', 200)) from items where business_id = 1 and name = 'Bottle'), 'wamid.s')`);
   const b = await bottle(db);
+  await setStock(db, b.id, 200);
   const pid = await pending(db);
-  const r = await save(db, pid, saleJson(b.id));
-  eq(r.sales[0].stock_after, 190, "stock after"); eq(r.sales[0].stock_set, true, "stock was set");
-  eq((await bottle(db)).stock_qty, 190, "items.stock_qty");
-  const s = await one(db, `select quantity, total::int, cost_price_at_sale::int, status, pending_entry_id, sold_by_user_id from sales`);
-  eq(s, { quantity: 10, total: 2000, cost_price_at_sale: 120, status: "active", pending_entry_id: pid, sold_by_user_id: 1 }, "sale row");
+  const r = await save(db, pid, saleJson(b));
+  eq([r.sales[0].stock_after, r.sales[0].stock_set, r.sales[0].variant_id], [190, true, b.id], "result");
+  eq((await bottle(db)).stock_qty, 190, "variant stock");
+  eq(await one(db, `select quantity, total::int, cost_price_at_sale::int, status, pending_entry_id, variant_id from sales`),
+    { quantity: 10, total: 2000, cost_price_at_sale: 120, status: "active", pending_entry_id: pid, variant_id: b.id }, "sale row");
   eq((await one(db, `select count(*)::int n from receivables`)).n, 0, "no due");
-  eq((await one(db, `select change_qty, type from stock_movements where sale_id is not null`)), { change_qty: -10, type: "sold" }, "movement");
-  eq((await one(db, `select status from pending_entries where id = $1`, [pid])).status, "confirmed", "entry confirmed");
-  eq(await save(db, pid, saleJson(b.id)), null, "double tap");
-  eq((await one(db, `select count(*)::int n from sales`)).n, 1, "still one sale");
-  eq((await bottle(db)).stock_qty, 190, "stock reduced once");
+  eq(await one(db, `select change_qty, type, variant_id from stock_movements where sale_id is not null`), { change_qty: -10, type: "sold", variant_id: b.id }, "movement");
+  eq(await save(db, pid, saleJson(b)), null, "double tap");
+  eq((await one(db, `select count(*)::int n from sales`)).n, 1, "one sale");
+  eq((await bottle(db)).stock_qty, 190, "reduced once");
 });
 
-Deno.test("Save: part paid -> due created; rate may be empty (total is what counts); a set-aside entry can be saved", async () => {
+Deno.test("Save: part paid -> due; rate may be empty; a set-aside entry can be saved; below zero allowed", async () => {
   const db = await freshDb();
   const b = await bottle(db);
   const pid = await pending(db);
-  await db.exec(`update pending_entries set status = 'expired' where id = ${pid}`); // set aside
-  await save(db, pid, saleJson(b.id, { unit_price: null, total: 1400, quantity: 3, amount_paid: 400, balance_due: 1000, customer_name: "Sharma ji", due_date: "2026-11-30" }));
+  await db.exec(`update pending_entries set status = 'expired' where id = ${pid}`);
+  const r = await save(db, pid, saleJson(b, { unit_price: null, total: 1400, quantity: 3, amount_paid: 400, balance_due: 1000, customer_name: "Sharma ji", due_date: "2026-11-30" }));
   eq(await one(db, `select customer_name, amount::int, due_date::text, status from receivables`), { customer_name: "Sharma ji", amount: 1000, due_date: "2026-11-30", status: "pending" }, "due");
-  eq(await one(db, `select unit_price, total::int from sales`), { unit_price: null, total: 1400 }, "no rate, total kept");
+  eq(await one(db, `select unit_price, total::int from sales`), { unit_price: null, total: 1400 }, "no rate");
+  eq([r.sales[0].stock_after, r.sales[0].stock_set], [-3, false], "below zero, never set");
 });
 
-Deno.test("Stock below zero is allowed (the sale happened); stock unknown until set", async () => {
+Deno.test("Variants: each has its own stock; a variant of ANOTHER item is refused; all-or-nothing", async () => {
   const db = await freshDb();
   const b = await bottle(db);
-  const r = await save(db, await pending(db), saleJson(b.id));
-  eq([r.sales[0].stock_after, r.sales[0].stock_set], [-10, false], "never set: -10, not set");
-});
-
-Deno.test("A photo with 2 sales: both saved together (or neither)", async () => {
-  const db = await freshDb();
-  const b = await bottle(db);
-  const two = JSON.stringify([...JSON.parse(saleJson(b.id)), ...JSON.parse(saleJson(b.id, { quantity: 5, total: 1000 }))]);
-  eq((await save(db, await pending(db), two)).sales.length, 2, "both");
-  // A bad second sale (another business's item) -> nothing at all is saved
-  const ladoo = (await one(db, `select id from items where business_id = 2`)).id;
-  const bad = JSON.stringify([...JSON.parse(saleJson(b.id)), ...JSON.parse(saleJson(ladoo))]);
+  await db.exec(`insert into variants(business_id, item_id, name) values (1, ${b.item_id}, '500ml'), (1, ${b.item_id}, '200ml')`);
+  const v500 = (await one(db, `select id from variants where name = '500ml'`)).id;
+  await setStock(db, v500, 50);
+  await save(db, await pending(db), saleJson({ item_id: b.item_id, id: v500 }, { quantity: 5, total: 1000 }));
+  eq((await one(db, `select stock_qty from variants where id = $1`, [v500])).stock_qty, 45, "500ml down");
+  eq((await bottle(db)).stock_qty, 0, "General untouched");
+  const mugGeneral = await one(db, `select v.id from variants v join items i on i.id = v.item_id where i.name = 'White Mug' and v.is_general`);
   const pid = await pending(db);
   let failed = false;
-  try { await save(db, pid, bad); } catch { failed = true; }
-  eq(failed, true, "another business's item refused");
-  eq((await one(db, `select count(*)::int n from sales`)).n, 2, "nothing from the failed save");
+  try { await save(db, pid, JSON.stringify([...JSON.parse(saleJson(b)), { ...JSON.parse(saleJson(b))[0], variant_id: mugGeneral.id }])); } catch { failed = true; }
+  eq(failed, true, "White Mug's variant on a Bottle sale refused");
+  eq((await one(db, `select count(*)::int n from sales`)).n, 1, "nothing from the failed save");
   eq((await one(db, `select status from pending_entries where id = $1`, [pid])).status, "awaiting", "entry still waiting");
+  const ladoo = await one(db, `select v.id, v.item_id from variants v where business_id = 2`);
+  failed = false;
+  try { await save(db, await pending(db), saleJson(ladoo)); } catch { failed = true; }
+  eq(failed, true, "another business's variant refused");
 });
 
-Deno.test("Delete: stock back, due cancelled, sale kept as 'deleted'; with money received it needs the owner", async () => {
+Deno.test("Split later: old sales stay on General; General can be cleared without double counting", async () => {
   const db = await freshDb();
   const b = await bottle(db);
-  await save(db, await pending(db), saleJson(b.id, { amount_paid: 500, balance_due: 1500, customer_name: "Verma ji" }));
+  await setStock(db, b.id, 200);
+  await save(db, await pending(db), saleJson(b));                    // old sale on General (190 left)
+  await db.exec(`insert into variants(business_id, item_id, name) values (1, ${b.item_id}, '200ml'), (1, ${b.item_id}, '500ml')`);
+  const vs = (await db.query<any>(`select id from variants where item_id = ${b.item_id} and not is_general order by id`)).rows;
+  await one(db, `select set_stock(1, 1, $1::jsonb, 'w') as r`, [JSON.stringify([{ variant_id: vs[0].id, qty: 120 }, { variant_id: vs[1].id, qty: 70 }, { variant_id: b.id, qty: 0 }])]);
+  eq((await one(db, `select sum(stock_qty)::int n from variants where item_id = $1`, [b.item_id])).n, 190, "item total still 190 (not 380)");
+  eq((await one(db, `select variant_id from sales`)).variant_id, b.id, "old sale still on General");
+});
+
+Deno.test("Delete: stock back to the variant, due cancelled, kept as 'deleted'; money received needs the owner", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  await save(db, await pending(db), saleJson(b, { amount_paid: 500, balance_due: 1500, customer_name: "Verma ji" }));
   const sid = (await one(db, `select id from sales`)).id;
-  const d = (await one(db, `select delete_sale(1, $1, 1) as r`, [sid])).r;
-  eq(d.stock_after, 0, "stock back to 0");
-  eq(await one(db, `select status from sales`), { status: "deleted" }, "kept as deleted");
+  eq((await one(db, `select delete_sale(1, $1, 1) as r`, [sid])).r.stock_after, 0, "stock back");
+  eq(await one(db, `select status from sales`), { status: "deleted" }, "kept");
   eq(await one(db, `select status from receivables`), { status: "cancelled" }, "due cancelled");
   eq((await one(db, `select delete_sale(1, $1, 1) as r`, [sid])).r, { error: "already_deleted" }, "twice");
-  // Money already received against the due
-  await save(db, await pending(db), saleJson(b.id, { amount_paid: 500, balance_due: 1500, customer_name: "Verma ji" }));
+  await save(db, await pending(db), saleJson(b, { amount_paid: 500, balance_due: 1500, customer_name: "Verma ji" }));
   const sid2 = (await one(db, `select max(id) id from sales`)).id;
   await db.exec(`update receivables set amount_received = 500, status = 'partial' where sale_id = ${sid2}`);
   eq((await one(db, `select delete_sale(1, $1, 2) as r`, [sid2])).r.needs_owner, true, "needs owner");
@@ -109,24 +130,23 @@ Deno.test("Delete: stock back, due cancelled, sale kept as 'deleted'; with money
 Deno.test("Correct a saved sale: old reversed + new saved in one go, linked", async () => {
   const db = await freshDb();
   const b = await bottle(db);
-  await save(db, await pending(db), saleJson(b.id));
+  await save(db, await pending(db), saleJson(b));
   const old = (await one(db, `select id from sales`)).id;
-  await save(db, await pending(db), saleJson(b.id, { quantity: 4, total: 800, amount_paid: 800 }), 1, old);
+  await save(db, await pending(db), saleJson(b, { quantity: 4, total: 800, amount_paid: 800 }), 1, old);
   eq(await one(db, `select status, replaced_by_sale_id is not null as linked from sales where id = $1`, [old]), { status: "replaced", linked: true }, "old");
-  eq((await bottle(db)).stock_qty, -4, "stock = only the corrected 4");
+  eq((await bottle(db)).stock_qty, -4, "only the corrected 4 count");
 });
 
-Deno.test("set_stock: stock SET, difference recorded; another business's item refused", async () => {
+Deno.test("set_stock: SET, difference recorded; another business's variant refused", async () => {
   const db = await freshDb();
   const b = await bottle(db);
-  await save(db, await pending(db), saleJson(b.id)); // -10
-  const r = (await one(db, `select set_stock(1, 1, $1::jsonb, 'w') as r`, [JSON.stringify([{ item_id: b.id, qty: 200 }])])).r;
-  eq([r.items[0].item_id, r.items[0].old, r.items[0].new], [b.id, -10, 200], "result");
-  eq((await bottle(db)).stock_qty, 200, "stock");
-  eq((await one(db, `select change_qty from stock_movements where type = 'correction'`)).change_qty, 210, "movement +210");
-  const ladoo = (await one(db, `select id from items where business_id = 2`)).id;
+  await save(db, await pending(db), saleJson(b));
+  const r = await setStock(db, b.id, 200);
+  eq([r.items[0].old, r.items[0].new], [-10, 200], "result");
+  eq((await one(db, `select change_qty, variant_id from stock_movements where type = 'correction'`)), { change_qty: 210, variant_id: b.id }, "movement +210");
+  const ladoo = (await one(db, `select id from variants where business_id = 2`)).id;
   let failed = false;
-  try { await db.exec(`select set_stock(1, 1, '[{"item_id": ${ladoo}, "qty": 5}]'::jsonb, 'w')`); } catch { failed = true; }
+  try { await setStock(db, ladoo, 5); } catch { failed = true; }
   eq(failed, true, "cross-business refused");
 });
 

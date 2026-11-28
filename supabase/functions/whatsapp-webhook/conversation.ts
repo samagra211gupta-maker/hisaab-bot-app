@@ -21,12 +21,12 @@
 
 import { forBusiness } from "./tenant.ts";
 import {
-  addItem, asksToFixSale, handleFixChoice, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
+  addItem, asksToFixSale, handleFixChoice, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, startFix, type Warning,
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  type BizInfo, checkSale, correctEntries, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  type BizInfo, checkSale, correctEntries, matchVariant, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
   audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
@@ -242,7 +242,10 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
     return await savePreviousByText(user, from, pending);
   }
 
-  // Owner setup: "stock: ...", "rate: ...", "cost: ...", "naya item: ..." ("rate: 250" during an
+  // "General mein kitne?" (owner, after giving new variants their counts): the typed number
+  if (user.role === "owner" && parseNumber(text) != null && await handleGeneralCount(user, lang, from, parseNumber(text)!)) return;
+
+  // Owner setup: "stock: ...", "cost: ...", "naya item: ...", "naam: ...", "variant: ..." ("rate 250" during an
   // edit is a correction, not setup)
   const correctionOnly = !!pending && /^\s*(rates?|cost)\s*[:\-]\s*[₹\d,.\s]+$/iu.test(text);
   if (isSetupMessage(text) && !correctionOnly) return await handleSetup(user, lang, from, text, await loadItems(user) ?? [], msg.id);
@@ -609,6 +612,7 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   const state = pending.extracted_json;
   const word = normalize(text);
   const qk = state.question?.kind;
+  const asked0 = state.asked?.kind;
 
   // FIRST, at any question: a message with its own product + quantity is a new sale
   if (mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
@@ -619,6 +623,22 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   if (state.parked_ask && (YES.has(word) || word === "cancel" || word === "कैंसल")) {
     if (state.parked_ask === -1) return YES.has(word) ? await saveAllParked(user, from, pending) : await cancelAllParked(user, from, pending);
     return await resolveParked(user, from, state.parked_ask, YES.has(word) ? "save" : "cancel", pending);
+  }
+
+  // "Kaunsi bottle?" answered by typing ("500 ml", "general"), or the name after "Koi aur"
+  if (qk === "variant" || asked0 === "variant_name") {
+    const idx = state.question?.index ?? state.asked.index;
+    const items = await loadItems(user) ?? [];
+    const vs = items.find((i) => i.id === state.sales[idx]?.item_id)?.variants ?? [];
+    const v = matchVariant([text], vs) ?? (/^(general|mixed|mix|koi bhi|any)$/iu.test(word) ? vs.find((x) => x.is_general) ?? null : null);
+    if (v) {
+      const entries = clone(state.entries);
+      entries[idx].variant_id = v.id;
+      return await present(user, from, withReply(state, entries, text, waId), pending, items);
+    }
+    if (asked0 === "variant_name") {
+      return await sendText(from, t(lang, "variantNotFound", { words: data(text.slice(0, 40)), item: data(state.sales[idx]?.item_name ?? ""), names: data(vs.map((x) => x.name).join(", ")) }), user);
+    }
   }
 
   // Typed "haan" / "nahi" to "Sharma ji (pehle wale)?"
@@ -813,6 +833,8 @@ function reconcile(oldE: RawEntry[], oldS: Sale[], newE: RawEntry[]): { entries:
 //   i:<row>:<sale#>:<itemId>   p:<row>:<sale#>:full|part|none   b:<row>:<sale#>:<field>
 //   n:<row>:<sale#>:quantity|rate|payment   (r, f, t: see resolveChoice)
 //   k:<row>:0:save|cancel     an entry put aside when a new sale came in (see resolveParked)
+//   u:<row>:0:save|cancel     owner setup (records.ts)   d:<sale>:0:pick|delete|edit|keep|force  saved sale
+//   c:<row>:<sale#>:same|new  same customer?            a:<row>:<sale#>:new  owner adds an unknown item
 // ---------------------------------------------------------------------
 async function handleChoice(user: User, from: string, id: string, pending: PendingRow | null) {
   const lang = langOf(user);
@@ -859,6 +881,18 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // "Sharma ji (pehle wale)?" [Haan, Sharma ji] [Naya customer]
   if (kind === "c") return await resolveCustomer(user, from, pending, value === "same", null, null);
+
+  // "Kaunsi bottle?" answered: the variant (or "Koi aur": type its name)
+  if (kind === "v") {
+    if (state.question?.kind !== "variant") return await sendText(from, t(lang, "oldButtonShort"), user);
+    if (value === "other") {
+      const item = items.find((i) => i.id === state.sales[idx]?.item_id);
+      await updateState(user, pending.id, { ...state, asked: { kind: "variant_name", index: idx } });
+      return await sendText(from, t(lang, "askVariantName", { item: data(item?.name ?? ""), ex: data((item?.variants ?? []).filter((v) => !v.is_general).slice(0, 2).map((v) => v.name).join(", ")) }), user);
+    }
+    entries[idx].variant_id = Number(value);
+    return await present(user, from, withReply(state, entries, `[variant ${value}]`, null), pending, items);
+  }
 
   // ➕ Naya item (owner): add the unknown item, then carry on with the sale
   if (kind === "a") {
@@ -978,9 +1012,13 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   const { conflict, open_numbers: _o, ...rest } = base;
   const fromCheck = (i: number): Conflict | null => {
     const cq = i >= 0 ? checks[i].question : null;
-    return cq ? { index: i, kind: cq.kind, key: cq.key, params: cq.params, ...(cq.options ? { option_ids: cq.options.map((x) => x.id) } : {}) } : null;
+    return cq ? {
+      index: i, kind: cq.kind, key: cq.key, params: cq.params,
+      ...(cq.options ? { option_ids: cq.options.map((x) => x.id) } : {}),
+      ...(cq.variantOptions ? { option_ids: cq.variantOptions.map((x) => x.id) } : {}),
+    } : null;
   };
-  const basic = checks.findIndex((c) => c.question && (c.question.kind === "item" || c.question.kind === "quantity"));
+  const basic = checks.findIndex((c) => c.question && ["item", "variant", "quantity"].includes(c.question.kind));
   if (open.length) console.log(`Number(s) ${JSON.stringify(open.map((o) => o.n))} not used yet: asking`);
   let question: Conflict | null = conflict ?? fromCheck(basic) ??
     (open.length ? numberQuestion(open[0], base.entries.length) : null) ?? fromCheck(checks.findIndex((c) => c.question));
@@ -1103,6 +1141,23 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
     return await sendList(from, body, t(lang, "menuItems"), choices, user, fallback);
   }
 
+  // "Kaunsi bottle?": buttons (up to 3) or a list; with many variants, the 8 most-sold +
+  // General / mixed + "Koi aur (naam likhiye)"
+  if (q.kind === "variant") {
+    const item = items.find((i) => i.id === state.sales[q.index]?.item_id);
+    const all = (q.option_ids ?? []).map((id) => item?.variants?.find((v) => v.id === id)).filter((v): v is Variant => !!v);
+    const general = all.find((v) => v.is_general);
+    const named = all.filter((v) => !v.is_general);
+    // WhatsApp lists hold at most 10 rows: 8 most-sold + General / mixed + "Koi aur"
+    const many = all.length > 10;
+    const shown = many ? [...named.slice(0, 8), ...(general ? [general] : [])] : all;
+    const choices: Choice[] = shown.map((v) => ({ id: `v:${rowId}:${q.index}:${v.id}`, title: v.is_general ? t(lang, "variantGeneral") : data(v.name.slice(0, 24)) }));
+    if (many) choices.push({ id: `v:${rowId}:${q.index}:other`, title: t(lang, "variantOther") });
+    const fallback = lines(body, data(all.map((v) => v.name).join(", ")));
+    if (choices.length <= 3) return await sendButtons(from, body, choices.map((c) => ({ ...c, title: data(c.title.slice(0, 20)) })), user, fallback, more);
+    return await sendList(from, body, t(lang, "menuVariants"), choices, user, fallback);
+  }
+
   if (q.kind === "customer_same") {
     return await sendButtons(from, body, [
       btn(`c:${rowId}:${q.index}:same`, "btnSameCustomer", { name: data(String(q.match_name ?? "").slice(0, 14)) }),
@@ -1219,8 +1274,9 @@ async function startEditSale(user: User, from: string, saleId: number, pending: 
       else prefix = t(lang, "cancelledPrevious", { old: (rs.sales ?? []).map((x) => shortLine(lang, x)).join("; ") });
     }
   }
+  const baseName = items.find((i) => i.id === s.item_id)?.name ?? s.item_name ?? "";
   const e = {
-    entry_type: "sale", item_words: s.item_name, item_candidates: [s.item_name ?? ""], quantity: s.quantity,
+    entry_type: "sale", item_words: baseName, item_candidates: [baseName], variant_id: s.variant_id ?? undefined, quantity: s.quantity,
     unit_price: s.unit_price, total: s.total, amount_paid: s.amount_paid, fully_paid: (s.balance_due ?? 0) <= 0,
     payment_stated: true, paid_for_total: s.total, due_date: s.due_date, sale_date: s.sale_date,
     customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel === "walk_in" ? "walk_in" : null,
@@ -1382,14 +1438,26 @@ async function updateState(user: User, id: number, state: PendingState) {
   if (error) console.error(`Could not update pending ${id}:`, error);
 }
 
+// Items with their other names and their variants (stock + cost live on the variant), and how
+// often each variant was sold (most-sold first in "Kaunsi bottle?"). Cost never goes to the AI.
 async function loadItems(user: User): Promise<Item[] | null> {
-  const { data: rows, error } = await db(user).from("items")
-    .select("id, name, category, stock_qty, stock_set_at, default_sell_price, cost_price").order("id");
-  if (error) {
-    console.error("Could not load items:", error);
+  const [{ data: rows, error }, { data: vrows, error: vErr }, { data: sold }] = await Promise.all([
+    db(user).from("items").select("id, name, category, aliases").order("id"),
+    db(user).from("variants").select("id, item_id, name, is_general, cost_price, stock_qty, stock_set_at, active").order("id"),
+    db(user).from("sales").select("variant_id, status").eq("status", "active"),
+  ]);
+  if (error || vErr) {
+    console.error("Could not load items:", error ?? vErr);
     return null;
   }
-  return rows ?? [];
+  const counts = new Map<number, number>();
+  for (const r of sold ?? []) if (r.variant_id) counts.set(r.variant_id, (counts.get(r.variant_id) ?? 0) + 1);
+  // deno-lint-ignore no-explicit-any
+  const variants: Variant[] = ((vrows ?? []) as any[]).map((v) => ({
+    ...v, cost_price: v.cost_price != null ? Number(v.cost_price) : null, sold_count: counts.get(v.id) ?? 0,
+  }));
+  // deno-lint-ignore no-explicit-any
+  return ((rows ?? []) as any[]).map((i) => ({ ...i, aliases: i.aliases ?? [], variants: variants.filter((v) => v.item_id === i.id) }));
 }
 
 // ---------------------------------------------------------------------

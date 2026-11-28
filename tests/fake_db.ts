@@ -23,7 +23,10 @@ const STARTING_ITEMS = [
 ];
 // Like the real database: these tables need a business_id (NOT NULL), and a user_id must be a
 // user of the SAME business (composite foreign key)
-const BUSINESS_TABLES = ["users", "items", "sales", "stock_movements", "receivables", "payments",
+// Every item has a "General" variant (stock + cost live on variants), ids 11-15
+const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
+  cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
+const BUSINESS_TABLES = ["variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
   "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
 
 export const T: Record<string, any[]> = {};
@@ -32,7 +35,8 @@ let nextId = 1;
 export function resetDb() {
   for (const k of Object.keys(T)) delete T[k];
   T.businesses = structuredClone(STARTING_BUSINESSES);
-  T.items = structuredClone(STARTING_ITEMS);
+  T.items = structuredClone(STARTING_ITEMS).map((i) => ({ ...i, aliases: [] }));
+  T.variants = structuredClone(STARTING_VARIANTS);
   // The test user: owner, Hinglish already chosen (scenarios can change this)
   T.users = [{ id: 1, business_id: 1, name: "Samagra", role: "owner", phone: "910000000000", active: true,
     language: "hinglish", language_chosen: true, held_message: null, default_channel: "owner_direct" }];
@@ -101,10 +105,10 @@ function checkRow(table: string, row: any): string | null {
 // ---------- The Stage 4 database functions, mirrored in JS (the SQL versions are tested on a real
 // Postgres in tests/sql_functions_test.ts; these must behave the same) ----------
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-function itemOf(b: number, id: number) {
-  const it = T.items.find((i) => i.id === id && i.business_id === b);
-  if (!it) throw new Error(`item ${id} is not an item of business ${b}`);
-  return it;
+function variantOf(b: number, id: number, itemId?: number) {
+  const v = T.variants.find((x) => x.id === id && x.business_id === b && (itemId == null || x.item_id === itemId));
+  if (!v) throw new Error(`variant ${id} is not a variant of item ${itemId} in business ${b}`);
+  return v;
 }
 function deleteSale(b: number, saleId: number, userId: number, force = false, as = "deleted") {
   const sale = T.sales.find((x) => x.id === saleId && x.business_id === b);
@@ -113,36 +117,36 @@ function deleteSale(b: number, saleId: number, userId: number, force = false, as
   const received = T.receivables.filter((r) => r.sale_id === saleId && r.status !== "cancelled").reduce((a, r) => a + (r.amount_received ?? 0), 0);
   if (received > 0 && !force) return { needs_owner: true, received };
   T.receivables.filter((r) => r.sale_id === saleId).forEach((r) => (r.status = "cancelled"));
-  T.stock_movements.push({ id: nextId++, business_id: b, item_id: sale.item_id, change_qty: sale.quantity, type: "correction", user_id: userId, sale_id: saleId });
-  const it = itemOf(b, sale.item_id);
-  it.stock_qty = (it.stock_qty ?? 0) + sale.quantity;
+  T.stock_movements.push({ id: nextId++, business_id: b, item_id: sale.item_id, variant_id: sale.variant_id, change_qty: sale.quantity, type: "correction", user_id: userId, sale_id: saleId });
+  const v = variantOf(b, sale.variant_id);
+  v.stock_qty += sale.quantity;
   Object.assign(sale, { status: as, deleted_at: new Date().toISOString(), deleted_by: userId });
-  return { deleted: saleId, item_id: sale.item_id, stock_after: it.stock_qty };
+  return { deleted: saleId, item_id: sale.item_id, variant_id: sale.variant_id, stock_after: v.stock_qty };
 }
 const RPC: Record<string, (a: any) => any> = {
   save_sale(a) {
     const b = a.p_business_id;
     const pe = T.pending_entries.find((p) => p.id === a.p_pending_id && p.business_id === b && p.user_id === a.p_user_id && ["awaiting", "expired"].includes(p.status));
     if (!pe) return null;
-    for (const s of a.p_sales) itemOf(b, s.item_id); // all-or-nothing: check every item first
+    for (const s of a.p_sales) variantOf(b, s.variant_id, s.item_id); // all-or-nothing: check every variant first
     pe.status = "confirmed";
     if (a.p_replaces) deleteSale(b, a.p_replaces, a.p_user_id, true, "replaced");
     const out: any[] = [];
     for (const s of a.p_sales) {
-      const it = itemOf(b, s.item_id);
-      const sale = { id: nextId++, business_id: b, date: s.sale_date ?? today(), item_id: s.item_id, quantity: s.quantity, unit_price: s.unit_price,
+      const v = variantOf(b, s.variant_id, s.item_id);
+      const sale = { id: nextId++, business_id: b, date: s.sale_date ?? today(), item_id: s.item_id, variant_id: s.variant_id, quantity: s.quantity, unit_price: s.unit_price,
         total: s.total, amount_paid: s.amount_paid ?? 0, balance_due: s.balance_due ?? 0, due_date: s.due_date, customer_name: s.customer_name || null,
-        customer_phone: s.customer_phone || null, sold_by_user_id: a.p_user_id, channel: s.channel, cost_price_at_sale: it.cost_price ?? null,
+        customer_phone: s.customer_phone || null, sold_by_user_id: a.p_user_id, channel: s.channel, cost_price_at_sale: v.cost_price ?? null,
         notes: s.notes || null, source: "whatsapp", source_message_id: a.p_source_message_id, pending_entry_id: a.p_pending_id, status: "active",
         created_at: new Date().toISOString() };
       T.sales.push(sale);
-      T.stock_movements.push({ id: nextId++, business_id: b, item_id: s.item_id, change_qty: -s.quantity, type: "sold", user_id: a.p_user_id, sale_id: sale.id });
-      it.stock_qty = (it.stock_qty ?? 0) - s.quantity;
+      T.stock_movements.push({ id: nextId++, business_id: b, item_id: s.item_id, variant_id: s.variant_id, change_qty: -s.quantity, type: "sold", user_id: a.p_user_id, sale_id: sale.id });
+      v.stock_qty -= s.quantity;
       if ((s.balance_due ?? 0) > 0) {
         T.receivables.push({ id: nextId++, business_id: b, sale_id: sale.id, customer_name: s.customer_name || "unknown", amount: s.balance_due,
           amount_received: 0, due_date: s.due_date, status: "pending", created_by: a.p_user_id });
       }
-      out.push({ sale_id: sale.id, item_id: s.item_id, stock_after: it.stock_qty, stock_set: !!it.stock_set_at });
+      out.push({ sale_id: sale.id, item_id: s.item_id, variant_id: s.variant_id, stock_after: v.stock_qty, stock_set: !!v.stock_set_at });
     }
     if (a.p_replaces) { const old = T.sales.find((x) => x.id === a.p_replaces); if (old) old.replaced_by_sale_id = out[0]?.sale_id; }
     return { sales: out };
@@ -150,13 +154,13 @@ const RPC: Record<string, (a: any) => any> = {
   delete_sale: (a) => deleteSale(a.p_business_id, a.p_sale_id, a.p_user_id, !!a.p_force, a.p_as ?? "deleted"),
   set_stock(a) {
     const b = a.p_business_id;
-    for (const s of a.p_items) itemOf(b, s.item_id);
+    for (const s of a.p_items) variantOf(b, s.variant_id);
     const out = a.p_items.map((s: any) => {
-      const it = itemOf(b, s.item_id);
-      const old = it.stock_qty ?? 0;
-      T.stock_movements.push({ id: nextId++, business_id: b, item_id: s.item_id, change_qty: s.qty - old, type: "correction", user_id: a.p_user_id });
-      it.stock_qty = s.qty; it.stock_set_at = new Date().toISOString();
-      return { item_id: s.item_id, old, new: s.qty };
+      const v = variantOf(b, s.variant_id);
+      const old = v.stock_qty;
+      T.stock_movements.push({ id: nextId++, business_id: b, item_id: v.item_id, variant_id: v.id, change_qty: s.qty - old, type: "correction", user_id: a.p_user_id });
+      v.stock_qty = s.qty; v.stock_set_at = new Date().toISOString();
+      return { variant_id: v.id, old, new: s.qty };
     });
     return { items: out };
   },

@@ -441,6 +441,194 @@ const scenarios: Scenario[] = [
       (t) => /3 Thermos/.test(t) && /4 Thermos/.test(t) && c.pendingStatuses().filter((x) => x === "confirmed").length === 2 && c.pendingStatuses().includes("awaiting"));
   }],
 
+  // ---------------- Stage 4: real records (variants: stock + cost live on the variant) ----------------
+  ["STAGE4 founder's real setup messages, then sell a 'magic cup'", async (c) => {
+    await c.say("naya item: pen");
+    await c.tap("✅ Save");
+    c.expect("'naya item: pen' + Save", "Pen added with its General variant", () => T.items.some((i) => i.name === "Pen") && T.variants.some((v) => v.is_general && v.item_id === T.items.find((i) => i.name === "Pen").id));
+    await c.say("naam: magic cup = magic mug");
+    await c.tap("✅ Save");
+    c.expect("'naam: magic cup = magic mug' + Save", "alias saved", () => T.items.find((i) => i.name === "Magic Mug").aliases.includes("magic cup"));
+    await c.say("stock: white mug 600, bottle 200, thermos 300, magic mug 100, keychain 1000, pen 2000");
+    c.expect("opening stock message", "all 6 shown for Save, nothing changed yet", (t) => /White Mug: 600/.test(t) && /Pen: 2000/.test(t) && T.variants.every((v) => !v.stock_set_at));
+    await c.tap("✅ Save");
+    await c.say("cost: white mug 38, magic mug 50, thermos 180, keychain 13, pen 13, bottle 80");
+    await c.tap("✅ Save");
+    const g = (name: string) => T.variants.find((v) => v.is_general && v.item_id === T.items.find((i) => i.name === name).id);
+    c.expect("cost message + Save", "stock and cost on each General variant",
+      () => g("White Mug").stock_qty === 600 && g("Pen").stock_qty === 2000 && g("White Mug").cost_price === 38 && g("Bottle").cost_price === 80);
+    await c.say("5 magic cup 500 poora paid");
+    c.expect("'5 magic cup 500 poora paid'", "5 Magic Mug @ ₹100 (no variant question: one variant)", all(has(/5 Magic Mug @ ₹100/), not(/Kaunsi/)));
+    await c.tap("✅ Save");
+    c.expect("Save", "'Magic Mug 95 bache'", (t) => /Magic Mug 95 bache/.test(t) && g("Magic Mug").stock_qty === 95 && T.sales[0].variant_id === g("Magic Mug").id);
+  }],
+  ["STAGE4 Save writes sale + stock + due; double tap does nothing", async (c) => {
+    await c.say("stock: bottle 200");
+    await c.tap("✅ Save");
+    await c.say("10 bottle 2000 poora paid");
+    await c.tap("✅ Save");
+    c.expect("sale + Save", "'Save ho gaya' + 'Bottle 190 bache'; 1 sale, no due", (t) => /Save ho gaya/.test(t) && /Bottle 190 bache/.test(t) && T.sales.length === 1 && T.receivables.length === 0);
+    await c.tap("✅ Save", 1);
+    c.expect("old Save again", "nothing twice", () => T.sales.length === 1 && T.variants.find((v) => v.id === 13).stock_qty === 190);
+    await c.say("5 bottle 1000, 400 mila, Gupta ji, baaki 30 tarikh tak");
+    await c.tap("✅ Save");
+    c.expect("part paid + Save", "due ₹600 for Gupta ji", () => T.receivables.length === 1 && T.receivables[0].amount === 600 && /Gupta/.test(T.receivables[0].customer_name));
+  }],
+  ["STAGE4 stock is never asked in a sale; more than stock = info line; below zero allowed", async (c) => {
+    await c.say("stock: thermos 5");
+    await c.tap("✅ Save");
+    await c.say("10 thermos 4000 poora paid");
+    c.expect("10 thermos, 5 in stock", "info line '⚠️ Stock mein sirf 5 Thermos hain', no question, Save offered",
+      (t, r) => /Stock mein sirf 5 Thermos/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save") && !/kitna stock|stock kitna/i.test(t));
+    await c.tap("✅ Save");
+    c.expect("Save", "'Thermos -5 (⚠️ stock se zyada bika)'", (t) => /Thermos -5/.test(t) && T.sales.length === 1);
+  }],
+  ["STAGE4 price warning only from the variant's sales history; loss warning from its cost", async (c) => {
+    await c.say("cost: bottle 120");
+    await c.tap("✅ Save");
+    await c.say("10 bottle 500 poora paid");
+    c.expect("no sales history yet, ₹50 each", "only the loss warning (no price warning without history)", all(has(/Nuksaan/), not(/usual rate/)));
+    // 5 earlier saved sales of Bottle General at ₹200 each
+    for (let k = 0; k < 5; k++) T.sales.push({ id: 900 + k, business_id: 1, item_id: 3, variant_id: 13, quantity: 10, unit_price: 200, total: 2000, status: "active", date: "2026-11-27", sold_by_user_id: 1 });
+    await c.say("10 bottle 600 poora paid");
+    c.expect("₹60 each after 5 sales at ₹200", "price warning (usual ₹200) + loss", all(has(/usual rate ₹200 hai, yahan ₹60/), has(/Nuksaan/)));
+    await c.say("10 bottle 1000 poora paid");
+    c.expect("₹100 each (within half/double, below cost)", "loss only", all(has(/Nuksaan/), not(/usual rate/)));
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("10 bottle 1000 poora paid");
+    c.expect("staff: same sale", "staff never sees cost or 'nuksaan'", all(not(/Nuksaan|cost|₹120/), has(/Save/)));
+    await c.tap("✅ Save");
+    c.expect("staff taps Save", "the owner is told: 'Nuksaan wali sale … cost ₹120'", (t) => /Nuksaan wali sale/.test(t) && /Dhruv/.test(t) && /₹120/.test(t) && T.sales.at(-1).channel === "staff_direct");
+  }],
+  ["STAGE4 variants: add, counts once, General not double-counted, named = no question", async (c) => {
+    await c.say("stock: bottle 200");
+    await c.tap("✅ Save");
+    await c.say("variant: bottle 200ml, 300ml, 500ml");
+    c.expect("'variant: bottle 200ml, 300ml, 500ml'", "shown for Save", (t) => /naye variants/.test(t) && /500ml/.test(t));
+    await c.tap("✅ Save");
+    c.expect("Save", "variants added + asks ONCE for their stock and cost", (t) => /Ab in variants ka abhi ka stock aur cost/.test(t) && T.variants.filter((v) => v.item_id === 3).length === 4);
+    await c.say("stock: bottle 200ml 50, 300ml 80, 500ml 70");
+    c.expect("the new variants' counts", "'Bottle General mein 200 the. Naye variants mein 200 daale, General ab 0. Theek hai?' + [Haan] [General mein kitne?]",
+      (t, r) => /Bottle General mein 200 the\. Naye variants mein 200 daale, General ab 0\. Theek hai\?/.test(t) && ["Haan", "General mein kitne?"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    await c.tap("Haan");
+    const vs = () => T.variants.filter((v) => v.item_id === 3);
+    c.expect("tap Haan", "200ml 50, 300ml 80, 500ml 70, General 0: total still 200",
+      () => vs().reduce((a, v) => a + v.stock_qty, 0) === 200 && vs().find((v) => v.is_general).stock_qty === 0);
+    await c.say("10 bottle 500 ml 2000 paid");
+    c.expect("'10 bottle 500 ml 2000 paid'", "10 Bottle 500ml @ ₹200; no 'Kaunsi', no '500 kya hai'", all(has(/10 Bottle 500ml @ ₹200/), not(/Kaunsi|500 bhi likha/)));
+    await c.tap("✅ Save");
+    c.expect("Save", "'Bottle 500ml 60 bache'", has(/Bottle 500ml 60 bache/));
+    await c.say("5 bottle 1000 poora paid");
+    c.expect("no variant said", "'Kaunsi Bottle?' with the variants + General / mixed", (t, r) => /Kaunsi Bottle\?/.test(t) && !!r?.choices.some((x) => x.title === "General / mixed") && !!r?.choices.some((x) => x.title === "300ml"));
+    await c.tap("300ml");
+    c.expect("choose 300ml", "5 Bottle 300ml @ ₹200", has(/5 Bottle 300ml @ ₹200/));
+  }],
+  ["STAGE4 General split: owner keeps a number in General", async (c) => {
+    await c.say("stock: bottle 200");
+    await c.tap("✅ Save");
+    await c.say("variant: bottle 200ml, 500ml");
+    await c.tap("✅ Save");
+    await c.say("stock: bottle 200ml 50, 500ml 70");
+    c.expect("counts for 2 new variants", "'General mein 200 the. … 120 daale, General ab 80'", has(/General mein 200 the\. Naye variants mein 120 daale, General ab 80/));
+    await c.tap("General mein kitne?");
+    c.expect("tap 'General mein kitne?'", "asks the number", has(/General mein kitne rakhne hain/));
+    await c.say("20");
+    const vs = () => T.variants.filter((v) => v.item_id === 3);
+    c.expect("'20'", "General 20, 200ml 50, 500ml 70", (t) => /Ho gaya/.test(t) && vs().find((v) => v.is_general).stock_qty === 20 && vs().find((v) => v.name === "500ml").stock_qty === 70);
+  }],
+  ["STAGE4 more than 10 variants: most-sold 8 + General + 'Koi aur'", async (c) => {
+    await c.say("variant: keychain d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11");
+    await c.tap("✅ Save");
+    await c.say("5 keychain 250 poora paid");
+    c.expect("'5 keychain 250 poora paid'", "list (max 10 rows): 8 designs + General / mixed + 'Koi aur (naam likhiye)'",
+      (t, r) => /Kaunsi Keychain/.test(t) && r?.kind === "list" && r.choices.length === 10 && r.choices.some((x) => x.title === "Koi aur (naam likhiye)") && r.choices.some((x) => x.title === "General / mixed"));
+    await c.tap("Koi aur");
+    c.expect("tap 'Koi aur'", "asks the variant name", has(/Keychain ka variant likhiye/));
+    await c.say("d11");
+    c.expect("'d11'", "5 Keychain d11 @ ₹50", has(/5 Keychain d11 @ ₹50/));
+  }],
+  ["STAGE4 same customer: 'Sharmaji' / 'sharma' vs 'Sharma ji'", async (c) => {
+    await c.say("10 bottle 2000, 500 mila, Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("5 bottle 1000 udhaar Sharmaji");
+    c.expect("'… Sharmaji' after a saved 'Sharma ji'", "'Sharmaji: kya yeh Sharma ji hain (pehle wale, ₹1,500 baaki)?' with buttons",
+      (t, r) => /kya yeh Sharma ji hain \(pehle wale, ₹1,500 baaki\)/.test(t) && !!r?.choices.some((x) => x.title === "Haan, Sharma ji"));
+    await c.tap("Haan, Sharma ji");
+    c.expect("tap 'Haan, Sharma ji'", "confirmation uses 'Sharma ji'", all(has(/Sharma ji/), not(/Sharmaji/), has(/Save/)));
+    await c.tap("✅ Save");
+    await c.say("3 bottle 600 udhaar sharma");
+    c.expect("'… sharma'", "asked again (₹2,500 baaki now)", has(/Sharma ji hain \(pehle wale, ₹2,500 baaki\)/));
+    await c.tap("Naya customer");
+    c.expect("tap 'Naya customer'", "keeps the new name", (t) => /sharma/.test(t) && /Save/.test(t));
+  }],
+  ["STAGE4 owner adds an unknown item from the question", async (c) => {
+    await c.say("30 pen 2000 advance");
+    c.expect("'30 pen 2000 advance' (owner)", "'➕ Naya: pen' offered", (_t, r) => !!r?.choices.some((x) => x.title.startsWith("➕ Naya: pen")));
+    await c.tap("➕ Naya: pen");
+    c.expect("tap '➕ Naya: pen'", "'Naya item jod diya: Pen' + asks the rate/total", (t) => /Naya item jod diya: Pen/.test(t) && /kis rate/.test(t) && T.items.some((i) => i.name === "Pen"));
+  }],
+  ["STAGE4 setup problems; staff can't do setup", async (c) => {
+    await c.say("naya item: steel bottle");
+    await c.tap("✅ Save");
+    c.expect("'naya item: steel bottle' + Save", "Steel Bottle added (category bottle)", () => T.items.some((i) => i.name === "Steel Bottle" && i.category === "bottle"));
+    await c.say("2 steel bottle 700 poora paid");
+    c.expect("'2 steel bottle 700 poora paid'", "2 Steel Bottle @ ₹350", has(/2 Steel Bottle @ ₹350/));
+    await c.say("stock: mug 50");
+    c.expect("'stock: mug 50' (which mug?)", "not understood, nothing saved", all(has(/samajh nahi aaye/), has(/Kuch save nahi hua/)));
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("stock: bottle 5");
+    c.expect("staff: 'stock: bottle 5'", "'Yeh sirf owner kar sakte hain'", has(/sirf owner/));
+  }],
+  ["STAGE4 delete and correct a saved sale", async (c) => {
+    await c.say("stock: bottle 200");
+    await c.tap("✅ Save");
+    await c.say("10 bottle 2000 poora paid");
+    await c.tap("✅ Save");
+    await c.say("sale delete karo");
+    c.expect("'sale delete karo'", "list of saved sales", (t, r) => /Kaunsi saved sale/.test(t) && r?.kind === "list");
+    await c.tap("10 Bottle");
+    await c.tap("🗑 Delete");
+    c.expect("pick + Delete", "'Sale hata di' + stock back to 200; sale kept as deleted",
+      (t) => /Sale hata di/.test(t) && /Bottle 200 bache/.test(t) && T.sales[0].status === "deleted" && T.variants.find((v) => v.id === 13).stock_qty === 200);
+    await c.say("5 bottle 1000 poora paid");
+    await c.tap("✅ Save");
+    await c.say("pichli sale galat thi, badlo");
+    await c.tap("5 Bottle");
+    await c.tap("✏️ Badlo");
+    c.expect("pick + Badlo", "the sale shown for changing; old one still active until Save", (t) => /Saved sale badal rahe hain/.test(t) && T.sales.at(-1).status === "active");
+    await c.say("quantity 4, total 800");
+    // A new total: the payment is asked again (it was given for the old total; never assumed)
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Poora mila")) await c.tap("Poora mila");
+    await c.tap("✅ Save");
+    c.expect("change + Save", "old sale 'replaced', new 4 Bottle active, stock 196",
+      (t) => /Purani sale hata kar nayi save/.test(t) && T.sales.filter((x) => x.status === "active").length === 1 &&
+        T.sales.find((x) => x.status === "active").quantity === 4 && T.sales.some((x) => x.status === "replaced") && T.variants.find((v) => v.id === 13).stock_qty === 196);
+  }],
+  ["STAGE4 staff: only own sales from today; paid dues need the owner", async (c) => {
+    await c.say("10 bottle 2000 poora paid");
+    await c.tap("✅ Save");
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("sale delete karo");
+    c.expect("staff: 'sale delete' (owner's sale only)", "no sale of theirs to change", has(/aapki koi saved sale nahi/));
+    await c.say("5 bottle 1000, 500 mila, Verma ji");
+    await c.tap("✅ Save");
+    T.receivables[0].amount_received = 300; // a payment came in against the due (Stage 6)
+    await c.say("sale delete karo");
+    await c.tap("5 Bottle");
+    await c.tap("🗑 Delete");
+    c.expect("staff deletes a sale with money received", "refused: only the owner", (t) => /sirf owner ise hata/.test(t) && T.sales.at(-1).status === "active");
+    c.from("910000000000");
+    await c.say("sale delete karo");
+    await c.tap("5 Bottle");
+    await c.tap("🗑 Delete");
+    c.expect("owner deletes it", "asked to confirm first", has(/Phir bhi hatayein/));
+    await c.tap("Haan, hatao");
+    c.expect("'Haan, hatao'", "deleted, due cancelled", (t) => /Sale hata di/.test(t) && T.receivables[0].status === "cancelled");
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");

@@ -256,6 +256,34 @@ const M = {
     english: (p) => `➕ New item added: ${p.name}. (Usual rate later: "rate: ${p.name} 200")`,
     hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (आम रेट बाद में: "rate: ${p.name} 200")`,
   },
+  // ---------- Stage 4: variants ----------
+  q_variant: {
+    hinglish: (p) => `Kaunsi ${p.item}?`,
+    english: (p) => `Which ${p.item}?`,
+    hindi: (p) => `कौन सी ${p.item}?`,
+  },
+  variantGeneral: { hinglish: () => "General / mixed", english: () => "General / mixed", hindi: () => "जनरल / मिक्स" },
+  variantOther: { hinglish: () => "Koi aur (naam likhiye)", english: () => "Other (type the name)", hindi: () => "कोई और (नाम लिखिए)" },
+  menuVariants: { hinglish: () => "Chuniye", english: () => "Choose", hindi: () => "चुनिए" },
+  askVariantName: { hinglish: (p) => `${p.item} ka variant likhiye (jaise: ${p.ex})`, english: (p) => `Type the ${p.item} variant (like: ${p.ex})`, hindi: (p) => `${p.item} का वेरिएंट लिखिए (जैसे: ${p.ex})` },
+  variantNotFound: { hinglish: (p) => `"${p.words}" ${p.item} ke variants mein nahi mila. Variants: ${p.names}`, english: (p) => `"${p.words}" is not a ${p.item} variant. Variants: ${p.names}`, hindi: (p) => `"${p.words}" ${p.item} के वेरिएंट में नहीं मिला। वेरिएंट: ${p.names}` },
+  setupVariantAsk: { hinglish: (p) => `🧩 ${p.item} ke naye variants:\n${p.list}\n\nSahi hai?`, english: (p) => `🧩 New ${p.item} variants:\n${p.list}\n\nIs that right?`, hindi: (p) => `🧩 ${p.item} के नए वेरिएंट:\n${p.list}\n\nसही है?` },
+  setupVariantNext: {
+    hinglish: (p) => `Ab in variants ka abhi ka stock aur cost bhejiye (sirf ek baar):\n${p.stock}\n${p.cost}`,
+    english: (p) => `Now send these variants' current stock and cost (just once):\n${p.stock}\n${p.cost}`,
+    hindi: (p) => `अब इन वेरिएंट का अभी का स्टॉक और कॉस्ट भेजिए (सिर्फ़ एक बार):\n${p.stock}\n${p.cost}`,
+  },
+  setupAliasAsk: { hinglish: (p) => `🏷 "${p.alias}" = ${p.item}\n\nSahi hai?`, english: (p) => `🏷 "${p.alias}" = ${p.item}\n\nIs that right?`, hindi: (p) => `🏷 "${p.alias}" = ${p.item}\n\nसही है?` },
+  setupVariantNeeded: { hinglish: (p) => `${p.item}: kaunsa variant? (${p.names})`, english: (p) => `${p.item}: which variant? (${p.names})`, hindi: (p) => `${p.item}: कौन सा वेरिएंट? (${p.names})` },
+  // General's stock when variants get their counts (never double-counted)
+  setupGeneralSplit: {
+    hinglish: (p) => `${p.item} General mein ${p.old} the. Naye variants mein ${p.moved} daale, General ab ${p.left}. Theek hai?`,
+    english: (p) => `${p.item} General had ${p.old}. ${p.moved} went into the new variants, so General is now ${p.left}. OK?`,
+    hindi: (p) => `${p.item} जनरल में ${p.old} थे। नए वेरिएंट में ${p.moved} डाले, जनरल अब ${p.left}। ठीक है?`,
+  },
+  btnGeneralOk: { hinglish: () => "Haan", english: () => "Yes", hindi: () => "हाँ" },
+  btnGeneralOther: { hinglish: () => "General mein kitne?", english: () => "Set General", hindi: () => "जनरल में कितने?" },
+  askGeneralCount: { hinglish: (p) => `${p.item} General mein kitne rakhne hain? Sirf number likhiye.`, english: (p) => `How many should ${p.item} General keep? Just the number.`, hindi: (p) => `${p.item} जनरल में कितने रखने हैं? सिर्फ़ नंबर लिखिए।` },
   // ---------- Stage 4: owner setup ("stock:", "rate:", "cost:", "naya item:") ----------
   setupStockAsk: { hinglish: (p) => `📦 Stock set karna hai:\n${p.list}\n\nSahi hai?`, english: (p) => `📦 Set stock to:\n${p.list}\n\nIs that right?`, hindi: (p) => `📦 स्टॉक सेट करना है:\n${p.list}\n\nसही है?` },
   setupRateAsk: { hinglish: (p) => `💰 Usual rate:\n${p.list}\n\nSahi hai?`, english: (p) => `💰 Usual rates:\n${p.list}\n\nIs that right?`, hindi: (p) => `💰 आम रेट:\n${p.list}\n\nसही है?` },

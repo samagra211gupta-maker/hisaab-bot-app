@@ -190,6 +190,19 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **ONE prompt for all set-aside entries:** one entry gives "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]. Several give "2 pichli entries save nahi hui hain: 1. … 2. … Sab save karein?" [Sab save karo] [Dekho / chuniye]. A typed "haan" saves all; "cancel" keeps all cancelled.
 - Tests: the founder's exact cases (PHONE3 scenarios); quick 41/41; real-Gemini 148/149 on the final code (the 1 miss was an old test that expected the outdated "cancel"; updated, 1/1). Deployed 28 Nov.
 
+## Stage 4: save sales, reduce stock (built 28 Nov)
+- **✅ Save** runs one database transaction (`save_sale`, migration 20261129000004). It writes the sales rows (with cost price at sale), a "sold" stock movement, the stock count, a due if money is still owed, and marks the entry confirmed. A double tap saves nothing twice. Photos with several sales are all-or-nothing. The reply shows stock left ("📦 Stock: Bottle 190 bache").
+- **Below zero:** allowed (the sale happened), and warned on the confirmation first ("⚠️ Stock mein sirf 5 Thermos hain"). Staff sales tell the owner(s). Items whose stock was never set show "(stock set nahi hai)" and are not warned about.
+- **Warnings before Save:** a rate under half or over double the usual (the set rate, else the average of the last 10 sales); a rate below cost (owners only). A staff sale below cost is reported to the owner after Save.
+- **Same customer:** "Sharmaji" / "sharma" vs "Sharma ji" (honorifics and spaces ignored, plus a sound check) asks "Sharma ji hain (pehle wale, ₹X baaki)?" [Haan, Sharma ji] [Naya customer]. The same name in other capitals uses the existing spelling silently.
+- **Owner setup** (shown back for ✅ Save first; staff get "sirf owner"): `stock: white mug 550, bottle 200`, `rate: bottle 200`, `cost: bottle 120`, `naya item: steel bottle 350`. Unclear item words (e.g. "mug") save nothing and list the item names. Opening stock is a "correction" stock movement (audit).
+- **New item from a sale:** the owner gets "➕ Naya: pen" in the "list mein nahi hai" question.
+- **Correct / delete a saved sale:** "sale delete", "sale badlo", "pichli sale galat thi" lists recent sales: owner all, staff only their own from today.
+  - Delete: stock comes back, the due is cancelled, the sale is kept as "deleted". If money was already received against its due, only the owner can delete, after a confirm.
+  - Badlo: a new entry with the sale's values. The old sale is replaced only on ✅ Save, in the same transaction.
+- **Code:** `records.ts` (save, warnings, customers, setup, corrections); database functions are called only through `forBusiness(id).rpc`, and only service_role may run them.
+- **Tests:** `tests/sql_functions_test.ts` (8, real Postgres in memory); the fake DB mirrors the functions; STAGE4 scenarios with real Gemini.
+
 ## Notes for Stage 4
 
 - **Rate can be missing:** `sales.unit_price` is NOT NULL today. When saving, either store total ÷ quantity unrounded (shown only as the total), or make unit_price nullable. Decide in Stage 4; profit needs total − cost × qty, which works either way.
