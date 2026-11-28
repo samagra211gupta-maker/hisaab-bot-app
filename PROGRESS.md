@@ -37,7 +37,7 @@ The unknown-number and switched-off-user replies were tested only in a simulatio
 **Registered users:** only Samagra (owner), with the number taken from the Stage 1 messages. Dhruv, Lovely and the founder's father are still to be added.
 Phone numbers are added directly to the database and never written into code or git.
 
-## Stage 3 notes (3.1–3.4 done and deployed; 3.5 photos built on branch `stage-3.5-photos`, NOT deployed)
+## Stage 3 notes (3.1–3.5 done and deployed 28 Nov; waiting for the founder's combined phone test)
 
 - Step 3.1 ✅: GEMINI_API_KEY is stored, and the model is `gemini-3.5-flash-lite` (it can be overridden with a GEMINI_MODEL secret). Each text message uses about 700 tokens.
 - Step 3.2 ✅ (27 Nov, phone tests passed): typed sales are extracted, checked in code, stored as `pending_entries` (awaiting), and confirmed in Hinglish.
@@ -72,7 +72,15 @@ Phone numbers are added directly to the database and never written into code or 
   - **Silence guard in code:** the OGG/Opus length and bytes per second are read from the file. Under 0.3 s or under 700 bytes/s = empty, and Gemini is never asked (it once "heard" a whole sentence in 2 s of silence). For noise, Gemini is instructed to answer "unclear" when in doubt (tested).
   - **Due dates are worked out in code:** Gemini gives only what was said (day / month / "kal" = 1 day); the code finds the next such date in India time. Fixed: Gemini once turned "tees tareekh" into 30 Dec instead of 30 Nov.
   - Tests: real WhatsApp-format voice notes made with the Mac's Hindi (Lekha) and Indian-English (Rishi) voices + ffmpeg (`tests/audio/make-audio.sh`); `./tests/run-quick-tests.sh` (no Gemini: messages, 42 number-word cases, 12 due-date cases).
-- Step 3.5 (built 28 Nov night, NOT deployed; on git branch `stage-3.5-photos`): photos of a register page, bill or note.
+- **3.4 fixes ✅ deployed 28 Nov** (from the founder's phone test: "pachbees" showed "? White Mug"; "tees hazaar galti se bol diya…" got the same question again):
+  - Spoken numbers checked twice: Gemini lists every spoken number with its value; our number reader checks it. Words we understand keep OUR value; an unknown spelling gets Gemini's value, shown as "pachbees (25)". Gemini's numbers whose words aren't in the transcript, or that aren't whole numbers, are ignored.
+  - A missing product/quantity is asked first ("Kitne White Mug beche?"), so no line shows "? White Mug".
+  - Self-corrections: the later statement wins. Gemini lists taken-back numbers; code accepts them ONLY if the message has a correction word (galti, nahi nahi, matlab, sorry, I mean, … bolna tha, गलती …) and contains that number. A correction can answer a pending number question.
+  - Unused numbers are remembered (`open_numbers`) until used or taken back; answering something else doesn't make the question disappear (hard rule).
+  - Number questions say "bola" for voice notes, "likha" for typed text.
+  - Tests: the founder's exact transcripts (fixed-transcript voice notes) + real-audio versions; 97/97 real-Gemini + 20/20 quick.
+  - Seen, not changed: "10 bottle 2000 poora paid 300" is ambiguous; Gemini once read it as "₹300 mila, ₹1,700 baaki" despite "poora". The user sees it before saving. Possible later rule: "poora" + a smaller paid amount → ask.
+- Step 3.5 ✅ deployed 28 Nov (merged with the 3.4 fixes; full suite 106/106 real-Gemini + 22/22 quick): photos of a register page, bill or note.
   - The photo is downloaded, Gemini copies the writing exactly (digits stay digits, Hindi stays Devanagari, nothing calculated), a caption is added, and the bot replies "📷 Maine padha: …". The text then goes through the typed-text path (all hard rules). Several sales on one page become one multi-sale confirmation. A photo with no readable writing gets "padh nahi paya" (Gemini returned clear=false; nothing was made up).
   - Dates on a page ("28/11", "28-11-2026") are dates, not amounts (no "28 kya hai?"). The sale date is worked out in code as the most recent such date, never in the future; when it isn't today it shows as "(27 Nov ki sale)". `sale_date` is ready for Stage 4.
   - Tests: phone-photo-like images made on the Mac (`tests/images/make-images.sh`, drawn by the Mac's text engine so Hindi renders correctly): a handwritten 3-sale register, a Hindi note, a printed cash memo, no payment words, no writing, with a caption, and a register dated yesterday. 96/96 real-Gemini checks (after one test-only fix) + 14/14 quick tests.
