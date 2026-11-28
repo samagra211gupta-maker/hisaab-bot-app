@@ -112,6 +112,41 @@ const M = {
     english: (p) => `The previous entry (${p.old}) was not saved; I cancelled it.`,
     hindi: (p) => `पिछली एंट्री (${p.old}) सेव नहीं हुई थी, कैंसल कर दी।`,
   },
+  // A FINISHED entry that a new sale arrived on top of: kept aside and asked about (never lost)
+  previousSaveAsk: {
+    hinglish: (p) => `Pichli entry (${p.old}) save nahi hui thi. Save karein?`,
+    english: (p) => `The previous entry (${p.old}) was not saved. Save it?`,
+    hindi: (p) => `पिछली एंट्री (${p.old}) सेव नहीं हुई थी। सेव करें?`,
+  },
+  previousSaveAskShort: { hinglish: () => "Pichli entry save karein?", english: () => "Save the previous entry?", hindi: () => "पिछली एंट्री सेव करें?" },
+  fbPrevious: { hinglish: () => '("pichli save karo" ya "cancel" likhiye)', english: () => '(Type "save previous" or "cancel")', hindi: () => '("पिछली सेव करो" या "कैंसल" लिखिए)' },
+  btnSavePrevious: { hinglish: () => "Haan, save", english: () => "Yes, save", hindi: () => "हाँ, सेव करें" },
+  btnCancelPrevious: { hinglish: () => "Cancel", english: () => "Cancel", hindi: () => "कैंसल" },
+  previousSaved: {
+    hinglish: (p) => `✅ Pichli entry bhi confirm ho gayi!\n\n${p.summary}`,
+    english: (p) => `✅ The previous entry is confirmed too!\n\n${p.summary}`,
+    hindi: (p) => `✅ पिछली एंट्री भी हो गई!\n\n${p.summary}`,
+  },
+  previousKeptCancelled: {
+    hinglish: () => "Theek hai, pichli entry cancel rahegi.",
+    english: () => "OK, the previous entry stays cancelled.",
+    hindi: () => "ठीक है, पिछली एंट्री कैंसल रहेगी।",
+  },
+  previousIncomplete: {
+    hinglish: (p) => `Pichli entry (${p.old}) adhoori thi, isliye seedhe save nahi ho sakti. Use dobara bhejiye.`,
+    english: (p) => `The previous entry (${p.old}) was incomplete, so it can't be saved as it is. Please send it again.`,
+    hindi: (p) => `पिछली एंट्री (${p.old}) अधूरी थी, इसलिए सीधे सेव नहीं हो सकती। उसे दोबारा भेजिए।`,
+  },
+  previousNone: {
+    hinglish: () => "Pichle 30 minute mein koi bina-save entry nahi mili. Entry dobara bhej dijiye.",
+    english: () => "I found no unsaved entry from the last 30 minutes. Please send the entry again.",
+    hindi: () => "पिछले 30 मिनट में कोई बिना-सेव एंट्री नहीं मिली। एंट्री दोबारा भेज दीजिए।",
+  },
+  currentStillWaiting: {
+    hinglish: (p) => `(Abhi wali entry (${p.line}) ab bhi ✅ Save ka intezaar kar rahi hai.)`,
+    english: (p) => `(The current entry (${p.line}) is still waiting for ✅ Save.)`,
+    hindi: (p) => `(अभी वाली एंट्री (${p.line}) अभी भी ✅ सेव का इंतज़ार कर रही है।)`,
+  },
   stillWaiting: {
     hinglish: () => "(Pichli entry abhi bhi save hone ka intezaar kar rahi hai. Upar wale message se poori kijiye.)",
     english: () => "(The previous entry is still waiting to be saved. Please finish it from the message above.)",

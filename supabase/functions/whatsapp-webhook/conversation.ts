@@ -70,6 +70,11 @@ interface PendingState {
   replies: string[];            // the user's later typed replies, in order
   source_message_ids: string[]; // WhatsApp ids of every message that built this entry
   previous_id: number | null;   // the row this one replaced
+  // Kept aside (a new sale arrived while this entry waited): see parkIfWaiting
+  parked_at?: string;           // when it was put aside (status is then "expired")
+  parked_complete?: boolean;    // it was finished (only waiting for Save): it can be saved later
+  parked_cancelled?: boolean;   // the user said "Cancel" to saving it
+  parked_ask?: number;          // on the NEW entry: the bot just asked "Pichli entry save karein?" about this row
 }
 interface OpenNumber { n: number; voice: boolean }
 interface PendingRow { id: number; extracted_json: PendingState; created_at: string }
@@ -177,6 +182,9 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
   if (msg.type === "audio") {
     const heard = await transcribeVoice(user, from, msg);
     if (!heard) return;
+    if (asksToSavePrevious(heard) && !mentionsProductAndQuantity(heard, await loadItems(user) ?? [])) {
+      return await savePreviousByText(user, from, pending);
+    }
     if (pending) return await handleReplyText(user, from, heard, msg.id, pending, true);
     return await startNewEntry(user, from, heard, msg.id, "", null, true);
   }
@@ -194,8 +202,76 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
     return await sendText(from, t(lang, "mediaOther", { ex: t(lang, "example") }), user);
   }
 
+  // "pichli save kar do": save the entry that was put aside when a new sale came in
+  if (asksToSavePrevious(text) && !mentionsProductAndQuantity(text, await loadItems(user) ?? [])) {
+    return await savePreviousByText(user, from, pending);
+  }
+
   if (pending) return await handleReplyText(user, from, text, msg.id, pending);
   return await startNewEntry(user, from, text, msg.id, "");
+}
+
+// ---------------------------------------------------------------------
+// A finished entry that a new sale arrived on top of ("forgot to tap Save")
+// ---------------------------------------------------------------------
+// "pichli save kar do", "pehle wali bhi save karo", "woh bhi save karo", "save the previous one"
+const PREVIOUS_RE = /\b(pichli|pichhli|pichla|pichhla|pichle|pichhle|pehle wali|pehle wala|pehli wali|pahle wali|pahle wala|purani|purana|woh|wo|usse|usey|use|usko|uss|previous|last|old|earlier)\b|पिछली|पिछला|पिछले|पहले वाली|पहले वाला|पुरानी|वो|वह|उसे|उसको/iu;
+const SAVE_WORD_RE = /\b(save|sev|confirm)\b|सेव|कन्फर्म/iu;
+const DONT_RE = /\b(mat|cancel|don'?t|na karo|mat karo)\b|मत|कैंसल/iu;
+export function asksToSavePrevious(text: string): boolean {
+  return PREVIOUS_RE.test(text) && SAVE_WORD_RE.test(text) && !DONT_RE.test(text);
+}
+
+// Put a waiting entry aside (only if it is STILL waiting). Returns true if it was.
+async function parkIfWaiting(user: User, row: PendingRow, complete: boolean): Promise<boolean> {
+  const { data: rows, error } = await db(user).from("pending_entries")
+    .update({ status: "expired", extracted_json: { ...row.extracted_json, parked_at: new Date().toISOString(), parked_complete: complete } })
+    .eq("id", row.id).eq("status", "awaiting").select("id");
+  if (error) console.error(`Could not put pending ${row.id} aside:`, error);
+  return (rows?.length ?? 0) > 0;
+}
+
+// The user said "pichli save karo": the newest entry put aside in the last 30 minutes
+async function savePreviousByText(user: User, from: string, pending: PendingRow | null) {
+  const lang = langOf(user);
+  const { data: rows } = await db(user).from("pending_entries").select("id, extracted_json, created_at")
+    .eq("user_id", user.id).eq("status", "expired").order("id", { ascending: false });
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  const row = ((rows ?? []) as PendingRow[]).find((r) =>
+    r.extracted_json?.parked_at && Date.parse(r.extracted_json.parked_at) >= cutoff && !r.extracted_json.parked_cancelled);
+  if (!row) return await sendText(from, t(lang, "previousNone"), user);
+  return await resolveParked(user, from, row.id, "save", pending);
+}
+
+// Save (or keep cancelled) an entry that was put aside. Works from the buttons, a typed
+// "haan"/"cancel" right after the question, or "pichli save karo".
+async function resolveParked(user: User, from: string, rowId: number, action: string, pending: PendingRow | null) {
+  const lang = langOf(user);
+  const { data: row } = await db(user).from("pending_entries").select("id, status, extracted_json, created_at")
+    .eq("id", rowId).eq("user_id", user.id).maybeSingle();
+  if (!row) return await sendText(from, t(lang, "sorry"), user);
+  if (row.status === "confirmed") return await sendText(from, t(lang, "alreadySaved"), user);
+  const s = row.extracted_json as PendingState;
+  const old = (s.sales ?? []).map((x) => shortLine(lang, x)).join("; ");
+  const recent = !!s.parked_at && Date.now() - Date.parse(s.parked_at) < 24 * 60 * 60 * 1000;
+  if (row.status !== "expired" || !recent) return await sendText(from, t(lang, "oldButton"), user);
+  // The question has been answered: a later typed "haan" is for the current entry again
+  if (pending?.extracted_json.parked_ask === rowId) {
+    const { parked_ask: _done, ...rest } = pending.extracted_json;
+    await updateState(user, pending.id, rest as PendingState);
+  }
+  if (action === "cancel") {
+    await db(user).from("pending_entries").update({ extracted_json: { ...s, parked_cancelled: true } }).eq("id", rowId);
+    return await sendText(from, t(lang, "previousKeptCancelled"), user);
+  }
+  if (!s.parked_complete) return await sendText(from, t(lang, "previousIncomplete", { old }), user);
+  const { data: done } = await db(user).from("pending_entries").update({ status: "confirmed" })
+    .eq("id", rowId).eq("status", "expired").select("id");
+  if (!done?.length) return await sendText(from, t(lang, "alreadySaved"), user);
+  console.log(`Saved entry ${rowId} that was put aside at ${s.parked_at}`);
+  const summary = (s.sales ?? []).map((x) => saleLine(lang, x)).join("\n\n");
+  const current = pending ? (pending.extracted_json.sales ?? []).map((x) => shortLine(lang, x)).join("; ") : "";
+  return await sendText(from, paras(t(lang, "previousSaved", { summary }), current ? t(lang, "currentStillWaiting", { line: current }) : ""), user);
 }
 
 // Download the photo, get the writing copied exactly by Gemini (plus the caption, if any),
@@ -347,12 +423,19 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     return await sendText(from, paras(prefix, reply, still), user);
   }
 
-  // A real new sale: now (and only now) cancel the entry it replaces
+  // A real new sale: now (and only now) put the waiting entry aside.
+  //  - FINISHED (only waiting for Save): never lost; after the new sale the user is asked
+  //    "Pichli entry save nahi hui thi. Save karein?" [Haan, save] [Cancel]
+  //  - still at a question: cancelled, and the user is told (it can't be saved as it is)
+  let askAboutOld: { id: number; old: string } | null = null;
   if (replacing) {
-    const old = (replacing.extracted_json.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
-    const cancelled = await cancelIfWaiting(user, replacing.id);
-    console.log(`New sale while pending ${replacing.id} was waiting: ${cancelled ? "cancelled it" : "it was already finished"}`);
-    if (cancelled) prefix = paras(t(lang, "cancelledPrevious", { old }), prefix);
+    const rs = replacing.extracted_json;
+    const old = (rs.sales ?? []).map((s) => shortLine(lang, s)).join("; ");
+    const complete = !rs.question && rs.asked?.kind === "confirm" && (rs.sales ?? []).length > 0;
+    const parked = await parkIfWaiting(user, replacing, complete);
+    console.log(`New sale while pending ${replacing.id} was waiting: ${!parked ? "it was already finished" : complete ? "kept aside (finished), asking" : "cancelled (unfinished)"}`);
+    if (parked && complete) askAboutOld = { id: replacing.id, old };
+    else if (parked) prefix = paras(t(lang, "cancelledPrevious", { old }), prefix);
   }
 
   const note = others.length ? t(lang, "otherEntriesNote") : "";
@@ -360,6 +443,17 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
     entries: sales, original_text: text, replies: [], source_message_ids: [waId],
     open_numbers: unusedNumbers(text, sales, back).map((n) => ({ n, voice })),
   }, null, items, paras(prefix, note));
+
+  // The finished entry that was put aside: ask now, so it is never lost silently
+  if (askAboutOld) {
+    const fresh = await getAwaiting(user);
+    if (fresh) await updateState(user, fresh.id, { ...fresh.extracted_json, parked_ask: askAboutOld.id });
+    const body = t(lang, "previousSaveAsk", { old: askAboutOld.old });
+    await sendButtons(from, body, [
+      { id: `k:${askAboutOld.id}:0:save`, title: t(lang, "btnSavePrevious") },
+      { id: `k:${askAboutOld.id}:0:cancel`, title: t(lang, "btnCancelPrevious") },
+    ], user, lines(body, t(lang, "fbPrevious")), t(lang, "previousSaveAskShort"));
+  }
 }
 
 // The numbers still to be asked about (older waiting rows kept them only in the question)
@@ -399,7 +493,12 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
     return await replaceWithNewSale(user, from, pending, text, waId, voice);
   }
 
-  // 0. Typed "haan"/"nahi" to the bot's own yes/no questions
+  // 0. Right after "Pichli entry save karein?": a typed "haan" / "cancel" is for THAT question
+  if (state.parked_ask && (YES.has(word) || word === "cancel" || word === "कैंसल")) {
+    return await resolveParked(user, from, state.parked_ask, YES.has(word) ? "save" : "cancel", pending);
+  }
+
+  // 0b. Typed "haan"/"nahi" to the bot's own yes/no questions
   if (qk === "rate_after_qty" && YES.has(word)) return await resolveChoice(user, from, pending, "r", "rate", text, waId);
   if (qk === "full_after_partial" && YES.has(word)) return await resolveChoice(user, from, pending, "f", "yes", text, waId);
   if (qk === "full_after_partial" && NO.has(word)) return await resolveChoice(user, from, pending, "f", "no", text, waId);
@@ -582,11 +681,15 @@ function reconcile(oldE: RawEntry[], oldS: Sale[], newE: RawEntry[]): { entries:
 // Button tap / list choice. ids look like  s:<row>  e:<row>
 //   i:<row>:<sale#>:<itemId>   p:<row>:<sale#>:full|part|none   b:<row>:<sale#>:<field>
 //   n:<row>:<sale#>:quantity|rate|payment   (r, f, t: see resolveChoice)
+//   k:<row>:0:save|cancel     an entry put aside when a new sale came in (see resolveParked)
 // ---------------------------------------------------------------------
 async function handleChoice(user: User, from: string, id: string, pending: PendingRow | null) {
   const lang = langOf(user);
   const [kind, rowStr, idxStr, value] = id.split(":");
   const rowId = Number(rowStr);
+
+  // "Pichli entry save karein?" [Haan, save] [Cancel]: about an entry put aside, not the waiting one
+  if (kind === "k") return await resolveParked(user, from, rowId, value, pending);
 
   // A tap on a button from an older message: refuse politely
   if (!pending || pending.id !== rowId) {
