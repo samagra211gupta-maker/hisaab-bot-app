@@ -940,6 +940,40 @@ const scenarios: Scenario[] = [
     c.expect("'pichli sale galat thi, Verma ji wali mein 5 bottle the'", "the saved Verma ji sale is opened for changing", has(/Saved sale badal rahe hain/));
   }],
 
+  // ---------------- Due dates, lead source, ledger ----------------
+  ["DUE DATES: none said = 15 days; 'PO 45 din'; 'due by 15 Feb'", async (c) => {
+    const d = (n: number) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    c.expect("no due date said", `₹600 baaki (${d(15)}): 15 days after the sale`, has(new RegExp(`₹600 baaki \\(${d(15)}\\)`)));
+    await c.tap("✅ Save");
+    c.expect("saved", "the due has that date", () => T.receivables[0].due_date === new Date(Date.now() + 15 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    await c.say("5 bottle 1000 udhaar Gupta ji, PO 45 din");
+    c.expect("'PO 45 din'", `₹1,000 baaki (${d(45)})`, has(new RegExp(`₹1,000 baaki \\(${d(45)}\\)`)));
+    await c.tap("✅ Save");
+    await c.say("2 thermos 800 Verma ji ko, 300 mila, baaki due by 15 Feb");
+    c.expect("'due by 15 Feb'", "₹500 baaki (15 Feb)", has(/₹500 baaki \(15 Feb\)/));
+  }],
+  ["LEAD SOURCE from the message; reused for the same customer; never asked", async (c) => {
+    await c.say("Indiamart wale Shivam ko 10 bottle 2000 poora paid");
+    c.expect("'Indiamart wale Shivam ko …'", "no question about the source", (t) => /Save/.test(t) && !/source|IndiaMART kahan/i.test(t));
+    await c.tap("✅ Save");
+    c.expect("saved", "lead source indiamart", () => T.sales[0].lead_source === "indiamart");
+    await c.say("Shivam ko 5 bottle 1000 poora paid");
+    await c.tap("✅ Save");
+    c.expect("Shivam's next sale (no source said)", "the same source is reused", () => T.sales[1].lead_source === "indiamart");
+    await c.say("Gupta ji ko 3 bottle 600 poora paid");
+    await c.tap("✅ Save");
+    c.expect("a customer without a known source", "Not set (never asked, never guessed)", () => T.sales[2].lead_source == null);
+  }],
+  ["LEDGER asked in other words", async (c) => {
+    await c.say("3 bottle 600 udhaar Sharma ji");
+    await c.tap("✅ Save");
+    await c.say("Sharma ji ne 400 de diye");
+    await c.tap("✅ Save");
+    await c.say("Sharma ji ne ab tak kitna liya aur kitna dena hai, poora hisaab bhejo");
+    c.expect("ledger in other words", "Sharma ji ka khata with the sale, the payment and ₹200 due", all(has(/Sharma ji ka khata/), has(/Payment mila ₹400/), has(/Abhi baaki: ₹200/)));
+  }],
+
   // ---------------- Typed number words (step 3.4) ----------------
   ["TYPED number words", async (c) => {
     await c.say("das bottle do hazaar poora paid");

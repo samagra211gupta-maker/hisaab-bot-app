@@ -261,6 +261,44 @@ const M = {
     english: (p) => `➕ New item added: ${p.name}. (Cost later: "cost: ${p.name} 150")`,
     hindi: (p) => `➕ नया आइटम जोड़ दिया: ${p.name}। (कॉस्ट बाद में: "cost: ${p.name} 150")`,
   },
+  // ---------- Ledger, lead source, reminders, help ----------
+  ledgerText: {
+    hinglish: (p) => `📒 ${p.name} ka khata\n${p.rows}\n\nKul bikri: ${p.sold} · Mila: ${p.paid} · Abhi baaki: ${p.due}`,
+    english: (p) => `📒 ${p.name}: account\n${p.rows}\n\nTotal sold: ${p.sold} · Paid: ${p.paid} · Due now: ${p.due}`,
+    hindi: (p) => `📒 ${p.name} का खाता\n${p.rows}\n\nकुल बिक्री: ${p.sold} · मिला: ${p.paid} · अभी बाकी: ${p.due}`,
+  },
+  ledgerSale: {
+    hinglish: (p) => `${p.date} · Sale ${p.what}: ${p.total} (mila ${p.paid}) → baaki ${p.bal}`,
+    english: (p) => `${p.date} · Sale ${p.what}: ${p.total} (paid ${p.paid}) → due ${p.bal}`,
+    hindi: (p) => `${p.date} · सेल ${p.what}: ${p.total} (मिला ${p.paid}) → बाकी ${p.bal}`,
+  },
+  ledgerPayment: {
+    hinglish: (p) => `${p.date} · Payment mila ${p.amount} → baaki ${p.bal}`,
+    english: (p) => `${p.date} · Payment received ${p.amount} → due ${p.bal}`,
+    hindi: (p) => `${p.date} · पेमेंट मिला ${p.amount} → बाकी ${p.bal}`,
+  },
+  ledgerMore: { hinglish: (p) => `(…pehle ki ${p.n} entries dashboard par)`, english: (p) => `(…${p.n} earlier entries on the dashboard)`, hindi: (p) => `(…पहले की ${p.n} एंट्री डैशबोर्ड पर)` },
+  ledgerNone: { hinglish: (p) => `"${p.name}" naam ki koi sale nahi mili.`, english: (p) => `No sales found for "${p.name}".`, hindi: (p) => `"${p.name}" नाम की कोई सेल नहीं मिली।` },
+  sourceSet: { hinglish: (p) => `✅ ${p.name} ki ${p.n} sale ka source: ${p.source}`, english: (p) => `✅ Source for ${p.name}'s ${p.n} sale(s): ${p.source}`, hindi: (p) => `✅ ${p.name} की ${p.n} सेल का सोर्स: ${p.source}` },
+  sourceNoSales: { hinglish: (p) => `"${p.name}" ki koi saved sale nahi mili.`, english: (p) => `No saved sales found for "${p.name}".`, hindi: (p) => `"${p.name}" की कोई सेव सेल नहीं मिली।` },
+  sourceUnknown: { hinglish: (p) => `Source samajh nahi aaya. Inme se likhiye: ${p.list}`, english: (p) => `I couldn't read the source. Use one of: ${p.list}`, hindi: (p) => `सोर्स समझ नहीं आया। इनमें से लिखिए: ${p.list}` },
+  remindDues: {
+    hinglish: (p) => `⏰ Aaj ka baaki:\n${p.rows}\n\nPayment mil gaya ho to update karein, warna maangein.`,
+    english: (p) => `⏰ Dues today:\n${p.rows}\n\nIf the payment came, please update it; otherwise please ask for it.`,
+    hindi: (p) => `⏰ आज का बाकी:\n${p.rows}\n\nपेमेंट मिल गया हो तो अपडेट करें, वरना माँगें।`,
+  },
+  remindToday: { hinglish: (p) => `• ${p.name}: ${p.amount} (aaj dena hai)`, english: (p) => `• ${p.name}: ${p.amount} (due today)`, hindi: (p) => `• ${p.name}: ${p.amount} (आज देना है)` },
+  remindOverdue: { hinglish: (p) => `• ${p.name}: ${p.amount} (${p.date} ko dena tha, ${p.days} din upar)`, english: (p) => `• ${p.name}: ${p.amount} (due ${p.date}, ${p.days} days late)`, hindi: (p) => `• ${p.name}: ${p.amount} (${p.date} को देना था, ${p.days} दिन ऊपर)` },
+  helpOwner: {
+    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n📗 Khata: "Sharma ji ka khata"\n🧾 Kharcha: "200 chai, 500 transport"\n📊 Hisaab: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "kitne bottle bache"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 Source: "Shivam ka source IndiaMART"\n🖥 Dashboard: "dashboard"\n🌐 Bhasha: "language"',
+    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete a sale: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n📗 Account: "Sharma ji ka khata"\n🧾 Expense: "200 tea, 500 transport"\n📊 Report: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "how many bottles left"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 Source: "Shivam ka source IndiaMART"\n🖥 Dashboard: "dashboard"\n🌐 Language: "language"',
+    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं 8000 का बिल"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n📗 खाता: "शर्मा जी का खाता"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📊 हिसाब: "आज का हिसाब" (कल / इस हफ्ते / इस महीने)\n📦 स्टॉक: "कितनी बोतल बचीं"\n⚙️ सेटअप: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 सोर्स: "Shivam ka source IndiaMART"\n🖥 डैशबोर्ड: "dashboard"\n🌐 भाषा: "भाषा"',
+  },
+  helpStaff: {
+    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Aaj ki apni sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n🧾 Kharcha: "200 chai, 500 transport"\n📦 Stock: "kitne bottle bache"\n📊 Aaj ki sale: "aaj ka hisaab"\n🌐 Bhasha: "language"',
+    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete your own sale from today: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n🧾 Expense: "200 tea, 500 transport"\n📦 Stock: "how many bottles left"\n📊 Today\'s sales: "aaj ka hisaab"\n🌐 Language: "language"',
+    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 आज की अपनी सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📦 स्टॉक: "कितनी बोतल बचीं"\n📊 आज की सेल: "आज का हिसाब"\n🌐 भाषा: "भाषा"',
+  },
   // ---------- Step 5: dashboard ----------
   dashboardLink: {
     hinglish: (p) => `📊 Aapka dashboard (sirf aapke liye, 15 minute mein ek baar khulega):\n${p.link}`,

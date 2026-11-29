@@ -49,6 +49,7 @@ export function resetDb() {
   T.purchases = [];
   T.payments = [];
   T.dashboard_tokens = [];
+  T.alerts_log = [];
   T.dashboard_sessions = [];
   T.expenses = [];
   T.expense_categories = ["raw_material", "courier_transport", "rent", "salary", "electricity", "marketing", "other"].map((name) => ({ business_id: 1, name }));
@@ -59,7 +60,7 @@ export function resetDb() {
 resetDb();
 
 function builder(table: string) {
-  let op = "select", vals: any = null, single = false, maybe = false, ascending = true;
+  let op = "select", vals: any = null, single = false, maybe = false, ascending = true, lim = Infinity;
   const filters: [string, string, any][] = [];
   const b: any = {
     select: () => b,
@@ -74,6 +75,7 @@ function builder(table: string) {
     gte: (k: string, v: any) => { filters.push(["gte", k, v]); return b; },
     is: (k: string, v: any) => { filters.push(["eq", k, v]); return b; },
     lte: (k: string, v: any) => { filters.push(["lte", k, v]); return b; },
+    limit: (n: number) => { lim = n; return b; },
     single: () => { single = true; return b; },
     maybeSingle: () => { maybe = true; return b; },
     then: (res: any, rej: any) => Promise.resolve().then(() => {
@@ -100,7 +102,7 @@ function builder(table: string) {
         out = rows.filter(match);
         out.forEach((r) => Object.assign(r, structuredClone(vals)));
       } else {
-        out = rows.filter(match).sort((a, b) => (ascending ? a.id - b.id : b.id - a.id));
+        out = rows.filter(match).sort((a, b) => (ascending ? a.id - b.id : b.id - a.id)).slice(0, lim);
       }
       const data = single || maybe ? (out[0] ? structuredClone(out[0]) : null) : structuredClone(out);
       return { data, error: null };
@@ -155,7 +157,7 @@ const RPC: Record<string, (a: any) => any> = {
       const sale = { id: nextId++, business_id: b, date: s.sale_date ?? today(), item_id: s.item_id, variant_id: s.variant_id, quantity: s.quantity, unit_price: s.unit_price,
         total: s.total, amount_paid: s.amount_paid ?? 0, balance_due: s.balance_due ?? 0, due_date: s.due_date, customer_name: s.customer_name || null,
         customer_phone: s.customer_phone || null, sold_by_user_id: a.p_user_id, channel: s.channel, cost_price_at_sale: v.cost_price ?? null,
-        notes: s.notes || null, source: "whatsapp", source_message_id: a.p_source_message_id, pending_entry_id: a.p_pending_id, status: "active",
+        notes: s.notes || null, source: "whatsapp", source_message_id: a.p_source_message_id, pending_entry_id: a.p_pending_id, status: "active", lead_source: s.lead_source || null,
         created_at: new Date().toISOString() };
       T.sales.push(sale);
       T.stock_movements.push({ id: nextId++, business_id: b, item_id: s.item_id, variant_id: s.variant_id, change_qty: -s.quantity, type: "sold", user_id: a.p_user_id, sale_id: sale.id });

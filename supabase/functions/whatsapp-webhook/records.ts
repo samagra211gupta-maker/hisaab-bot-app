@@ -15,7 +15,7 @@
 
 import { forBusiness } from "./tenant.ts";
 import { sendButtons, sendList, sendText } from "./whatsapp.ts";
-import { itemForWords, type Item, matchVariant, round2, type Sale, soundKey, todayIST, type Variant } from "./extract.ts";
+import { itemForWords, type Item, leadSourceIn, matchVariant, round2, type Sale, soundKey, todayIST, type Variant } from "./extract.ts";
 import { data, type Lang, lines, type Localized, type MsgKey, rupees, saleLine, shortLine, t } from "./messages.ts";
 import type { User } from "./conversation.ts";
 
@@ -33,7 +33,10 @@ export type SaveResult = { status: "ok"; stock: Localized | "" } | { status: "al
 
 export async function saveEntry(user: User, lang: Lang, rowId: number,
   state: { sales: Sale[]; source_message_ids?: string[]; replaces_sale_id?: number | null }, items: Item[]): Promise<SaveResult> {
+  // A customer whose source is known already (from an earlier sale): this sale gets the same
+  const known = await knownSources(user, state.sales.filter((s) => !s.lead_source && s.customer_name).map((s) => s.customer_name!));
   const payload = state.sales.map((s) => ({
+    lead_source: s.lead_source ?? (s.customer_name ? known.get(customerKey(s.customer_name)) ?? null : null),
     item_id: s.item_id, variant_id: s.variant_id, quantity: s.quantity, unit_price: s.unit_price, total: s.total,
     amount_paid: s.amount_paid ?? 0, balance_due: s.balance_due ?? 0, due_date: s.due_date, sale_date: s.sale_date,
     customer_name: s.customer_name, customer_phone: s.customer_phone, channel: s.channel, notes: s.notes,
@@ -79,6 +82,38 @@ export async function saveEntry(user: User, lang: Lang, rowId: number,
   }
   return { status: "ok", stock };
 }
+
+// The latest known lead source per customer (by name key: Sharma ji = Sharmaji)
+async function knownSources(user: User, names: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!names.length) return out;
+  const { data: rows } = await db(user).from("sales").select("id, customer_name, lead_source, status").eq("status", "active").order("id", { ascending: false });
+  const want = new Set(names.map(customerKey));
+  for (const r of rows ?? []) {
+    const k = customerKey(r.customer_name ?? "");
+    if (r.lead_source && want.has(k) && !out.has(k)) out.set(k, r.lead_source);
+  }
+  return out;
+}
+
+// Owner: "Shivam ka source IndiaMART" -> that customer's sales get that source (and new ones too)
+const SOURCE_SET_RE = /^\s*(.+?)\s+(?:ka|ki|ke|का|की|के)\s+(?:source|lead source|सोर्स)\s*(?:hai|है|:|=|-)?\s*(.+?)\s*(?:hai|है)?\s*$/iu;
+export const isSourceSetting = (text: string) => SOURCE_SET_RE.test(text);
+export async function setCustomerSource(user: User, lang: Lang, from: string, text: string) {
+  if (!isOwner(user)) return await sendText(from, t(lang, "ownerOnly"), user);
+  const m = text.match(SOURCE_SET_RE)!;
+  const source = leadSourceIn(m[2], null) ?? (/^(other|any|baaki|अन्य)$/i.test(m[2].trim()) ? "other" : null);
+  if (!source) return await sendText(from, t(lang, "sourceUnknown", { list: data(SOURCE_LABELS.join(", ")) }), user);
+  const key = customerKey(m[1]);
+  const { data: rows } = await db(user).from("sales").select("id, customer_name, status").eq("status", "active");
+  const ids = (rows ?? []).filter((r: { customer_name: string | null }) => r.customer_name && customerKey(r.customer_name) === key).map((r: { id: number }) => r.id);
+  if (!ids.length) return await sendText(from, t(lang, "sourceNoSales", { name: data(m[1].trim()) }), user);
+  const { error } = await db(user).from("sales").update({ lead_source: source }).in("id", ids);
+  if (error) { console.error("lead source update failed:", error); return await sendText(from, t(lang, "sorry"), user); }
+  return await sendText(from, t(lang, "sourceSet", { name: data(m[1].trim()), n: ids.length, source: data(sourceLabel(source)) }), user);
+}
+export const SOURCE_LABELS = ["IndiaMART", "JustDial", "BNI", "IEA", "Walk-in", "Google", "Referral", "Repeat", "Other"];
+export const sourceLabel = (k: string | null) => k ? SOURCE_LABELS[["indiamart", "justdial", "bni", "iea", "walkin", "google", "referral", "repeat", "other"].indexOf(k)] ?? k : "Not set";
 
 // Send a message to every active owner of the business (except the sender), in their language
 async function tellOwners(user: User, text: (lang: Lang) => Localized) {

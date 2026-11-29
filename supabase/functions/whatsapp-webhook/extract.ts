@@ -54,6 +54,7 @@ export interface RawEntry {
   paid_for_total?: number | null; // the total the user's payment info was given for
   advance?: boolean;              // "advance"/"token"/"booking amount": the paid amount is a PART payment
   customer_checked?: string;      // Stage 4: this customer name was checked against existing customers
+  lead_source?: string | null;    // where the customer came from, ONLY if the message names it (checked in code)
   full_word_conflict?: boolean;   // "poora" AND an amount in the same message: asked if the amount < total
   due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
   due_day?: number | null;       // the day number as said ("30 tarikh" -> 30)
@@ -73,6 +74,7 @@ export interface Sale {
   item_id: number | null;
   item_name: string | null;      // shown name: "Bottle 500ml" when the item has several variants
   variant_id: number | null;
+  lead_source?: string | null;   // where the customer came from (only if said / set by the owner)
   quantity: number | null;
   unit_price: number | null;
   total: number | null;
@@ -110,10 +112,23 @@ export interface Question {
   variantOptions?: Variant[]; // for kind "variant": the variants to choose from (in order)
 }
 
+// Where a customer came from. Kept only if the message itself names it (never asked, never guessed).
+export const LEAD_SOURCES = ["indiamart", "justdial", "bni", "iea", "walkin", "google", "referral", "repeat", "other"] as const;
+const SOURCE_WORDS: Record<string, RegExp> = {
+  indiamart: /india\s*-?\s*mart|इंडिया\s*मार्ट/iu, justdial: /just\s*-?\s*dial|जस्ट\s*डायल/iu, bni: /\bbni\b|बीएनआई/iu, iea: /\biea\b/iu,
+  walkin: /walk\s*-?\s*in|dukan pe aaye|shop pe aaye|वॉक\s*इन/iu, google: /google|गूगल/iu,
+  referral: /referr?al|refer(?:ence|red)?\b|reference se|ke through|रेफरेंस/iu, repeat: /repeat|purana customer|purane customer|regular customer|दोबारा आए/iu,
+  other: /\bsource\b/iu,
+};
+export function leadSourceIn(text: string, suggested: string | null | undefined): string | null {
+  if (suggested && SOURCE_WORDS[suggested]?.test(text)) return suggested;
+  return Object.entries(SOURCE_WORDS).find(([k, re]) => k !== "other" && re.test(text))?.[0] ?? null;
+}
+
 // ---------- The JSON shape Gemini must answer in ----------
 const nullableString = (description?: string) => ({ type: "STRING", nullable: true, ...(description ? { description } : {}) });
 const ENTRY_FIELDS = [
-  "entry_type", "item_words", "item_candidates", "variant_words", "expense_category", "quantity", "unit_price", "total", "amount_paid",
+  "entry_type", "item_words", "item_candidates", "variant_words", "expense_category", "lead_source", "quantity", "unit_price", "total", "amount_paid",
   "fully_paid", "balance", "due_day", "due_month", "due_in_days", "due_date", "sale_day", "sale_month", "customer_name", "customer_phone", "channel", "notes",
 ];
 // Built per call so item_candidates can only contain names from our item list
@@ -129,7 +144,7 @@ export type Intent = typeof INTENTS[number];
 // for question: what is asked about
 export interface Target {
   customer_words: string | null; item_words: string | null; variant_words: string | null;
-  quantity: number | null; amount: number | null; question_kind: "stock" | "dues" | "report" | "other" | null;
+  quantity: number | null; amount: number | null; question_kind: "stock" | "dues" | "report" | "ledger" | "other" | null;
   period: "today" | "yesterday" | "week" | "month" | null; // question_kind "report": which days
 }
 const TARGET_SCHEMA = {
@@ -141,7 +156,7 @@ const TARGET_SCHEMA = {
     variant_words: nullableString("Size/design words as written, else null"),
     quantity: { type: "INTEGER", nullable: true, description: "Quantity of THAT sale, only if stated" },
     amount: { type: "NUMBER", nullable: true, description: "An amount of THAT sale (total, paid or due), only if stated" },
-    question_kind: { type: "STRING", nullable: true, enum: ["stock", "dues", "report", "other"],
+    question_kind: { type: "STRING", nullable: true, enum: ["stock", "dues", "report", "ledger", "other"],
       description: "question: 'stock' = how many left; 'dues' = who owes how much / pending dues list; 'report' = the day's/week's account (sales, collection, expenses: 'aaj ka hisaab'); else 'other'" },
     period: { type: "STRING", nullable: true, enum: ["today", "yesterday", "week", "month"], description: "report: aaj=today, kal (past)=yesterday, is hafte=week, is mahine=month" },
   },
@@ -204,6 +219,7 @@ const entrySchema = (items: Item[]) => ({
       items: items.length ? { type: "STRING", enum: items.map((i) => i.name) } : { type: "STRING" },
     },
     variant_words: nullableString("Size/design words for the item exactly as written ('500 ml', 'red'), else null"),
+    lead_source: { type: "STRING", nullable: true, enum: [...LEAD_SOURCES], description: "sale only: where the customer came from, ONLY if the message says it (IndiaMART, JustDial, BNI, IEA, walk-in, Google, referral, repeat customer); else null" },
     expense_category: nullableString("expense only: raw_material, courier_transport, rent, salary, electricity, marketing, other, or a short new category word"),
     quantity: { type: "INTEGER", nullable: true },
     unit_price: { type: "NUMBER", nullable: true, description: "Rupees per unit, only if stated" },
@@ -274,7 +290,9 @@ intent (what the sender WANTS, one per message):
   other (chai, food, cleaning, repairs...) or a short new word if none fits (e.g. "packing").
 - question: asking for information ("kitne bottle bache", "aaj ki sale kitni", "profit kitna"). target.question_kind:
   "stock" = how many are left; "dues" = who owes what ("kaun kitna dena hai", "baaki list"); "report" = an account
-  of a period ("aaj ka hisaab", "kal ka hisaab", "is hafte ka hisaab") with target.period; otherwise "other".
+  of a period ("aaj ka hisaab", "kal ka hisaab", "is hafte ka hisaab") with target.period; "ledger" = ONE customer's
+  history ("Shivam bhaiya ka hisaab", "Sharma ji ka khata", "Gupta ji ne ab tak kitna liya") with target.customer_words;
+  otherwise "other".
 - payment_received: target.customer_words = who paid, target.amount = how much (only as said).
 - setup: adding or changing items, variants, prices or users in plain words ("pen ka cost 13 hai").
 - other: greetings, chit-chat, or truly unclear.
@@ -315,6 +333,9 @@ Rules:
 - sale_day / sale_month: ONLY if a date is written for when the sale happened (e.g. a register line
   "28/11 10 bottle ..." -> 28 and 11). Otherwise null (the sale is today).
 - customer_name exactly as said, keep "ji" ("Sharma ji").
+- lead_source: ONLY if the message says where the customer came from ("Indiamart wale Shivam ko…" -> indiamart,
+  JustDial, BNI, IEA, walk-in, Google, referral/reference, repeat/purana customer); otherwise null. Never guess.
+- "PO 45 din" / "45 din mein dega" / "payment 30 days" = due_in_days.
 - channel = "walk_in" only if the message explicitly says a walk-in / shop customer; otherwise null.
 - notes = only details that no other field captures (design, colour, print text), else null.
   Never put payment, price, quantity, customer or due-date words in notes ("poora payment", "cash",
@@ -641,6 +662,7 @@ export function isNumberUsed(g: { raw: string; values: number[] }, entries: RawE
       const [y, m, d] = e.due_date.split("-").map(Number);
       [y, m, d].forEach((v) => Number.isFinite(v) && used.add(v));
     }
+    if (e.due_in_days != null) used.add(e.due_in_days); // "PO 45 din": the 45 is the due
     // A number that only sits in a NOTE ("300 discount") does not count as used: it may change
     // the money (₹500 baaki vs ₹200), so it is asked about. Names and phone numbers do count.
     // ...and a size in the variant ("500 ml") is used by the variant, not an unexplained number
@@ -785,7 +807,16 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
     if (c.sale_day != null && !dates.some((d) => d.day === c.sale_day && (c.sale_month == null || d.month === c.sale_month))) {
       c.sale_day = null; c.sale_month = null;
     }
-    return resolveSaleDate(resolveDueDate(c, todayIST().date), todayIST().date);
+    c.lead_source = c.entry_type === "sale" ? leadSourceIn(text, c.lead_source) : null;
+    // "PO 45 din" / "45 days credit" / "30 din mein dega": a due in N days (if the AI left it out)
+    if (c.due_in_days == null && c.due_day == null && !c.due_date) {
+      const m = wordsToDigits(text).text.match(/(?:\b(?:po|p\.o\.?|credit|payment|udhaar|udhar)\s*:?\s*)(\d{1,3})\s*(?:din|days?|दिन)\b|\b(\d{1,3})\s*(?:din|days?|दिन)\s*(?:ka|ke|ki)?\s*(?:credit|po|udhaar|udhar|mein|me|में|baad|tak|bad)\b/iu);
+      const n = m ? Number(m[1] ?? m[2]) : NaN;
+      if (n >= 1 && n <= 365) c.due_in_days = n;
+    }
+    // The sale date first: "PO 45 din" / "15 tarikh tak" count from the day of the sale
+    const dated = resolveSaleDate(c, todayIST().date);
+    return resolveDueDate(dated, dated.sale_date ?? todayIST().date);
   });
 }
 
@@ -841,7 +872,9 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
     if (c.variant_id == null && o.variant_id != null && (c.item_words ?? "") === (o.item_words ?? "")) c.variant_id = o.variant_id;
     // A changed due day must be a number said in this reply
     if (c.due_day != null && c.due_day !== o.due_day && !nums.has(c.due_day as number)) c.due_day = o.due_day ?? null;
-    return resolveSaleDate(resolveDueDate(c as unknown as RawEntry, todayIST().date), todayIST().date);
+    if (o.lead_source && !c.lead_source) c.lead_source = o.lead_source;
+    const dated = resolveSaleDate(c as unknown as RawEntry, todayIST().date);
+    return resolveDueDate(dated, dated.sale_date ?? todayIST().date);
   });
 }
 
@@ -975,12 +1008,14 @@ export function checkSale(raw: RawEntry, items: Item[], defaultChannel: string, 
     item_id: item?.id ?? null,
     item_name: item ? (variants.length > 1 && variant ? `${item.name} ${variant.name}` : item.name) : raw.item_words,
     variant_id: variant?.id ?? null,
+    lead_source: raw.lead_source ?? null,
     quantity: qty,
     unit_price: unit,
     total,
     amount_paid: paid,
     balance_due: balance,
-    due_date: balance && balance > 0 ? raw.due_date : null,
+    // No due date said: 15 days after the sale
+    due_date: balance && balance > 0 ? (raw.due_date ?? addDaysIso(raw.sale_date ?? todayIST().date, DEFAULT_DUE_DAYS)) : null,
     sale_date: raw.sale_date ?? null,
     customer_name: raw.customer_name,
     customer_phone: raw.customer_phone,
@@ -1140,6 +1175,9 @@ function similarItems(name: string, items: Item[]): Item[] {
 }
 
 // (Sale summaries, money and date formatting live in messages.ts)
+
+export const DEFAULT_DUE_DAYS = 15;
+export const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;

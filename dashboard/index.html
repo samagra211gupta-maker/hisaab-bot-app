@@ -41,6 +41,14 @@
   #login { max-width:420px; margin:12vh auto; text-align:center; } #login .panel { padding:28px; }
   .hidden { display:none !important; }
   footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; }
+  .alert { border-color:#f3c7c7; background:#fffafa; } .alert h2 { color: var(--bad); }
+  .note { color:var(--muted); font-size:12.5px; margin:-4px 0 8px; }
+  a.cust { color: var(--brand); text-decoration:none; cursor:pointer; border-bottom:1px dotted var(--brand); }
+  tr.notset td { color: var(--muted); font-style: italic; }
+  .modal { position:fixed; inset:0; background:rgba(15,20,30,.45); display:flex; align-items:flex-start; justify-content:center; padding:5vh 12px; z-index:20; }
+  .modal .panel { width:min(720px, 100%); max-height:88vh; overflow:auto; }
+  .modal .close { float:right; border:0; background:none; font-size:22px; cursor:pointer; color:var(--muted); }
+  .sum { display:flex; gap:18px; flex-wrap:wrap; margin:6px 0 12px; } .sum div { font-size:13px; color:var(--muted); } .sum b { display:block; font-size:18px; color:var(--ink); }
 </style>
 </head>
 <body>
@@ -62,6 +70,8 @@
   </div>
 </header>
 <main>
+  <div class="panel alert hidden" id="pDueNow" style="margin-bottom:16px"><h2>⏰ Due today / Overdue</h2>
+    <p class="note">Payment mil gaya ho to update karein, warna maangein.</p><div class="scroll"><table id="tDueNow"></table></div></div>
   <div class="cards">
     <div class="card"><div class="k">Sales</div><div class="v" id="cSales">–</div><div class="s" id="cSalesN"></div></div>
     <div class="card"><div class="k">Collected</div><div class="v" id="cColl">–</div><div class="s">sales paid + dues received</div></div>
@@ -81,10 +91,20 @@
   </div>
   <div class="panel" style="margin-bottom:16px"><h2>Recent sales</h2><div class="scroll"><table id="tSales"></table></div></div>
   <div class="grid2">
+    <div class="panel"><h2>Top customers</h2><div class="scroll"><table id="tTopCust"></table></div></div>
+    <div class="panel"><h2>Profit by item</h2><div class="scroll"><table id="tProfit"></table></div></div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h2>Sales by lead source</h2><div class="chart"><canvas id="chSrc"></canvas></div></div>
+    <div class="panel"><h2>Lead sources</h2><div class="scroll"><table id="tSrc"></table></div></div>
+  </div>
+  <div class="grid2">
     <div class="panel"><h2>Dues by customer <span class="muted" style="font-weight:400">(oldest first)</span></h2><div class="scroll"><table id="tDues"></table></div></div>
     <div class="panel"><h2>Recent purchases</h2><div class="scroll"><table id="tPur"></table></div></div>
   </div>
 </main>
+<div class="modal hidden" id="ledger"><div class="panel"><button class="close" id="ledgerClose" aria-label="Close">×</button>
+  <h2 id="lgName">Customer</h2><div class="sum" id="lgSum"></div><div class="scroll"><table id="tLedger"></table></div></div></div>
 <footer>Data from the WhatsApp assistant · read-only · <span id="updated"></span></footer>
 </div>
 
@@ -142,11 +162,31 @@ async function load() {
   const stockRows = d.stock.map((x) => ({ cls: x.low ? "low" : "", cells: [esc(x.item) + (x.low ? '<span class="tag">low</span>' : ""), x.set ? x.stock : '<span class="muted">not set</span>', x.cost == null ? '<span class="muted">–</span>' : inr(x.cost), x.value == null ? '<span class="muted">–</span>' : inr(x.value)] }));
   if (d.stock.length) stockRows.push({ cls: "total", cells: ["<b>Total</b>", `<b>${d.stock.reduce((a, x) => a + (x.set ? x.stock : 0), 0)}</b>`, "", `<b>${inr(c.stockValue)}</b>`] });
   table("tStock", ["Item", "Stock", "Cost", "Value"], stockRows, [1, 2, 3]);
-  table("tSales", ["Date", "Item", "Qty", "Total", "Paid", "Due", "Customer", "By"], d.recentSales.map((x) => ({ cells: [dFmt(x.date), esc(x.item), x.qty, inr(x.total), inr(x.paid), x.due > 0 ? `<span class="bad">${inr(x.due)}</span>` : "–", esc(x.customer ?? ""), esc(x.by)] })), [2, 3, 4, 5], "No sales in this period");
-  table("tDues", ["Customer", "Due", "Since", "Pay by"], d.dues.map((x) => ({ cells: [esc(x.customer), `<b>${inr(x.due)}</b>`, dFmt(x.oldest.slice(0, 10)), x.nextDue ? dFmt(x.nextDue) : "–"] })), [1], "Nobody owes anything 👍");
+  table("tSales", ["Date", "Item", "Qty", "Total", "Paid so far", "Due now", "Customer", "By"], d.recentSales.map((x) => ({ cells: [dFmt(x.date), esc(x.item), x.qty, inr(x.total), inr(x.paid), x.due > 0 ? `<span class="bad">${inr(x.due)}</span>` : "–", cust(x.customer), esc(x.by)] })), [2, 3, 4, 5], "No sales in this period");
+  table("tDues", ["Customer", "Due", "Since", "Pay by"], d.dues.map((x) => ({ cells: [cust(x.customer), `<b>${inr(x.due)}</b>`, dFmt(x.oldest.slice(0, 10)), x.nextDue ? dFmt(x.nextDue) : "–"] })), [1], "Nobody owes anything 👍");
+  $("pDueNow").classList.toggle("hidden", !d.dueNow.length);
+  table("tDueNow", ["Customer", "Amount", "Due date", "Status"], d.dueNow.map((x) => ({ cells: [cust(x.customer), `<b>${inr(x.amount)}</b>`, dFmt(x.dueDate), x.daysOverdue > 0 ? `<span class="bad">${x.daysOverdue} day${x.daysOverdue === 1 ? "" : "s"} overdue</span>` : "due today"] })), [1]);
+  table("tTopCust", ["Customer", "Sales", "Orders", "Due now"], d.topCustomers.map((x) => ({ cells: [cust(x.customer), inr(x.sales), x.count, x.due > 0 ? `<span class="bad">${inr(x.due)}</span>` : "–"] })), [1, 2, 3], "No customer names in this period");
+  table("tProfit", ["Item", "Qty", "Sales", "Cost", "Profit", "Margin"], d.profitByItem.map((x) => ({ cells: [esc(x.item), x.qty, inr(x.sales), x.profit == null ? '<span class="muted">–</span>' : inr(x.cost), x.profit == null ? '<span class="muted">no cost</span>' : `<b class="${x.profit >= 0 ? "good" : "bad"}">${inr(x.profit)}</b>`, x.margin == null ? "–" : x.margin + "%"] })), [1, 2, 3, 4, 5], "No sales in this period");
+  table("tSrc", ["Source", "Sales", "Profit", "Customers"], d.sources.map((x) => ({ cls: x.notSet ? "notset" : "", cells: [esc(x.source), inr(x.sales), x.profit == null ? "–" : inr(x.profit), x.customers] })), [1, 2, 3], "No sales in this period");
+  chart("chSrc", "bar", d.sources.map((x) => x.source), d.sources.map((x) => x.sales), { label: "₹", colors: d.sources.map((x, i) => x.notSet ? "#c4c9d2" : ["#1f6feb", "#2da44e", "#bf8700", "#cf222e", "#8250df", "#0a7ea4", "#bc4c00"][i % 7]) });
   table("tPur", ["Date", "Supplier", "Total"], d.purchases.map((x) => ({ cells: [dFmt(x.date), esc(x.supplier ?? "–"), inr(x.total)] })), [2], "No purchases yet");
   $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
+
+function cust(name) { return name ? `<a class="cust" data-c="${esc(name)}">${esc(name)}</a>` : ""; }
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("a.cust"); if (!a) return;
+  const r = await fetch(`${API}/customer?name=${encodeURIComponent(a.dataset.c)}`, { headers: { Authorization: "Bearer " + localStorage.getItem("dash_session") } });
+  if (!r.ok) return;
+  const l = await r.json();
+  $("lgName").textContent = `${l.name} · ${l.sourceLabel}`;
+  $("lgSum").innerHTML = `<div>Total sold<b>${inr(l.sold)}</b></div><div>Total paid<b>${inr(l.paid)}</b></div><div>Due now<b class="${l.due > 0 ? "bad" : "good"}">${inr(l.due)}</b></div><div>Sales<b>${l.sales}</b></div>`;
+  table("tLedger", ["Date", "Entry", "Sale", "Paid", "Balance"], l.lines.map((x) => ({ cells: [dFmt(x.date), x.kind === "sale" ? "Sale · " + esc(x.text) : "Payment received", x.debit ? inr(x.debit) : "–", x.credit ? inr(x.credit) : "–", `<b>${inr(x.balance)}</b>`] })), [2, 3, 4]);
+  $("ledger").classList.remove("hidden");
+});
+$("ledgerClose").onclick = () => $("ledger").classList.add("hidden");
+$("ledger").onclick = (e) => { if (e.target.id === "ledger") $("ledger").classList.add("hidden"); };
 
 function table(id, head, rows, numCols = [], empty = "–") {
   const th = head.map((h, i) => `<th class="${numCols.includes(i) ? "num" : ""}">${h}</th>`).join("");
@@ -158,7 +198,7 @@ function chart(id, type, labels, data, o = {}) {
   charts[id]?.destroy();
   const palette = ["#1f6feb", "#2da44e", "#bf8700", "#cf222e", "#8250df", "#0a7ea4", "#bc4c00", "#57606a"];
   charts[id] = new Chart($(id), {
-    type, data: { labels, datasets: [{ label: o.label ?? "₹", data, borderColor: "#1f6feb", backgroundColor: type === "line" ? "rgba(31,111,235,.12)" : palette, fill: o.fill, tension: o.tension, borderWidth: type === "doughnut" ? 0 : 2, pointRadius: 2 }] },
+    type, data: { labels, datasets: [{ label: o.label ?? "₹", data, borderColor: o.colors ?? "#1f6feb", backgroundColor: type === "line" ? "rgba(31,111,235,.12)" : (o.colors ?? palette), fill: o.fill, tension: o.tension, borderWidth: type === "doughnut" ? 0 : 2, pointRadius: 2 }] },
     options: { maintainAspectRatio: false, indexAxis: o.indexAxis ?? "x", plugins: { legend: { display: type === "doughnut", position: "bottom" } },
       scales: type === "doughnut" ? {} : { y: { beginAtZero: true, grid: { color: "#eef0f4" } }, x: { grid: { display: false } } } },
   });

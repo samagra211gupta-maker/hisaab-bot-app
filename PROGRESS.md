@@ -339,3 +339,15 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 
 **Leftovers**
 - An old Meta access token was pasted into the verify-token box on 25 Nov and appears in the Supabase request logs. It is not the bot's token, and it has probably expired, but it is worth revoking if it was a permanent one.
+
+## Ledger + reminders + lead source + help (29 Nov 2026)
+
+- **Customer khata:** WhatsApp "Shivam ka khata" / "Shivam bhaiya ka hisaab" (owners only): every sale and payment with a running balance, total sold / paid / due now. Dashboard: click any customer name (dues, sales, top customers, due-now) for the same history. Name matching groups Sharma ji / Sharmaji / शर्मा जी.
+- **Bug fixed:** Recent sales now shows "Paid so far" and "Due now" (after later payments), not the due at sale time.
+- **Due dates:** "due by 15 Feb", "15 tarikh tak", "PO 45 din" (sale date + 45). Nothing said = sale date + 15 days.
+- **Due today / Overdue:** red section at the top of the dashboard with the note "Payment mil gaya ho to update karein, warna maangein."
+- **Owner messages (pg_cron → `scheduler` function):** 9:30 AM IST dues due today / overdue (only if any); 9:00 PM IST "aaj ka hisaab". Sent only if the owner wrote within 24 hours (WhatsApp rule); otherwise saved in alerts_log and sent just before the bot's next reply to that owner (latest of each kind only). Never to customers or staff.
+- **Lead source:** IndiaMART, JustDial, BNI, IEA, Walk-in, Google, Referral, Repeat, Other. Taken only if the message names it; never asked. A customer's known source is reused on their next sales. Owner: "Shivam ka source IndiaMART". Dashboard: chart + table with "Not set" (grey, last).
+- **help / madad:** owner and staff lists with one example each, in the user's language.
+- **Dashboard:** Top customers, Profit by item (sales, cost, profit, margin %). Dashboard is owner-only.
+- DB: migration 010 (sales.lead_source, alerts_log.body/delivered_at, save_sale stores lead_source), 011 (pg_cron + pg_net jobs). Secret CRON_SECRET (function) = Vault 'cron_secret'.

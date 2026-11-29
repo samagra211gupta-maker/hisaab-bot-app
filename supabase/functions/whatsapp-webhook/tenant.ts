@@ -101,3 +101,9 @@ export async function businessName(businessId: number): Promise<string> {
   const { data: b } = await supabase.from("businesses").select("name").eq("id", businessId).maybeSingle();
   return b?.name ?? "";
 }
+
+// All active businesses (for the scheduled owner messages)
+export async function activeBusinessIds(): Promise<number[]> {
+  const { data } = await supabase.from("businesses").select("id").eq("active", true);
+  return (data ?? []).map((b: { id: number }) => b.id);
+}

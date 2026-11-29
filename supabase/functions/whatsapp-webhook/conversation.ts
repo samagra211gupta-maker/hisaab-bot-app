@@ -24,8 +24,9 @@ import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
+import { deliverWaiting, ledgerRequest, sendLedger } from "./ledger.ts";
 import {
-  addItem, askDeleteSale, findSales, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
+  addItem, askDeleteSale, findSales, isSourceSetting, setCustomerSource, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
@@ -198,6 +199,8 @@ async function lockUser(user: User): Promise<string | null> {
 // deno-lint-ignore no-explicit-any
 async function handleMessageNow(user: User, from: string, msg: any): Promise<unknown> {
   const lang = langOf(user);
+  // An owner message that couldn't be sent earlier (WhatsApp's 24-hour rule) goes out now, with this reply
+  if (user.role === "owner" && user.language_chosen) await deliverWaiting(user, from);
   const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
   const text: string = (msg.text?.body ?? "").trim();
   const word = normalize(text);
@@ -248,6 +251,16 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   if (msg.type !== "text" || !text) {
     return await sendText(from, t(lang, "mediaOther", { ex: t(lang, "example") }), user);
   }
+
+  // "help" / "madad": what the bot can do, with one example each (owner / staff lists)
+  if (/^(help|madad|madat|मदद|हेल्प|commands|kya kya kar sakte ho|kya kar sakte ho)$/iu.test(word)) {
+    return await sendText(from, t(lang, user.role === "owner" ? "helpOwner" : "helpStaff"), user);
+  }
+  // "Shivam bhaiya ka hisaab" / "Shivam ka khata": that customer's full history (owners only)
+  const ledgerName = ledgerRequest(text);
+  if (ledgerName) return await sendLedger(user, lang, from, ledgerName);
+  // "Shivam ka source IndiaMART" (owner): where that customer came from
+  if (isSourceSetting(text)) return await setCustomerSource(user, lang, from, text);
 
   // "dashboard": a one-time login link for the owner's web dashboard (15 minutes, one use)
   if (/^(dashboard|dashbord|dashboard link|dashboard bhejo|dashboard kholo|डैशबोर्ड)$/iu.test(word)) {
@@ -555,6 +568,10 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   // "aaj ka hisaab" / "kal ka" / "is hafte ka" / "is mahine ka": the report (staff: sales + stock only)
   if (intent === "question" && target.question_kind === "report") {
     return await sendText(from, paras(prefix, await reportText(user, lang, target.period ?? "today"), still), user);
+  }
+  if (intent === "question" && target.question_kind === "ledger" && target.customer_words) {
+    if (prefix || still) await sendText(from, paras(prefix, still), user);
+    return await sendLedger(user, lang, from, target.customer_words);
   }
   if (intent === "question" && target.question_kind === "dues") {
     return await sendText(from, paras(prefix, await duesList(user, lang), still), user);
