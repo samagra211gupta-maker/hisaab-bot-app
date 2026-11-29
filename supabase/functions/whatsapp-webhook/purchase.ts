@@ -14,6 +14,7 @@
 // Buttons: g:<row>:<line>:item:<itemId> | pick | new | skip | var:<variantId> | save | cancel
 // =====================================================================
 
+import { maybeNudge } from "./insights.ts";
 import { forBusiness } from "./tenant.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import { type BillInfo, type Item, matchItem, matchVariant, numbersIn, type RawEntry, resolveSaleDate, round2, todayIST } from "./extract.ts";
@@ -208,7 +209,9 @@ async function savePurchase(user: User, lang: Lang, from: string, row: Row, item
   const after = new Map<number, number>();
   for (const r of res.lines ?? []) after.set(r.variant_id, r.stock_after);
   const list = ok.map((l) => `+${l.quantity} ${nameOf(items, l)} → ${after.get(l.variant_id!)}`).join("\n");
-  return await sendText(from, t(lang, "purchaseSaved", { list: data(list) }), user);
+  await sendText(from, t(lang, "purchaseSaved", { list: data(list) }), user);
+  await maybeNudge(user, lang, from);
+  return;
 }
 
 export const isPurchaseRow = (r: { entry_type?: string }) => r.entry_type === "purchase";

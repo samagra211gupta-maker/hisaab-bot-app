@@ -160,3 +160,34 @@ function parsePhrase(tokens: string[]): number | null {
   if (!any) return null;
   return Math.round((total + cur) * 100) / 100;
 }
+
+// Indian quantity words, read by CODE (never guessed by the AI), applied to the message before it is
+// understood (the original stays in messages_log), so the result counts as a number the person said:
+//   "1 दर्जन मग" -> "12 मग", "aadha dozen" -> 6, "2 jodi" -> 4, "1 gross" -> 144, "do sau" -> 200
+const UNIT_WORDS: [RegExp, number][] = [
+  [/^(?:dozens?|dozan|dazan|darjan|darjen|darzan|दर्जन|डज़न|डजन|दरजन)$/iu, 12],
+  [/^(?:jodi|jodiyan|joda|pair|pairs|जोड़ी|जोडी|जोड़ा)$/iu, 2],
+  [/^(?:gross|ग्रोस|ग्रॉस)$/iu, 144],
+  [/^(?:sau|सौ)$/iu, 100],
+];
+const COUNT_WORDS: Record<string, number> = {
+  ek: 1, एक: 1, do: 2, दो: 2, teen: 3, तीन: 3, char: 4, chaar: 4, चार: 4, paanch: 5, panch: 5, पांच: 5, पाँच: 5,
+  chhe: 6, che: 6, छह: 6, saat: 7, सात: 7, aath: 8, आठ: 8, nau: 9, नौ: 9, das: 10, दस: 10,
+  aadha: 0.5, aadhi: 0.5, adha: 0.5, half: 0.5, आधा: 0.5, आधी: 0.5, dedh: 1.5, derh: 1.5, डेढ़: 1.5, डेढ: 1.5, dhai: 2.5, dhaai: 2.5, ढाई: 2.5,
+};
+const UNIT_ALT = "dozens?|dozan|dazan|darjan|darjen|darzan|दर्जन|डज़न|डजन|दरजन|jodi|jodiyan|joda|pairs?|जोड़ी|जोडी|जोड़ा|gross|ग्रोस|ग्रॉस|sau|सौ";
+export function expandUnits(input: string): string {
+  const text = input.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  if (!new RegExp(`(?:${UNIT_ALT})`, "iu").test(text)) return input;
+  const words = Object.keys(COUNT_WORDS).join("|");
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:(\\d+(?:\\.\\d+)?|${words})\\s*)?(${UNIT_ALT})(?![\\p{L}\\p{N}])`, "giu");
+  return text.replace(re, (m, n: string | undefined, unit: string) => {
+    const size = UNIT_WORDS.find(([r]) => r.test(unit))![1];
+    // A bare "sau" / "pair" with no count: only "sau" and the dozen/jodi/gross words mean one unit
+    const k = n == null ? 1 : /^\d/.test(n) ? Number(n) : COUNT_WORDS[n.toLowerCase()] ?? 1;
+    // "100 sau" makes no sense: leave numbers before "sau" that are already large alone
+    if (size === 100 && n != null && /^\d/.test(n) && Number(n) >= 100) return m;
+    return String(Math.round(k * size));
+  });
+}
+export const expandDozens = expandUnits;

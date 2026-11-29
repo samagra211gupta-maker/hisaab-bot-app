@@ -303,14 +303,109 @@ const M = {
   remindToday: { hinglish: (p) => `• ${p.name}: ${p.amount} (aaj dena hai)`, english: (p) => `• ${p.name}: ${p.amount} (due today)`, hindi: (p) => `• ${p.name}: ${p.amount} (आज देना है)` },
   remindOverdue: { hinglish: (p) => `• ${p.name}: ${p.amount} (${p.date} ko dena tha, ${p.days} din upar)`, english: (p) => `• ${p.name}: ${p.amount} (due ${p.date}, ${p.days} days late)`, hindi: (p) => `• ${p.name}: ${p.amount} (${p.date} को देना था, ${p.days} दिन ऊपर)` },
   helpOwner: {
-    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n📗 Khata: "Sharma ji ka khata"\n🧾 Kharcha: "200 chai, 500 transport"\n📊 Hisaab: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "kitne bottle bache"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 Source: "Shivam ka source IndiaMART"\n🖥 Dashboard: "dashboard"\n🌐 Bhasha: "language"',
-    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete a sale: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n📗 Account: "Sharma ji ka khata"\n🧾 Expense: "200 tea, 500 transport"\n📊 Report: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "how many bottles left"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 Source: "Shivam ka source IndiaMART"\n🖥 Dashboard: "dashboard"\n🌐 Language: "language"',
-    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं 8000 का बिल"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n📗 खाता: "शर्मा जी का खाता"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📊 हिसाब: "आज का हिसाब" (कल / इस हफ्ते / इस महीने)\n📦 स्टॉक: "कितनी बोतल बचीं"\n⚙️ सेटअप: "stock: bottle 200", "cost: bottle 80", "naya item: pen"\n🏷 सोर्स: "Shivam ka source IndiaMART"\n🖥 डैशबोर्ड: "dashboard"\n🌐 भाषा: "भाषा"',
+    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n📗 Khata: "Sharma ji ka khata"\n🧾 Kharcha: "200 chai, 500 transport"\n📊 Hisaab: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "kitne bottle bache"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (ya koi bhi sawaal, jaise "is mahine ka munafa?")\n🖥 Dashboard: "dashboard"\n🌐 Bhasha: "language"',
+    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete a sale: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n📗 Account: "Sharma ji ka khata"\n🧾 Expense: "200 tea, 500 transport"\n📊 Report: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "how many bottles left"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (or any question, like "profit this month?")\n🖥 Dashboard: "dashboard"\n🌐 Language: "language"',
+    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं 8000 का बिल"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n📗 खाता: "शर्मा जी का खाता"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📊 हिसाब: "आज का हिसाब" (कल / इस हफ्ते / इस महीने)\n📦 स्टॉक: "कितनी बोतल बचीं"\n⚙️ सेटअप: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 सोर्स: "Shivam ka source IndiaMART"\n📊 इनसाइट्स: "insights" (या कोई भी सवाल, जैसे "इस महीने का मुनाफा?")\n🖥 डैशबोर्ड: "dashboard"\n🌐 भाषा: "भाषा"',
   },
   helpStaff: {
-    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Aaj ki apni sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n🧾 Kharcha: "200 chai, 500 transport"\n📦 Stock: "kitne bottle bache"\n📊 Aaj ki sale: "aaj ka hisaab"\n🌐 Bhasha: "language"',
-    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete your own sale from today: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n🧾 Expense: "200 tea, 500 transport"\n📦 Stock: "how many bottles left"\n📊 Today\'s sales: "aaj ka hisaab"\n🌐 Language: "language"',
-    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 आज की अपनी सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📦 स्टॉक: "कितनी बोतल बचीं"\n📊 आज की सेल: "आज का हिसाब"\n🌐 भाषा: "भाषा"',
+    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Aaj ki apni sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n🧾 Kharcha: "200 chai, 500 transport"\n📦 Stock: "kitne bottle bache"\n📊 Aaj ki sale: "aaj ka hisaab"\n💡 Insights: "insights" (ya sawaal, jaise "sabse zyada kya bika?")\n🌐 Bhasha: "language"',
+    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete your own sale from today: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n🧾 Expense: "200 tea, 500 transport"\n📦 Stock: "how many bottles left"\n📊 Today\'s sales: "aaj ka hisaab"\n💡 Insights: "insights" (or a question, like "best sellers this month?")\n🌐 Language: "language"',
+    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 आज की अपनी सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📦 स्टॉक: "कितनी बोतल बचीं"\n📊 आज की सेल: "आज का हिसाब"\n💡 इनसाइट्स: "insights" (या सवाल, जैसे "सबसे ज़्यादा क्या बिका?")\n🌐 भाषा: "भाषा"',
+  },
+  // ---------- Ask anything / insights (insights.ts): fixed texts, numbers from code ----------
+  ans_when: {
+    hinglish: (p) => `${({ today: "Aaj", yesterday: "Kal", this_week: "Is hafte", last_week: "Pichle hafte", this_month: "Is mahine", last_month: "Pichle mahine", this_year: "Is saal", all_time: "Ab tak" } as Record<string, string>)[String(p.p)]}${p.dates ? ` (${p.dates})` : ""}`,
+    english: (p) => `${({ today: "Today", yesterday: "Yesterday", this_week: "This week", last_week: "Last week", this_month: "This month", last_month: "Last month", this_year: "This year", all_time: "So far" } as Record<string, string>)[String(p.p)]}${p.dates ? ` (${p.dates})` : ""}`,
+    hindi: (p) => `${({ today: "आज", yesterday: "कल", this_week: "इस हफ्ते", last_week: "पिछले हफ्ते", this_month: "इस महीने", last_month: "पिछले महीने", this_year: "इस साल", all_time: "अब तक" } as Record<string, string>)[String(p.p)]}${p.dates ? ` (${p.dates})` : ""}`,
+  },
+  ans_unsupported: { hinglish: () => `🙏 Yeh abhi nahi bata sakte.`, english: () => `🙏 Sorry, I can't answer that yet.`, hindi: () => `🙏 यह अभी नहीं बता सकते।` },
+  ans_ownerOnly: { hinglish: () => `🔒 Yeh jaankari sirf owner ke liye hai.`, english: () => `🔒 This information is for owners only.`, hindi: () => `🔒 यह जानकारी सिर्फ owner के लिए है।` },
+  ans_tryThese: { hinglish: (p) => `Yeh pooch sakte hain:\n${p.list}\n(Poori list: "insights" likhiye)`, english: (p) => `You can ask:\n${p.list}\n(Full list: type "insights")`, hindi: (p) => `यह पूछ सकते हैं:\n${p.list}\n(पूरी लिस्ट: "insights" लिखिए)` },
+  ans_noItem: { hinglish: (p) => `"${p.name}" naam ka item nahi mila.`, english: (p) => `No item called "${p.name}".`, hindi: (p) => `"${p.name}" नाम का आइटम नहीं मिला।` },
+  ans_noPerson: { hinglish: (p) => `"${p.name}" naam ka koi team member nahi mila.`, english: (p) => `No team member called "${p.name}".`, hindi: (p) => `"${p.name}" नाम का कोई टीम मेंबर नहीं मिला।` },
+  ans_noSales: { hinglish: (p) => `${p.when}${p.filter}: koi sale nahi.`, english: (p) => `${p.when}${p.filter}: no sales.`, hindi: (p) => `${p.when}${p.filter}: कोई सेल नहीं।` },
+  ans_sales: {
+    hinglish: (p) => `🛒 ${p.when}${p.filter}:\nBikri ${p.total} (${p.n} sale, ${p.qty} pcs)`,
+    english: (p) => `🛒 ${p.when}${p.filter}:\nSales ${p.total} (${p.n} sales, ${p.qty} pcs)`,
+    hindi: (p) => `🛒 ${p.when}${p.filter}:\nबिक्री ${p.total} (${p.n} सेल, ${p.qty} पीस)`,
+  },
+  ans_profit: {
+    hinglish: (p) => `💰 ${p.when}${p.filter}:\nBikri ${p.sales} · Cost ${p.cost}\nMunafa ${p.profit} (${p.margin}%)`,
+    english: (p) => `💰 ${p.when}${p.filter}:\nSales ${p.sales} · Cost ${p.cost}\nProfit ${p.profit} (${p.margin}%)`,
+    hindi: (p) => `💰 ${p.when}${p.filter}:\nबिक्री ${p.sales} · लागत ${p.cost}\nमुनाफा ${p.profit} (${p.margin}%)`,
+  },
+  ans_net: { hinglish: (p) => `Kharcha ${p.expenses} · Asli munafa ${p.net}`, english: (p) => `Expenses ${p.expenses} · Net profit ${p.net}`, hindi: (p) => `खर्चा ${p.expenses} · असली मुनाफा ${p.net}` },
+  ans_costMissing: { hinglish: (p) => `(${p.n} sale ki cost nahi pata, munafe mein nahi gini)`, english: (p) => `(${p.n} sale(s) without a cost price are not counted)`, hindi: (p) => `(${p.n} सेल की लागत नहीं पता, मुनाफे में नहीं गिनी)` },
+  ans_noCost: { hinglish: (p) => `${p.when}${p.filter}: in sales ki cost price nahi pata, munafa nahi nikal sakte.`, english: (p) => `${p.when}${p.filter}: no cost prices for these sales, so no profit figure.`, hindi: (p) => `${p.when}${p.filter}: इन सेल की लागत नहीं पता, मुनाफा नहीं निकाल सकते।` },
+  ans_noExpenses: { hinglish: (p) => `${p.when}: koi kharcha nahi.`, english: (p) => `${p.when}: no expenses.`, hindi: (p) => `${p.when}: कोई खर्चा नहीं।` },
+  ans_expenses: {
+    hinglish: (p) => `🧾 ${p.when}: kharcha ${p.total} (${p.n} entries)\n${p.list}`,
+    english: (p) => `🧾 ${p.when}: expenses ${p.total} (${p.n} entries)\n${p.list}`,
+    hindi: (p) => `🧾 ${p.when}: खर्चा ${p.total} (${p.n} एंट्री)\n${p.list}`,
+  },
+  ans_rowItem: { hinglish: (p) => `${p.i}. ${p.name}: ${p.qty} pcs (${p.total})`, english: (p) => `${p.i}. ${p.name}: ${p.qty} pcs (${p.total})`, hindi: (p) => `${p.i}. ${p.name}: ${p.qty} पीस (${p.total})` },
+  ans_topItems: { hinglish: (p) => `🏆 ${p.when}, sabse zyada bike:\n${p.list}`, english: (p) => `🏆 ${p.when}, best sellers:\n${p.list}`, hindi: (p) => `🏆 ${p.when}, सबसे ज़्यादा बिके:\n${p.list}` },
+  ans_rowProfit: { hinglish: (p) => `${p.i}. ${p.name}: munafa ${p.profit} (${p.margin}%)`, english: (p) => `${p.i}. ${p.name}: profit ${p.profit} (${p.margin}%)`, hindi: (p) => `${p.i}. ${p.name}: मुनाफा ${p.profit} (${p.margin}%)` },
+  ans_topProfit: { hinglish: (p) => `💰 ${p.when}, sabse zyada munafa:\n${p.list}`, english: (p) => `💰 ${p.when}, most profit:\n${p.list}`, hindi: (p) => `💰 ${p.when}, सबसे ज़्यादा मुनाफा:\n${p.list}` },
+  ans_itemsNoCost: { hinglish: (p) => `(${p.n} item ki cost nahi pata, list mein nahi)`, english: (p) => `(${p.n} item(s) without a cost price are left out)`, hindi: (p) => `(${p.n} आइटम की लागत नहीं पता, लिस्ट में नहीं)` },
+  ans_noCustomers: { hinglish: (p) => `${p.when}: kisi sale mein customer ka naam nahi.`, english: (p) => `${p.when}: no sales with a customer name.`, hindi: (p) => `${p.when}: किसी सेल में कस्टमर का नाम नहीं।` },
+  ans_rowCustomer: { hinglish: (p) => `${p.i}. ${p.name}: ${p.total} (${p.n} sale)`, english: (p) => `${p.i}. ${p.name}: ${p.total} (${p.n} sales)`, hindi: (p) => `${p.i}. ${p.name}: ${p.total} (${p.n} सेल)` },
+  ans_topCustomers: { hinglish: (p) => `👤 ${p.when}, top customers:\n${p.list}`, english: (p) => `👤 ${p.when}, top customers:\n${p.list}`, hindi: (p) => `👤 ${p.when}, टॉप कस्टमर:\n${p.list}` },
+  ans_customer: {
+    hinglish: (p) => `👤 ${p.name}, ${p.when}:\n${p.n} sale, ${p.total} ka maal (${p.what})`,
+    english: (p) => `👤 ${p.name}, ${p.when}:\n${p.n} sales, goods worth ${p.total} (${p.what})`,
+    hindi: (p) => `👤 ${p.name}, ${p.when}:\n${p.n} सेल, ${p.total} का माल (${p.what})`,
+  },
+  ans_dueNow: { hinglish: (p) => `Abhi baaki: ${p.due}`, english: (p) => `Due now: ${p.due}`, hindi: (p) => `अभी बाकी: ${p.due}` },
+  ans_customerProfit: { hinglish: (p) => `Munafa: ${p.profit}`, english: (p) => `Profit: ${p.profit}`, hindi: (p) => `मुनाफा: ${p.profit}` },
+  ans_dues: { hinglish: (p) => `📒 Sabse zyada baaki:\n${p.list}\nKul baaki: ${p.total} (${p.n} customer)`, english: (p) => `📒 Biggest dues:\n${p.list}\nTotal due: ${p.total} (${p.n} customers)`, hindi: (p) => `📒 सबसे ज़्यादा बाकी:\n${p.list}\nकुल बाकी: ${p.total} (${p.n} कस्टमर)` },
+  ans_noRunout: { hinglish: () => `Pichle 14 din mein (stock wale items ki) koi sale nahi, andaaza nahi laga sakte.`, english: () => `No sales of counted stock in the last 14 days, so no estimate.`, hindi: () => `पिछले 14 दिन में (स्टॉक वाले आइटम की) कोई सेल नहीं, अंदाज़ा नहीं लगा सकते।` },
+  ans_rowRunout: { hinglish: (p) => `• ${p.name}: ${p.stock} bache, ~${p.days} din (roz ~${p.rate} bik rahe)`, english: (p) => `• ${p.name}: ${p.stock} left, ~${p.days} days (~${p.rate} sold a day)`, hindi: (p) => `• ${p.name}: ${p.stock} बचे, ~${p.days} दिन (रोज़ ~${p.rate} बिक रहे)` },
+  ans_runout: { hinglish: (p) => `⏳ Stock kab khatam hoga (pichle 14 din ki bikri se):\n${p.list}`, english: (p) => `⏳ When stock runs out (at the last 14 days' sales rate):\n${p.list}`, hindi: (p) => `⏳ स्टॉक कब खत्म होगा (पिछले 14 दिन की बिक्री से):\n${p.list}` },
+  ans_stockValue: { hinglish: (p) => `📦 Stock ki keemat (cost par): ${p.total}`, english: (p) => `📦 Stock value (at cost): ${p.total}`, hindi: (p) => `📦 स्टॉक की कीमत (लागत पर): ${p.total}` },
+  ans_up: { hinglish: (p) => `📈 ${p.pct}% zyada`, english: (p) => `📈 ${p.pct}% up`, hindi: (p) => `📈 ${p.pct}% ज़्यादा` },
+  ans_down: { hinglish: (p) => `📉 ${p.pct}% kam`, english: (p) => `📉 ${p.pct}% down`, hindi: (p) => `📉 ${p.pct}% कम` },
+  ans_noBefore: { hinglish: () => `pehle koi sale nahi thi`, english: () => `no sales before`, hindi: () => `पहले कोई सेल नहीं थी` },
+  ans_compare: {
+    hinglish: (p) => `📊 Bikri:\n${p.cur}: ${p.a} (${p.na} sale)\n${p.prev}: ${p.b} (${p.nb} sale)\n${p.change}`,
+    english: (p) => `📊 Sales:\n${p.cur}: ${p.a} (${p.na} sales)\n${p.prev}: ${p.b} (${p.nb} sales)\n${p.change}`,
+    hindi: (p) => `📊 बिक्री:\n${p.cur}: ${p.a} (${p.na} सेल)\n${p.prev}: ${p.b} (${p.nb} सेल)\n${p.change}`,
+  },
+  ans_rowSource: { hinglish: (p) => `${p.i}. ${p.source}: ${p.total} (${p.n} customer)`, english: (p) => `${p.i}. ${p.source}: ${p.total} (${p.n} customers)`, hindi: (p) => `${p.i}. ${p.source}: ${p.total} (${p.n} कस्टमर)` },
+  ans_profitWord: { hinglish: (p) => `munafa ${p.profit}`, english: (p) => `profit ${p.profit}`, hindi: (p) => `मुनाफा ${p.profit}` },
+  ans_sources: { hinglish: (p) => `🏷 ${p.when}, lead source se bikri:\n${p.list}`, english: (p) => `🏷 ${p.when}, sales by lead source:\n${p.list}`, hindi: (p) => `🏷 ${p.when}, लीड सोर्स से बिक्री:\n${p.list}` },
+  ans_byPerson: { hinglish: (p) => `👥 ${p.when}, kisne kitna becha:\n${p.list}`, english: (p) => `👥 ${p.when}, sales by person:\n${p.list}`, hindi: (p) => `👥 ${p.when}, किसने कितना बेचा:\n${p.list}` },
+  sq_profit: { hinglish: () => "Aaj/hafte ka munafa", english: () => "Profit today/week", hindi: () => "आज/हफ्ते का मुनाफा" },
+  sq_topItems: { hinglish: () => "Sabse zyada bika", english: () => "Best sellers", hindi: () => "सबसे ज़्यादा बिका" },
+  sq_topProfit: { hinglish: () => "Sabse zyada munafa", english: () => "Most profitable item", hindi: () => "सबसे ज़्यादा मुनाफा" },
+  sq_dues: { hinglish: () => "Sabse zyada baaki", english: () => "Biggest dues", hindi: () => "सबसे ज़्यादा बाकी" },
+  sq_compare: { hinglish: () => "Is hafte vs pichle", english: () => "This vs last week", hindi: () => "इस हफ्ते बनाम पिछला" },
+  sq_sources: { hinglish: () => "Sabse accha source", english: () => "Best lead source", hindi: () => "सबसे अच्छा सोर्स" },
+  sq_runout: { hinglish: () => "Kya khatam hoga", english: () => "What runs out soon", hindi: () => "क्या खत्म होगा" },
+  sq_expenses: { hinglish: () => "Kharcha kahan zyada", english: () => "Where expenses go", hindi: () => "खर्चा कहाँ ज़्यादा" },
+  sq_topCustomer: { hinglish: () => "Top customer", english: () => "Top customer", hindi: () => "टॉप कस्टमर" },
+  sq_ask: { hinglish: () => "✍️ Apna sawaal likhiye", english: () => "✍️ Ask your own", hindi: () => "✍️ अपना सवाल लिखिए" },
+  insightsBody: { hinglish: () => `📊 Kya jaanna hai? Ek sawaal chuniye, ya apna sawaal likh kar / bol kar bhejiye.`, english: () => `📊 What would you like to know? Pick a question, or type / say your own.`, hindi: () => `📊 क्या जानना है? एक सवाल चुनिए, या अपना सवाल लिखकर / बोलकर भेजिए।` },
+  insightsButton: { hinglish: () => "Sawaal", english: () => "Questions", hindi: () => "सवाल" },
+  askOwnHint: {
+    hinglish: () => `✍️ Apna sawaal likhiye ya bol kar bhejiye, jaise:\n"Is mahine Shivam ne kitna kharida?"\n"Pichle hafte kitna kharcha hua?"\n"White mug is mahine kitne bike?"`,
+    english: () => `✍️ Type or say your question, for example:\n"How much did Shivam buy this month?"\n"How much did we spend last week?"\n"How many white mugs sold this month?"`,
+    hindi: () => `✍️ अपना सवाल लिखिए या बोलकर भेजिए, जैसे:\n"इस महीने शिवम ने कितना खरीदा?"\n"पिछले हफ्ते कितना खर्चा हुआ?"\n"व्हाइट मग इस महीने कितने बिके?"`,
+  },
+  nudge: {
+    hinglish: (p) => `🎉 Aapne ${p.n} entries save ki! Apne business ki insights dekhiye 👇\n(Aur sawaal: "insights" likhiye)`,
+    english: (p) => `🎉 You've saved ${p.n} entries! See your business insights 👇\n(More questions: type "insights")`,
+    hindi: (p) => `🎉 आपने ${p.n} एंट्री सेव कीं! अपने बिज़नेस की इनसाइट्स देखिए 👇\n(और सवाल: "insights" लिखिए)`,
+  },
+  packAsk: {
+    hinglish: (p) => `📦 1 ${p.unit} mein kitne ${p.item}? Sirf number bhejiye (ek baar bataiye, aage se yaad rahega).`,
+    english: (p) => `📦 How many ${p.item} in 1 ${p.unit}? Send just the number (I'll remember it).`,
+    hindi: (p) => `📦 1 ${p.unit} में कितने ${p.item}? सिर्फ नंबर भेजिए (एक बार बताइए, आगे से याद रहेगा)।`,
+  },
+  packSet: {
+    hinglish: (p) => `✅ ${p.item}: 1 ${p.unit} = ${p.n}. Aage se yaad rahega.`,
+    english: (p) => `✅ ${p.item}: 1 ${p.unit} = ${p.n}. I'll remember it.`,
+    hindi: (p) => `✅ ${p.item}: 1 ${p.unit} = ${p.n}। आगे से याद रहेगा।`,
   },
   // ---------- Step 5: dashboard ----------
   dashboardLink: {
@@ -465,7 +560,7 @@ const M = {
   fixKept: { hinglish: () => "Theek hai, sale waise hi rahegi.", english: () => "OK, the sale stays as it is.", hindi: () => "ठीक है, सेल वैसे ही रहेगी।" },
   fixAlready: { hinglish: () => "Yeh sale pehle hi hat chuki hai ya badal chuki hai.", english: () => "This sale was already deleted or changed.", hindi: () => "यह सेल पहले ही हट चुकी है या बदल चुकी है।" },
   fixReplaced: { hinglish: () => "(Purani sale hata kar nayi save ki.)", english: () => "(The old sale was replaced by this one.)", hindi: () => "(पुरानी सेल हटाकर नई सेव की।)" },
-  changedLine: { hinglish: (p) => `Badla: ${p.line}`, english: (p) => `Changed: ${p.line}`, hindi: (p) => `बदला: ${p.line}` },
+  changedLine: { hinglish: (p) => `✏️ Update: ${p.line}`, english: (p) => `✏️ Update: ${p.line}`, hindi: (p) => `✏️ अपडेट: ${p.line}` },
   saleNo: { hinglish: (p) => `Sale ${p.n}: `, english: (p) => `Sale ${p.n}: `, hindi: (p) => `सेल ${p.n}: ` },
 
   // ----- questions (one at a time) -----
@@ -835,7 +930,8 @@ export function saleLine(lang: Lang, s: Sale): Localized {
 
 /** One short line, e.g. "4 Bottle @ ₹200 = ₹800, Verma ji, ₹500 mila" */
 export function shortLine(lang: Lang, s: Sale): Localized {
-  let line = `${s.quantity ?? "?"} ${s.item_name ?? "?"}`;
+  // A value not known yet is left out (never "?"): the bot asks for it next
+  let line = [s.quantity, s.item_name].filter((x) => x != null && x !== "").join(" ");
   if (s.unit_price != null) line += ` @ ${rupees(s.unit_price)}`;
   if (s.total != null) line += ` = ${rupees(s.total)}`;
   if (s.customer_name) line += `, ${s.customer_name}`;

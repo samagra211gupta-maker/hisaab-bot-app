@@ -53,7 +53,7 @@ export type BusinessDb = ReturnType<typeof forBusiness>;
 // must have come in on that number.
 export async function findUserByPhone(phone: string, phoneNumberId: string | null) {
   const { data: user, error } = await supabase.from("users")
-    .select("id, business_id, name, role, language, language_chosen, held_message, default_channel")
+    .select("id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask")
     .eq("phone", phone).eq("active", true).maybeSingle();
   if (error || !user) return { user: null, business: null, error };
   const { data: business, error: bErr } = await supabase.from("businesses")

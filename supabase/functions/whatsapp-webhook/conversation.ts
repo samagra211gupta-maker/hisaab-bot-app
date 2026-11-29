@@ -19,12 +19,15 @@
 // reducing stock is Stage 4.
 // =====================================================================
 
+import { expandDozens } from "./numbers.ts";
+import { applyPacks, packSetting, savePackSize, setPackByOwner, unitLabel } from "./packs.ts";
 import { createDashboardToken, forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
 import { deliverWaiting, ledgerRequest, sendLedger } from "./ledger.ts";
+import { answer as answerQuestion, handleInsightChoice, INSIGHTS_RE, mapQuestion, maybeNudge, sendInsights } from "./insights.ts";
 import {
   addItem, applySource, askDeleteSale, couldBe, customerKey, findSales, freeCustomerName, isSourceSetting, nameClashes, setCustomerSource, titleCase, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
@@ -49,6 +52,7 @@ export type User = {
   language?: Lang; language_chosen?: boolean;
   // deno-lint-ignore no-explicit-any
   held_message?: any; // first message, kept while the user picks a language
+  pack_ask?: { text: string; wa_id: string; item_id: number; unit: string } | null; // waiting for "1 peti mein kitne?"
 };
 
 // A question: which message asks it (key) and its values (params).
@@ -199,11 +203,26 @@ async function lockUser(user: User): Promise<string | null> {
 
 // deno-lint-ignore no-explicit-any
 async function handleMessageNow(user: User, from: string, msg: any): Promise<unknown> {
+  // "📦 1 peti mein kitne Bottle?" answered: remember it for the item, then handle the waiting message
+  if (user.pack_ask && msg.type !== "interactive") {
+    const ask = user.pack_ask;
+    await db(user).from("users").update({ pack_ask: null }).eq("id", user.id);
+    user = { ...user, pack_ask: null };
+    const n = msg.type === "text" ? parseNumber(String(msg.text?.body ?? "").trim()) : null;
+    if (n != null && Number.isInteger(n) && n > 0 && n <= 10000 && await savePackSize(user, ask.item_id, ask.unit, n)) {
+      const lang0 = langOf(user);
+      const item = (await loadItems(user) ?? []).find((i) => i.id === ask.item_id);
+      await sendText(from, t(lang0, "packSet", { item: data(item?.name ?? ""), unit: data(unitLabel(lang0, ask.unit)), n }), user);
+      return await handleMessageNow(user, from, { id: ask.wa_id, type: "text", text: { body: ask.text } });
+    }
+    // Not a number: asked once only; this message is handled normally
+  }
   const lang = langOf(user);
   // An owner message that couldn't be sent earlier (WhatsApp's 24-hour rule) goes out now, with this reply
   if (user.role === "owner" && user.language_chosen) await deliverWaiting(user, from);
   const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
-  const text: string = (msg.text?.body ?? "").trim();
+  // "1 dozen" / "1 दर्जन" = 12 (the original message stays in messages_log)
+  const text: string = expandDozens((msg.text?.body ?? "").trim());
   const word = normalize(text);
 
   // Language buttons work at any time
@@ -231,8 +250,10 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
 
   // Voice note: write down exactly what was said, show it, then handle it like typed text
   if (msg.type === "audio") {
-    const heard = await transcribeVoice(user, from, msg);
-    if (!heard) return;
+    const heardRaw = await transcribeVoice(user, from, msg);
+    if (!heardRaw) return;
+    const heard = await withPacks(user, from, expandDozens(heardRaw), msg.id);
+    if (heard == null) return;
     if (asksToSavePrevious(heard) && !mentionsProductAndQuantity(heard, await loadItems(user) ?? [])) {
       return await savePreviousByText(user, from, pending);
     }
@@ -242,8 +263,10 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
 
   // Photo (register page, bill, note): copy the writing exactly, show it, then handle it like typed text
   if (msg.type === "image") {
-    const read = await readPhotoMessage(user, from, msg);
-    if (!read) return;
+    const readRaw = await readPhotoMessage(user, from, msg);
+    if (!readRaw) return;
+    const read = await withPacks(user, from, expandDozens(readRaw), msg.id);
+    if (read == null) return;
     if (pending) return await handleReplyText(user, from, read, msg.id, pending);
     return await startNewEntry(user, from, read, msg.id, "");
   }
@@ -257,6 +280,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   if (/^(help|madad|madat|मदद|हेल्प|commands|kya kya kar sakte ho|kya kar sakte ho)$/iu.test(word)) {
     return await sendText(from, t(lang, user.role === "owner" ? "helpOwner" : "helpStaff"), user);
   }
+  // "insights" / "sawaal": the list of suggested questions (answered at once)
+  if (INSIGHTS_RE.test(word)) return await sendInsights(user, lang, from);
   // "Shivam bhaiya ka hisaab" / "Shivam ka khata": that customer's full history (owners only)
   const ledgerName = ledgerRequest(text);
   if (ledgerName) return await sendLedger(user, lang, from, ledgerName);
@@ -283,11 +308,27 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   const correctionOnly = !!pending && /^\s*(rates?|cost)\s*[:\-]\s*[₹\d,.\s]+$/iu.test(text);
   if (isSetupMessage(text) && !correctionOnly) return await handleSetup(user, lang, from, text, await loadItems(user) ?? [], msg.id);
 
+  // Owner: "bottle 1 peti = 24"
+  const packSet = packSetting(text);
+  if (packSet) return await setPackByOwner(user, lang, from, packSet, await loadItems(user) ?? []);
+
   // (Deleting / correcting a SAVED sale is understood from the message itself: see the intents
   // in startNewEntry. No fixed phrases.)
 
-  if (pending) return await handleReplyText(user, from, text, msg.id, pending);
-  return await startNewEntry(user, from, text, msg.id, "");
+  const packed = await withPacks(user, from, text, msg.id);
+  if (packed == null) return;
+  if (pending) return await handleReplyText(user, from, packed, msg.id, pending);
+  return await startNewEntry(user, from, packed, msg.id, "");
+}
+
+// "2 peti bottle" -> "48 bottle" when 1 peti of Bottle is known; otherwise ask once and keep the message
+async function withPacks(user: User, from: string, text: string, waId: string): Promise<string | null> {
+  const lang = langOf(user);
+  const r = applyPacks(text, await loadItems(user) ?? []);
+  if ("text" in r) return r.text;
+  await db(user).from("users").update({ pack_ask: { text, wa_id: waId, item_id: r.ask.item.id, unit: r.ask.unit } }).eq("id", user.id);
+  await sendText(from, t(lang, "packAsk", { unit: data(unitLabel(lang, r.ask.unit)), item: data(r.ask.item.name) }), user);
+  return null;
 }
 
 // The owner's dashboard link: a random one-time token (only its hash is stored)
@@ -335,7 +376,7 @@ async function savePreviousByText(user: User, from: string, pending: PendingRow 
   // Several: list them (newest first) + "Sab save karo"; none is lost or picked silently
   const rowsList = complete.slice(0, 9).map((r, i) => {
     const s = r.extracted_json.sales ?? [];
-    const first = s[0] ? `${s[0].quantity ?? "?"} ${s[0].item_name ?? "?"} ${s[0].total != null ? rupees(s[0].total) : ""}` : "?";
+    const first = s[0] ? [s[0].quantity, s[0].item_name, s[0].total != null ? rupees(s[0].total) : null].filter((x) => x != null).join(" ") : "";
     return { id: `k:${r.id}:0:save`, title: data(`${i + 1}. ${first}${s.length > 1 ? " +" + (s.length - 1) : ""}`.slice(0, 24)) };
   });
   rowsList.push({ id: `k:0:0:all`, title: t(lang, "previousAll") });
@@ -567,6 +608,30 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   }
   // "kitne bottle bache?": stock (not secret); other questions come in Stage 8
   // "aaj ka hisaab" / "kal ka" / "is hafte ka" / "is mahine ka": the report (staff: sales + stock only)
+  // "aaj ka hisaab" (the report) and "X ka khata" stay as they are; any other business question is
+  // mapped by the AI to a FIXED query whose numbers the code computes (insights.ts)
+  const plainReport = /hisaab|hisab|हिसाब|report|summary|रिपोर्ट/iu.test(text);
+  const plainLedger = /khata|khaata|खाता|ledger|hisaab|hisab|हिसाब/iu.test(text);
+  const plainStock = /bach|left|बच|stock hai|kitna stock|kitne stock/iu.test(text) && !/khatam|run out|kitne din|kab tak|value|keemat|kimat|कीमत|खत्म/iu.test(text);
+  const askAnything = intent === "question" && (
+    (target.question_kind === "report" && !plainReport) ||
+    (target.question_kind === "ledger" && !plainLedger) ||
+    (target.question_kind === "dues" && /sabse|most|highest|top|zyada|ज़्यादा|सबसे/iu.test(text)) ||
+    (target.question_kind === "stock" && !plainStock) ||
+    target.question_kind === "other" || target.question_kind == null);
+  if (askAnything) {
+    if (prefix || still) await sendText(from, paras(prefix, still), user);
+    let ask;
+    try {
+      ask = await mapQuestion(text);
+    } catch (err) {
+      if (err instanceof GeminiBusyError || err instanceof GeminiLimitError) return await sendText(from, aiFailureText(user, err), user);
+      console.error("Question mapping failed:", err);
+      ask = { query: "unsupported" as const, period: null, customer: null, item: null, person: null };
+    }
+    console.log("Question mapped to:", JSON.stringify(ask));
+    return await answerQuestion(user, lang, from, ask, items);
+  }
   if (intent === "question" && target.question_kind === "report") {
     return await sendText(from, paras(prefix, await reportText(user, lang, target.period ?? "today"), still), user);
   }
@@ -1054,6 +1119,8 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
   // "Kaunse Shivam?" for a khata (h) or a lead source (o:source:name)
   if (kind === "h") return await sendLedger(user, lang, from, id.split(":").slice(3).join(":"), true);
+  // A suggested question ("insights" list / nudge buttons), or a question after "Kaunse Shivam?"
+  if (kind === "j") return await handleInsightChoice(user, lang, from, id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "o") return await applySource(user, lang, from, id.split(":").slice(4).join(":"), value);
   if (kind === "x") return await handleExpenseChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "y") return await handlePaymentChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
@@ -1290,7 +1357,13 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
   const prevSales = previous?.extracted_json.sales ?? [];
   const changedExisting = sales.some((s, i) => prevSales[i] && (["item_name", "quantity", "unit_price", "total", "customer_name"] as const)
     .some((f) => prevSales[i][f] != null && s[f] != null && s[f] !== prevSales[i][f]));
-  const wasEdit = previous && (previous.extracted_json.editing || previous.extracted_json.asked?.kind === "confirm" || changedExisting);
+  // "✏️ Update:" only for a REAL correction: after "✏️ Badlo", a value changed at the final Save step,
+  // or correction words ("galti ho gayi", "nahi nahi", "rate 95 tha"). Just answering the bot's
+  // question ("Kaunsa mug?" -> "white mug") shows the normal summary, with no extra line.
+  const lastReply = base.replies.at(-1) ?? "";
+  const answeredQuestion = !!previous && !["confirm", "edit"].includes(previous.extracted_json.asked?.kind ?? "confirm");
+  const wasEdit = previous && (previous.extracted_json.editing ||
+    (changedExisting && (!answeredQuestion || (!lastReply.startsWith("[") && hasCorrectionWords(lastReply)))));
   if (wasEdit) {
     const before = previous!.extracted_json.sales ?? [];
     const changed = sales.filter((s, i) => JSON.stringify(s) !== JSON.stringify(before[i]));
@@ -1521,6 +1594,7 @@ async function confirm(user: User, from: string, pending: PendingRow) {
   if (r.status === "error") return await sendText(from, t(lang, "pendingSaveFailed"), user);
   const summary = state.sales.map((s) => saleLine(lang, s)).join("\n\n");
   await sendText(from, paras(t(lang, "confirmed", { summary, stock: r.stock }), state.replaces_sale_id ? t(lang, "fixReplaced") : ""), user);
+  await maybeNudge(user, lang, from);
 }
 
 // "Dono ka payment?": [Sab poora mila] -> every sale fully paid; otherwise ask sale by sale
@@ -1774,7 +1848,7 @@ async function updateState(user: User, id: number, state: PendingState) {
 // often each variant was sold (most-sold first in "Kaunsi bottle?"). Cost never goes to the AI.
 async function loadItems(user: User): Promise<Item[] | null> {
   const [{ data: rows, error }, { data: vrows, error: vErr }, { data: sold }] = await Promise.all([
-    db(user).from("items").select("id, name, category, aliases").order("id"),
+    db(user).from("items").select("id, name, category, aliases, pack_sizes").order("id"),
     db(user).from("variants").select("id, item_id, name, is_general, cost_price, stock_qty, stock_set_at, active").order("id"),
     db(user).from("sales").select("variant_id, status").eq("status", "active"),
   ]);

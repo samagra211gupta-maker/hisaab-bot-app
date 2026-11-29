@@ -104,7 +104,7 @@ export async function computeReport(businessId: number, from: string, to: string
     .map((v) => ({ name: nameOf(v.id, v.item_id), stock: v.stock_qty })).sort((a, b) => a.stock - b.stock);
   // Entries left unsaved in the period (set aside / cancelled / expired), never test entries
   const unsavedRows = ((pend ?? []) as Row[]).filter((p) => p.entry_type === "sale" && !p.extracted_json?.voided && inRange(p.created_at) && (p.extracted_json?.sales ?? []).length);
-  const lines = unsavedRows.slice(0, 5).map((p) => (p.extracted_json.sales as Row[]).map((s) => `${s.quantity ?? "?"} ${s.item_name ?? "?"}${s.total != null ? ` ${rupees(Number(s.total))}` : ""}${s.customer_name ? `, ${s.customer_name}` : ""}`).join("; "));
+  const lines = unsavedRows.slice(0, 5).map((p) => (p.extracted_json.sales as Row[]).map((s) => `${[s.quantity, s.item_name].filter((x) => x != null).join(" ")}${s.total != null ? ` ${rupees(Number(s.total))}` : ""}${s.customer_name ? `, ${s.customer_name}` : ""}`).join("; "));
   // Daily sales and expenses by category (dashboard charts)
   const daily: { date: string; total: number }[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) daily.push({ date: d, total: sum(S.filter((r) => r.date === d), (r) => r.total) });

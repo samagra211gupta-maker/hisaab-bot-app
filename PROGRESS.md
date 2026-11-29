@@ -359,3 +359,13 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - "Kaunse Shivam?" (each customer + what they owe, + Naya customer for sales) is asked for sales, payments, khata and "X ka source …" whenever more than one customer could be meant (same key, similar sound, or one name starting with the other), even if one name matches exactly. Typed "1"/"2" also works. Delete: sales of every possible customer are listed with names.
 - Data fix (backup first): sale #13 + due #8 renamed "Shivam" -> "Shivam (2)" (scripts/datafix/2026-11-29_separate_shivam.sql). The wrong ₹500 payment was never saved.
 - Tests: the founder's exact messages (TWO SHIVAMS scenarios, 23 checks). Full suite 295/295.
+
+## Ask anything + insights + units + "Update:" wording (29 Nov 2026)
+
+- **Ask anything** (insights.ts): any business question (typed/voice, 3 languages). The AI only maps it to one of 16 fixed queries + period + names; CODE computes every number and the answer is fixed text. Unknown -> "Yeh abhi nahi bata sakte" + suggestions. Staff: no profit / cost / margin / stock value / expenses / sales by person / khata.
+- **"insights" / "sawaal"**: WhatsApp list (owner 9 + "Apna sawaal likhiye"; staff 5), a tap answers at once (no AI).
+- **Nudge**: every 10th saved sale/stock/payment/expense, max once a day per user; 3 question buttons (owner profit-type, staff sales/stock).
+- **Help**: "insights" added (+ "bottle 1 peti = 24" for owners).
+- **Units in code**: dozen/darjan 12, aadha 6, jodi/pair 2, gross 144, sau 100 (text, voice, photo; original kept in messages_log). Packs (peti/box/carton/bundle/packet): asked once "1 peti mein kitne Bottle?", remembered per item (items.pack_sizes); owner: "bottle 1 peti = 24". Migration 012 (items.pack_sizes, users.pack_ask).
+- **Wording**: "Badla:" removed. "✏️ Update:" only for a real correction (after ✏️ Badlo, correction words, or a change at the Save step); answering a question shows the normal summary. Never "?" for a missing value.
+- Tests: quick 60 + SQL 13; full suite 314/314.

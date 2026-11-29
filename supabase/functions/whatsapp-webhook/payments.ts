@@ -10,6 +10,7 @@
 // Buttons: y:<row>:0:save | cancel | cap | cust:<n>   (n = index in the state's customer list)
 // =====================================================================
 
+import { maybeNudge } from "./insights.ts";
 import { forBusiness } from "./tenant.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import { soundKey } from "./extract.ts";
@@ -160,7 +161,9 @@ export async function handlePaymentChoice(user: User, lang: Lang, from: string, 
     });
     if (error) { console.error("receive_payment failed:", error); return await sendText(from, t(lang, "pendingSaveFailed"), user); }
     if (!res) return await sendText(from, t(lang, "alreadySaved"), user);
-    return await sendText(from, t(lang, "paySaved", { name: data(c.name), amount: rupees(s.amount), after: rupees(c.total - s.amount) }), user);
+    await sendText(from, t(lang, "paySaved", { name: data(c.name), amount: rupees(s.amount), after: rupees(c.total - s.amount) }), user);
+    await maybeNudge(user, lang, from);
+    return;
   }
   return await sendText(from, t(lang, "sorry"), user);
 }

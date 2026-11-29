@@ -9,6 +9,7 @@
 // Buttons: x:<row>:0:save | cancel | newcat | other
 // =====================================================================
 
+import { maybeNudge } from "./insights.ts";
 import { forBusiness } from "./tenant.ts";
 import { sendButtons, sendText } from "./whatsapp.ts";
 import { numbersIn, type RawEntry, todayIST } from "./extract.ts";
@@ -110,7 +111,9 @@ export async function handleExpenseChoice(user: User, lang: Lang, from: string, 
     });
     if (error) { console.error("save_expense failed:", error); return await sendText(from, t(lang, "pendingSaveFailed"), user); }
     if (!res) return await sendText(from, t(lang, "alreadySaved"), user);
-    return await sendText(from, t(lang, "expenseSaved", { n: s.lines.length }), user);
+    await sendText(from, t(lang, "expenseSaved", { n: s.lines.length }), user);
+    await maybeNudge(user, lang, from);
+    return;
   }
   return await sendText(from, t(lang, "sorry"), user);
 }

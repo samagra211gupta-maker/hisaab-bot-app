@@ -47,8 +47,8 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.tap("Quantity");
     await c.say("4");
-    c.expect("Badlo > Quantity > '4'", "'Badla: 4 Bottle @ ₹200 = ₹800', no rate question, payment buttons",
-      (t, r) => /Badla: 4 Bottle @ ₹200 = ₹800/.test(t) && !/Rate ₹200 hi hai/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("Badlo > Quantity > '4'", "'✏️ Update: 4 Bottle @ ₹200 = ₹800', no rate question, payment buttons",
+      (t, r) => /✏️ Update: 4 Bottle @ ₹200 = ₹800/.test(t) && !/Rate ₹200 hi hai/.test(t) && c.isPaymentQuestion(t, r));
     await c.tap("Poora mila");
     c.expect("tap Poora mila", "4 Bottle @ ₹200, ₹800 total, poora mila", all(has(/4 Bottle @ ₹200/), has(/₹800 total/), has(/poora mila/)));
   }],
@@ -57,16 +57,16 @@ const scenarios: Scenario[] = [
     await c.say("10 bottle 2000 poora paid");
     await c.tap("✏️ Badlo");
     await c.say("rate 250");
-    c.expect("Badlo -> typed 'rate 250'", "'Badla: ... ₹250 = ₹2,500' + payment buttons",
-      (t, r) => /Badla: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("Badlo -> typed 'rate 250'", "'✏️ Update: ... ₹250 = ₹2,500' + payment buttons",
+      (t, r) => /✏️ Update: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["#7 Customer added, total unchanged", async (c) => {
     await c.say("10 bottle 2000 poora paid");
     await c.tap("✏️ Badlo");
     await c.say("Verma ji");
-    c.expect("Badlo -> typed 'Verma ji'", "'Badla: ..., Verma ji', still poora mila",
-      all(has(/Badla: .*Verma ji/i), has(/poora mila/), not(/kitna payment/i)));
+    c.expect("Badlo -> typed 'Verma ji'", "'✏️ Update: ..., Verma ji', still poora mila",
+      all(has(/✏️ Update: .*Verma ji/i), has(/poora mila/), not(/kitna payment/i)));
   }],
 
   ["#8 Udhaar", async (c) => {
@@ -914,8 +914,8 @@ const scenarios: Scenario[] = [
     c.expect("'Bottle 2 pc 120 each / Pen 10pc 1 rup each'", "ONE question for both: 'Dono sales ka payment?' [Sab poora mila] [Kuch baaki hai] [Har sale ka alag]",
       (t, r) => /Dono sales ka payment/.test(t) && ["Sab poora mila", "Kuch baaki hai", "Har sale ka alag"].every((x) => r?.choices.some((ch) => ch.title === x)));
     await c.say("Aree galti ho gyi, Pen 10 rup each me sale kiya hai");
-    c.expect("'Aree galti ho gyi, Pen 10 rup each me sale kiya hai'", "applied to the WAITING entry: 'Badla: 10 Pen @ ₹10 = ₹100', the payment question again; no saved-sale search",
-      (t, r) => /Badla: 10 Pen @ ₹10 = ₹100/.test(t) && !/saved sale|Saved sale/.test(t) && /Dono sales ka payment/.test(t) && !!r?.choices.some((x) => x.title === "Sab poora mila"));
+    c.expect("'Aree galti ho gyi, Pen 10 rup each me sale kiya hai'", "applied to the WAITING entry: '✏️ Update: 10 Pen @ ₹10 = ₹100', the payment question again; no saved-sale search",
+      (t, r) => /✏️ Update: 10 Pen @ ₹10 = ₹100/.test(t) && !/saved sale|Saved sale/.test(t) && /Dono sales ka payment/.test(t) && !!r?.choices.some((x) => x.title === "Sab poora mila"));
     await c.tap("Sab poora mila");
     c.expect("tap 'Sab poora mila'", "both: 2 Bottle @ ₹120 = ₹240 and 10 Pen @ ₹10 = ₹100, poora mila", all(has(/2 Bottle @ ₹120/), has(/10 Pen @ ₹10/), has(/poora mila/), has(/Save/)));
     await c.tap("✅ Save");
@@ -929,11 +929,11 @@ const scenarios: Scenario[] = [
   ["WAITING regressions: 'nahi nahi 12 bottle the', 'sorry, 2500 tha'", async (c) => {
     await c.say("10 bottle 2000 poora paid");
     await c.say("nahi nahi 12 bottle the");
-    c.expect("'nahi nahi 12 bottle the' (waiting at Save)", "applied: 12 Bottle (rate question or Badla), not a new sale, nothing cancelled",
+    c.expect("'nahi nahi 12 bottle the' (waiting at Save)", "applied: 12 Bottle (rate question or Update), not a new sale, nothing cancelled",
       (t) => /12 Bottle|Quantity 12/.test(t) && !/cancel kar di|Pichli entry/.test(t));
     await c.say("10 bottle 2000");
     await c.say("sorry, 2500 tha");
-    c.expect("'sorry, 2500 tha' (waiting at payment)", "'Badla: 10 Bottle @ ₹250 = ₹2,500' + payment question", (t, r) => /Badla: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("'sorry, 2500 tha' (waiting at payment)", "'✏️ Update: 10 Bottle @ ₹250 = ₹2,500' + payment question", (t, r) => /✏️ Update: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
   }],
   ["WAITING but the message is about an earlier SAVED sale -> saved-sale search", async (c) => {
     await c.say("4 bottle 800 poora paid Verma ji");
@@ -941,6 +941,59 @@ const scenarios: Scenario[] = [
     await c.say("5 keychain 250");
     await c.say("pichli sale galat thi, Verma ji wali mein 5 bottle the");
     c.expect("'pichli sale galat thi, Verma ji wali mein 5 bottle the'", "the saved Verma ji sale is opened for changing", has(/Saved sale badal rahe hain/));
+  }],
+
+  // ---------------- Ask anything + insights (numbers from code, never the AI) ----------------
+  ["ASK ANYTHING: free-form questions in Hinglish / Hindi / English map to the right answer", async (c) => {
+    const d = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    Object.assign(T.variants.find((v: any) => v.id === 13), { cost_price: 120, stock_qty: 30, stock_set_at: d(20) });
+    Object.assign(T.variants.find((v: any) => v.id === 11), { cost_price: 40, stock_qty: 500, stock_set_at: d(20) });
+    let id = 700;
+    const sale = (date: string, item: number, variant: number, qty: number, price: number, cost: number, customer: string, by: number, lead: string | null = null) =>
+      T.sales.push({ id: id++, business_id: 1, date, item_id: item, variant_id: variant, quantity: qty, unit_price: price, total: qty * price, amount_paid: qty * price, balance_due: 0, cost_price_at_sale: cost, customer_name: customer, sold_by_user_id: by, lead_source: lead, status: "active" });
+    const today = d(0);
+    sale(today, 3, 13, 10, 200, 120, "Shivam", 1, "indiamart");
+    sale(today, 1, 11, 20, 100, 40, "Gupta ji", 2);
+    T.expenses.push({ id: 1, business_id: 1, date: d(7), amount: 900, category: "courier_transport" });
+    T.receivables.push({ id: 1, business_id: 1, sale_id: 700, customer_name: "Shivam", amount: 1500, amount_received: 0, status: "pending" });
+    const Q: [string, string, RegExp][] = [
+      ["Is mahine Shivam ne kitna kharida?", "Shivam's summary", /Shivam, Is mahine[\s\S]*₹2,000 ka maal/],
+      ["Sabse zyada profit kis item pe?", "most profit by item", /sabse zyada munafa[\s\S]*1\. White Mug: munafa ₹1,200/],
+      ["Pichle hafte kitna kharcha hua?", "last week's expenses", /Pichle hafte[\s\S]*kharcha ₹900/],
+      ["aaj kitna munafa hua?", "today's profit", /Munafa ₹2,000 \(50%\)/],
+      ["white mug is mahine kitne bike?", "White Mug sales this month", /White Mug[\s\S]*Bikri ₹2,000 \(1 sale, 20 pcs\)/],
+      ["who owes us the most money?", "dues", /Sabse zyada baaki[\s\S]*Shivam: ₹1,500/],
+      ["which item will run out first?", "stock run-out", /Stock kab khatam hoga[\s\S]*Bottle: 30 bache/],
+      ["इस महीने सबसे ज़्यादा क्या बिका?", "top items (Hindi)", /sabse zyada bike[\s\S]*1\. White Mug: 20 pcs/],
+      ["is hafte ki bikri pichle hafte se zyada hai kya?", "compare weeks", /Is hafte[\s\S]*₹4,000[\s\S]*Pichle hafte/],
+      ["sabse accha lead source kaunsa hai?", "lead sources", /1\. IndiaMART: ₹2,000/],
+      ["Dhruv ne is mahine kitna becha?", "sales by person", /Dhruv: ₹2,000 \(1\)/],
+      ["top customer kaun hai is mahine?", "top customers", /top customers[\s\S]*(Gupta ji|Shivam): ₹2,000/],
+      ["stock kitne ka pada hai?", "stock value", /Stock ki keemat \(cost par\): ₹23,600/],
+    ];
+    for (const [q, what, re] of Q) {
+      await c.say(q);
+      c.expect(`'${q}'`, what, has(re));
+    }
+    await c.say("agle mahine GST kitna bharna padega?");
+    c.expect("unsupported", "'Yeh abhi nahi bata sakte' + suggested questions", all(has(/Yeh abhi nahi bata sakte/), has(/Yeh pooch sakte hain/)));
+    c.from("910000000002");
+    await c.say("is mahine ka profit kitna hua?");
+    c.expect("staff asks profit", "owner only, no amounts", all(has(/sirf owner/), not(/₹/)));
+    await c.say("sabse zyada kya bika is mahine?");
+    c.expect("staff asks best sellers", "answered", has(/1\. White Mug: 20 pcs/));
+  }],
+
+  // ---------------- "Update:" only for a real correction (founder's example, 29 Nov) ----------------
+  ["UPDATE LINE: answering 'Kaunsa mug?' shows the normal summary; a correction shows '✏️ Update:'", async (c) => {
+    await c.say("शर्मा जी को 1 दर्जन मग दिया 1800 के, 1000 जमा बाकी उधार");
+    c.expect("founder's message", "asks which mug", (t, r) => /mug/i.test(t) && !!r?.choices.some((x) => x.title.startsWith("White Mug")));
+    await c.say("white mug");
+    c.expect("'white mug' (an answer)", "the normal summary: 12 White Mug @ ₹150 = ₹1,800, ₹1,000 mila, ₹800 baaki; NO 'Update:' / 'Badla:'",
+      all(has(/12 White Mug @ ₹150/), has(/₹1,000 mila/), has(/₹800 baaki/), has(/Save/), not(/Update:|Badla:|बदला:/)));
+    await c.say("galti ho gayi, rate 160 tha");
+    c.expect("'galti ho gayi, rate 160 tha' (a correction)", "'✏️ Update: 12 White Mug @ ₹160 …'", has(/✏️ Update: 12 White Mug @ ₹160/));
   }],
 
   // ---------------- Two customers with similar names (the "Shivam" bug, 29 Nov) ----------------
@@ -1092,11 +1145,11 @@ const scenarios: Scenario[] = [
     c.expect("tap बदलें", "Hindi edit menu", (_t, r) => r?.kind === "list" && ["प्रोडक्ट", "पीस", "रेट", "कस्टमर", "पेमेंट"].every((x) => r.choices.some((ch) => ch.title === x)));
     await c.tap("पीस");
     await c.say("4");
-    c.expect("पीस > '4' (total was given)", "'बदला: 4 Bottle' + 'रेट ₹200 ही है? … ₹800' with Hindi buttons",
-      (t, r) => /बदला: 4 Bottle/.test(t) && /रेट ₹200 ही है/.test(t) && ["हाँ, ₹800", "टोटल ₹2,000 ही"].every((x) => r?.choices.some((ch) => ch.title === x)));
+    c.expect("पीस > '4' (total was given)", "'✏️ अपडेट: 4 Bottle' + 'रेट ₹200 ही है? … ₹800' with Hindi buttons",
+      (t, r) => /✏️ अपडेट: 4 Bottle/.test(t) && /रेट ₹200 ही है/.test(t) && ["हाँ, ₹800", "टोटल ₹2,000 ही"].every((x) => r?.choices.some((ch) => ch.title === x)));
     await c.tap("हाँ, ₹800");
-    c.expect("tap 'हाँ, ₹800'", "'बदला: 4 Bottle @ ₹200 = ₹800' + payment buttons",
-      (t, r) => /बदला: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("tap 'हाँ, ₹800'", "'✏️ अपडेट: 4 Bottle @ ₹200 = ₹800' + payment buttons",
+      (t, r) => /✏️ अपडेट: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["LANG English PRD example", async (c) => {
@@ -1165,7 +1218,7 @@ const scenarios: Scenario[] = [
     await c.say("10 bottle 2000");
     // The old entry was FINISHED (only the customer was being edited): set aside + asked, never cancelled
     c.expect("'10 bottle 2000' instead of a name", "NOT saved as customer name; new payment buttons; finished old entry set aside ('Save karein?')",
-      (t) => !/Badla: .*10 bottle 2000/i.test(t) && /₹2,000 mein se kitna payment mila/.test(t) && /Pichli entry \(10 Bottle.*Save karein\?/.test(t) && !/cancel kar di/.test(t));
+      (t) => !/✏️ Update: .*10 bottle 2000/i.test(t) && /₹2,000 mein se kitna payment mila/.test(t) && /Pichli entry \(10 Bottle.*Save karein\?/.test(t) && !/cancel kar di/.test(t));
   }],
 
   ["NEW SALE in Hindi at payment question", async (c) => {
@@ -1194,10 +1247,10 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.say("4");
     c.expect("Badlo -> '4'", "'4 kya hai' + [Quantity 4] [Rate ₹4] [Payment ₹4], nothing changed",
-      (t, r) => /4 kya hai/.test(t) && ["Quantity 4", "Rate ₹4", "Payment ₹4"].every((x) => r?.choices.some((ch) => ch.title === x)) && !/Badla/.test(t));
+      (t, r) => /4 kya hai/.test(t) && ["Quantity 4", "Rate ₹4", "Payment ₹4"].every((x) => r?.choices.some((ch) => ch.title === x)) && !/Update:/.test(t));
     await c.tap("Quantity");
-    c.expect("tap Quantity", "'Badla: 4 Bottle @ ₹200 = ₹800' + payment buttons",
-      (t, r) => /Badla: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("tap Quantity", "'✏️ Update: 4 Bottle @ ₹200 = ₹800' + payment buttons",
+      (t, r) => /✏️ Update: 4 Bottle @ ₹200 = ₹800/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["Badlo + bare '1000' -> Payment", async (c) => {
@@ -1205,8 +1258,8 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.say("1000");
     await c.tap("Payment");
-    c.expect("'1000' > Payment", "'Badla: ... ₹1,000 mila' then asks the customer for ₹1,000 baaki",
-      all(has(/Badla: 10 Bottle @ ₹200 = ₹2,000, ₹1,000 mila/), has(/₹1,000 baaki/), has(/customer/i)));
+    c.expect("'1000' > Payment", "'✏️ Update: ... ₹1,000 mila' then asks the customer for ₹1,000 baaki",
+      all(has(/✏️ Update: 10 Bottle @ ₹200 = ₹2,000, ₹1,000 mila/), has(/₹1,000 baaki/), has(/customer/i)));
   }],
 
   ["Badlo + '1' is not Save", async (c) => {
@@ -1229,7 +1282,7 @@ const scenarios: Scenario[] = [
     c.expect("tap Payment", "payment buttons for ₹2,000", (t, r) => /₹2,000/.test(t) && c.isPaymentQuestion(t, r));
     await c.tap("Kuch baaki hai");
     await c.say("500");
-    c.expect("'500'", "'Badla: ... ₹500 mila' + who owes ₹1,500", all(has(/Badla: .*₹500 mila/), has(/₹1,500 baaki/)));
+    c.expect("'500'", "'✏️ Update: ... ₹500 mila' + who owes ₹1,500", all(has(/✏️ Update: .*₹500 mila/), has(/₹1,500 baaki/)));
   }],
 
   ["Typed 'payment' after Badlo", async (c) => {
@@ -1244,8 +1297,8 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.tap("Rate");
     await c.say("250");
-    c.expect("Rate > '250'", "'Badla: 10 Bottle @ ₹250 = ₹2,500' + payment buttons",
-      (t, r) => /Badla: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("Rate > '250'", "'✏️ Update: 10 Bottle @ ₹250 = ₹2,500' + payment buttons",
+      (t, r) => /✏️ Update: 10 Bottle @ ₹250 = ₹2,500/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["Badlo > Customer", async (c) => {
@@ -1253,8 +1306,8 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.tap("Customer");
     await c.say("Verma ji");
-    c.expect("Customer > 'Verma ji'", "'Badla: ..., Verma ji', still poora mila, Save/Badlo",
-      (t, r) => /Badla: .*Verma ji/.test(t) && /poora mila/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+    c.expect("Customer > 'Verma ji'", "'✏️ Update: ..., Verma ji', still poora mila, Save/Badlo",
+      (t, r) => /✏️ Update: .*Verma ji/.test(t) && /poora mila/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
   }],
 
   ["Badlo > Product", async (c) => {
@@ -1263,7 +1316,7 @@ const scenarios: Scenario[] = [
     await c.tap("Product");
     c.expect("tap Product", "product menu", (_t, r) => r?.kind === "list" && !!r.choices.some((x) => x.title === "Thermos"));
     await c.tap("Thermos");
-    c.expect("pick Thermos", "'Badla: 10 Thermos ...'", has(/Badla: 10 Thermos/));
+    c.expect("pick Thermos", "'✏️ Update: 10 Thermos ...'", has(/✏️ Update: 10 Thermos/));
   }],
 
   ["Badlo > cancel", async (c) => {
@@ -1309,11 +1362,11 @@ const scenarios: Scenario[] = [
     await c.tap("✏️ Badlo");
     await c.tap("Quantity");
     await c.say("4");
-    c.expect("Badlo > Quantity > '4'", "'Badla: 4 Bottle' then 'Rate ₹200 hi hai? ... ₹800'",
-      all(has(/Badla: 4 Bottle/), has(/Rate ₹200 hi hai/), has(/₹800/)));
+    c.expect("Badlo > Quantity > '4'", "'✏️ Update: 4 Bottle' then 'Rate ₹200 hi hai? ... ₹800'",
+      all(has(/✏️ Update: 4 Bottle/), has(/Rate ₹200 hi hai/), has(/₹800/)));
     await c.tap("Haan, ₹800");
-    c.expect("tap 'Haan, ₹800'", "'Badla: 4 Bottle @ ₹200 = ₹800'; payment asked again",
-      (t, r) => /Badla: 4 Bottle @ ₹200 = ₹800/.test(t) && !/₹500/.test(t) && c.isPaymentQuestion(t, r));
+    c.expect("tap 'Haan, ₹800'", "'✏️ Update: 4 Bottle @ ₹200 = ₹800'; payment asked again",
+      (t, r) => /✏️ Update: 4 Bottle @ ₹200 = ₹800/.test(t) && !/₹500/.test(t) && c.isPaymentQuestion(t, r));
   }],
 
   ["'Kuch baaki hai' then full total", async (c) => {

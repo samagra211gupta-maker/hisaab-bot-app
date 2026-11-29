@@ -22,6 +22,7 @@ export interface Item {
   id: number; name: string; category: string | null;
   // Stage 4 (loaded by conversation.ts; never sent to the AI): stock, usual selling price, cost
   aliases?: string[];      // other names ("magic cup" = Magic Mug)
+  pack_sizes?: Record<string, number>; // "peti": 24 (packs.ts)
   variants?: Variant[];    // its variants (at least "General"); stock and cost live HERE
 }
 // A variant of an item (Bottle 500ml). Cost is owner-only and never sent to the AI.
