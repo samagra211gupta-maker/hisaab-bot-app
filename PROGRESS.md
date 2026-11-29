@@ -351,3 +351,11 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **help / madad:** owner and staff lists with one example each, in the user's language.
 - **Dashboard:** Top customers, Profit by item (sales, cost, profit, margin %). Dashboard is owner-only.
 - DB: migration 010 (sales.lead_source, alerts_log.body/delivered_at, save_sale stores lead_source), 011 (pg_cron + pg_net jobs). Secret CRON_SECRET (function) = Vault 'cron_secret'.
+
+## Fix: two customers with similar names were merged (29 Nov 2026)
+
+- Bug: "Shivam" (tapped "Naya customer") and "Shivam bhaiya" share the name key "shivam" (honorifics dropped), so dues, payments and khata merged them (₹5,500 + ₹1,500 = ₹7,000), and "Shivam ne 500 de diye" went to Shivam bhaiya.
+- Now a customer = one name key, and two customers the user calls different never share one: "Naya customer" with a clashing name asks "Pehchaan ke liye naam mein kuch jodiye (jaise 'Shivam Aminabad')" with a [Shivam (2)] button. A typed name must build on the one said; otherwise the message is handled normally.
+- "Kaunse Shivam?" (each customer + what they owe, + Naya customer for sales) is asked for sales, payments, khata and "X ka source …" whenever more than one customer could be meant (same key, similar sound, or one name starting with the other), even if one name matches exactly. Typed "1"/"2" also works. Delete: sales of every possible customer are listed with names.
+- Data fix (backup first): sale #13 + due #8 renamed "Shivam" -> "Shivam (2)" (scripts/datafix/2026-11-29_separate_shivam.sql). The wrong ₹500 payment was never saved.
+- Tests: the founder's exact messages (TWO SHIVAMS scenarios, 23 checks). Full suite 295/295.

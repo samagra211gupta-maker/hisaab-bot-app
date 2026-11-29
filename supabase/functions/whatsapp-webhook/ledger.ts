@@ -12,9 +12,9 @@
 
 import { forBusiness } from "./tenant.ts";
 import { sendText } from "./whatsapp.ts";
-import { soundKey, todayIST } from "./extract.ts";
+import { todayIST } from "./extract.ts";
 import { data, type Lang, type Localized, rupees, shortDate, t } from "./messages.ts";
-import { customerKey } from "./records.ts";
+import { customerCandidates, customerKey, loadCustomers, sendCustomerChoice } from "./records.ts";
 import type { User } from "./conversation.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -22,10 +22,9 @@ type Row = any;
 export interface LedgerLine { date: string; kind: "sale" | "payment"; text: string; debit: number; credit: number; balance: number }
 export interface Ledger { name: string; lines: LedgerLine[]; sold: number; paid: number; due: number; sales: number; source: string | null }
 
-const sameCustomer = (a: string, b: string) => {
-  const ka = customerKey(a), kb = customerKey(b);
-  return ka === kb || (soundKey(ka).length >= 2 && soundKey(ka) === soundKey(kb));
-};
+// ONE customer = one name key (Sharma ji / Sharmaji). Never a similar-sounding other customer:
+// which customer is meant is settled before (sendLedger asks "Kaunse Shivam?").
+const sameCustomer = (a: string, b: string) => customerKey(a) === customerKey(b);
 
 export async function customerLedger(businessId: number, words: string): Promise<Ledger | null> {
   const db = forBusiness(businessId);
@@ -87,8 +86,16 @@ export function ledgerRequest(text: string): string | null {
   return m[1].trim();
 }
 
-export async function sendLedger(user: User, lang: Lang, from: string, words: string) {
+// exact: the name came from a "Kaunse Shivam?" button (no more asking)
+export async function sendLedger(user: User, lang: Lang, from: string, words: string, exact = false) {
   if (user.role !== "owner") return await sendText(from, t(lang, "ownerOnly"), user);
+  if (!exact) {
+    const cands = customerCandidates(words, await loadCustomers(user));
+    if (cands.length > 1) {
+      return await sendCustomerChoice(user, from, t(lang, "q_which_customer", { typed: data(words) }), cands, (c) => `h:0:0:${c.name}`);
+    }
+    if (cands.length === 1) words = cands[0].name;
+  }
   const l = await customerLedger(user.business_id, words);
   if (!l) return await sendText(from, t(lang, "ledgerNone", { name: data(words) }), user);
   return await sendText(from, ledgerText(lang, l), user);

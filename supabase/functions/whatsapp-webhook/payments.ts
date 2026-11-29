@@ -14,7 +14,7 @@ import { forBusiness } from "./tenant.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import { soundKey } from "./extract.ts";
 import { data, type Lang, lines, type Localized, rupees, shortDate, t } from "./messages.ts";
-import { customerKey } from "./records.ts";
+import { couldBe, customerKey } from "./records.ts";
 import type { User } from "./conversation.ts";
 
 const db = (u: User) => forBusiness(u.business_id);
@@ -40,17 +40,18 @@ export async function openDues(user: User): Promise<CustomerDues[]> {
   return [...map.values()].sort((a, b) => a.oldest.localeCompare(b.oldest));
 }
 
-// The customer a name means: exact key, else the same sound ("Sharmaji" ~ "Sharma ji")
-function findCustomer(words: string | null, all: CustomerDues[]): { exact?: CustomerDues; similar?: CustomerDues } {
+// The customer a name means. Several customers with dues could be meant ("Shivam" -> Shivam bhaiya,
+// Shivam (2)): ask, even when one of them matches exactly. One: the same key is used, a similar
+// name ("Sharmaji" ~ "Sharma ji") is asked about.
+function findCustomer(words: string | null, all: CustomerDues[]): { exact?: CustomerDues; similar?: CustomerDues; several?: CustomerDues[] } {
   if (!words) return {};
-  const k = customerKey(words);
-  const exact = all.find((c) => c.key === k);
-  if (exact) return { exact };
-  const similar = all.find((c) => soundKey(k).length >= 2 && soundKey(c.key) === soundKey(k));
-  return similar ? { similar } : {};
+  const cands = all.filter((c) => couldBe(words, c.key));
+  if (cands.length > 1) return { several: cands };
+  if (!cands.length) return {};
+  return cands[0].key === customerKey(words) ? { exact: cands[0] } : { similar: cands[0] };
 }
 
-interface PayState { payment: true; typed: string | null; customer: string | null; amount: number | null; source_message_id: string; asked: "customer" | "amount" | "confirm" | "cap"; names: string[] }
+interface PayState { payment: true; typed: string | null; customer: string | null; amount: number | null; source_message_id: string; asked: "customer" | "amount" | "confirm" | "cap"; names: string[]; pick?: number[] }
 
 export async function startPayment(user: User, lang: Lang, from: string, customerWords: string | null, amount: number | null, waId: string, prefix: Localized | "" = "") {
   const all = await openDues(user);
@@ -62,6 +63,17 @@ export async function startPayment(user: User, lang: Lang, from: string, custome
   const { data: row, error } = await db(user).from("pending_entries")
     .insert({ user_id: user.id, entry_type: "payment", extracted_json: state, status: "awaiting" }).select("id").single();
   if (error || !row) return await sendText(from, t(lang, "sorry"), user);
+  if (m.several) {
+    // "Kaunse Shivam?  1. Shivam bhaiya (₹5,500 baaki)  2. Shivam (2) (₹1,500 baaki)"
+    state.pick = m.several.map((c) => all.indexOf(c)); // a typed "1" / "2" picks from these
+    await save(user, row.id, state);
+    const list = m.several.map((c, j) => `${j + 1}. ${c.name} (${rupees(c.total)} ${t(lang, "dueWord")})`).join("\n");
+    const body = t(lang, "q_which_customer", { typed: data(customerWords ?? ""), list: data(list) });
+    const choices: Choice[] = m.several.map((c) => ({ id: `y:${row.id}:0:cust:${all.indexOf(c)}`, title: data(`${c.name} ${rupees(c.total)}`.slice(0, m.several!.length <= 2 ? 20 : 24)) }));
+    choices.push({ id: `y:${row.id}:0:cancel`, title: t(lang, "btnCancel") });
+    if (choices.length <= 3) return await sendButtons(from, body, choices, user, lines(body, t(lang, "fbWhichCustomer")), t(lang, "allCorrect"));
+    return await sendList(from, body, t(lang, "menuPick"), choices, user, lines(body, t(lang, "fbWhichCustomer")));
+  }
   if (!state.customer && m.similar) {
     // "Sharmaji": is it the existing Sharma ji (₹X baaki)?
     const i = all.indexOf(m.similar);
@@ -158,6 +170,16 @@ export async function handlePaymentAmount(user: User, lang: Lang, from: string, 
   const { data: rows } = await db(user).from("pending_entries").select("id, status, entry_type, extracted_json")
     .eq("user_id", user.id).eq("status", "awaiting").eq("entry_type", "payment");
   // deno-lint-ignore no-explicit-any
+  const latest = ((rows ?? []) as any[]).sort((a, b) => b.id - a.id)[0];
+  // "Kaunse Shivam?" answered by typing "1" / "2"
+  const pick = latest?.extracted_json?.asked === "customer" ? latest.extracted_json.pick as number[] | undefined : undefined;
+  if (pick && Number.isInteger(num) && num >= 1 && num <= pick.length) {
+    const s = latest.extracted_json as PayState;
+    s.customer = s.names[pick[num - 1]] ?? null;
+    s.pick = undefined;
+    await next(user, lang, from, latest.id, s, await openDues(user));
+    return true;
+  }
   const row = ((rows ?? []) as any[]).filter((r) => r.extracted_json?.asked === "amount").sort((a, b) => b.id - a.id)[0];
   if (!row) return false;
   const s = row.extracted_json as PayState;

@@ -252,6 +252,19 @@ const M = {
     english: (p) => `"${p.typed}": is this ${p.name} (the existing customer${p.due ? `, ${p.due} due` : ""})?`,
     hindi: (p) => `"${p.typed}": क्या यह ${p.name} हैं (पहले वाले${p.due ? `, ${p.due} बाकी` : ""})?`,
   },
+  q_which_customer: {
+    hinglish: (p) => `Kaunse ${p.typed}?${p.list ? `\n${p.list}` : ""}`,
+    english: (p) => `Which ${p.typed}?${p.list ? `\n${p.list}` : ""}`,
+    hindi: (p) => `कौन से ${p.typed}?${p.list ? `\n${p.list}` : ""}`,
+  },
+  q_customer_name: {
+    hinglish: (p) => `Naya customer. "${p.typed}" jaisa naam pehle se hai (${p.others}).\nPehchaan ke liye naam mein kuch jodiye (jaise "${p.example}"), ya neeche wala naam chuniye.`,
+    english: (p) => `New customer. A similar name already exists (${p.others}).\nPlease add something to tell them apart (like "${p.example}"), or choose the name below.`,
+    hindi: (p) => `नया कस्टमर। "${p.typed}" जैसा नाम पहले से है (${p.others})।\nपहचान के लिए नाम में कुछ जोड़िए (जैसे "${p.example}"), या नीचे वाला नाम चुनिए।`,
+  },
+  fbWhichCustomer: { hinglish: () => `Number likhiye (1, 2…), ya "naya"`, english: () => `Reply with the number (1, 2…), or "new"`, hindi: () => `नंबर लिखिए (1, 2…), या "नया"` },
+  fbCustomerName: { hinglish: (p) => `Naam likhiye, ya "haan" likhiye: ${p.name}`, english: (p) => `Type the name, or "yes" for: ${p.name}`, hindi: (p) => `नाम लिखिए, या "हाँ" लिखिए: ${p.name}` },
+  dueWord: { hinglish: () => "baaki", english: () => "due", hindi: () => "बाकी" },
   btnSameCustomer: { hinglish: (p) => `Haan, ${p.name}`, english: (p) => `Yes, ${p.name}`, hindi: (p) => `हाँ, ${p.name}` },
   btnNewCustomer: { hinglish: () => "Naya customer", english: () => "New customer", hindi: () => "नया कस्टमर" },
   // ---------- Stage 4: new item ----------

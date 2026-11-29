@@ -35,7 +35,10 @@ async function freshDb() {
   await db.exec(`create role service_role; create role authenticated; create role anon;
     create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
     set timezone to '${live.timezone}';`);
-  for (const v of liveMigrations) await db.exec(read(`${root}supabase/migrations/${migrationFile(v)}`));
+  for (const v of liveMigrations) {
+    if (migrationFile(v).includes("_owner_schedule")) continue; // pg_cron jobs only: no tables or data
+    await db.exec(read(`${root}supabase/migrations/${migrationFile(v)}`));
+  }
   return db;
 }
 const schemaOf = async (db: PGlite) => (await db.query<{ s: unknown }>(SCHEMA_SQL)).rows[0].s;

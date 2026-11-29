@@ -587,7 +587,10 @@ const scenarios: Scenario[] = [
     await c.say("3 bottle 600 udhaar sharma");
     c.expect("'… sharma'", "asked again (₹2,500 baaki now)", has(/Sharma ji hain \(pehle wale, ₹2,500 baaki\)/));
     await c.tap("Naya customer");
-    c.expect("tap 'Naya customer'", "keeps the new name (not 'Sharma ji')", (t) => /\bsharma\b/i.test(t) && !/Sharma ji/.test(t) && /Save/.test(t));
+    c.expect("tap 'Naya customer'", "a new customer must be told apart: asks to add something, offers [Sharma (2)]",
+      (t, r) => /Pehchaan ke liye/.test(t) && !!r?.choices.some((x) => x.title === "Sharma (2)"));
+    await c.tap("Sharma (2)");
+    c.expect("tap 'Sharma (2)'", "the confirmation uses 'Sharma (2)' (not 'Sharma ji')", all(has(/Sharma \(2\)/), not(/Sharma ji/), has(/Save/)));
   }],
   ["STAGE4 owner adds an unknown item from the question", async (c) => {
     await c.say("30 pen 2000 advance");
@@ -938,6 +941,70 @@ const scenarios: Scenario[] = [
     await c.say("5 keychain 250");
     await c.say("pichli sale galat thi, Verma ji wali mein 5 bottle the");
     c.expect("'pichli sale galat thi, Verma ji wali mein 5 bottle the'", "the saved Verma ji sale is opened for changing", has(/Saved sale badal rahe hain/));
+  }],
+
+  // ---------------- Two customers with similar names (the "Shivam" bug, 29 Nov) ----------------
+  ["TWO SHIVAMS: 'Naya customer' stays separate everywhere (founder's exact messages)", async (c) => {
+    await c.say("75 bottle 17000 Shivam bhaiya ko, 1500 mila");
+    await c.tap("✅ Save");
+    await c.say("Shivam bhaiya ne 10000 de diye");
+    await c.tap("✅ Save");
+    c.expect("setup", "Shivam bhaiya owes ₹5,500", () => T.receivables.length === 1 && T.receivables[0].amount - T.receivables[0].amount_received === 5500);
+    await c.say("Indiamart wale Shivam ko 10 bottle 2000, 500 mila, PO 45 din");
+    c.expect("founder's message 1", "'kya yeh Shivam bhaiya hain (pehle wale, ₹5,500 baaki)?'", (t, r) => /Shivam bhaiya hain \(pehle wale, ₹5,500 baaki\)/.test(t) && !!r?.choices.some((x) => x.title === "Naya customer"));
+    await c.tap("Naya customer");
+    c.expect("tap 'Naya customer'", "asks for a distinguishing name, offers [Shivam (2)]", (t, r) => /Pehchaan ke liye/.test(t) && /Shivam bhaiya/.test(t) && !!r?.choices.some((x) => x.title === "Shivam (2)"));
+    await c.tap("Shivam (2)");
+    c.expect("tap 'Shivam (2)'", "confirmation for Shivam (2), ₹1,500 baaki", all(has(/Shivam \(2\)/), has(/₹1,500 baaki/), has(/Save/)));
+    await c.tap("✅ Save");
+    c.expect("saved", "a separate due for 'Shivam (2)' (₹1,500); Shivam bhaiya still ₹5,500",
+      () => T.receivables.some((r: any) => r.customer_name === "Shivam (2)" && r.amount === 1500) && T.receivables.some((r: any) => r.customer_name === "Shivam bhaiya" && r.amount - r.amount_received === 5500));
+    await c.say("kaun kitna dena hai");
+    c.expect("dues list", "two separate lines: Shivam bhaiya ₹5,500 and Shivam (2) ₹1,500 (never ₹7,000)", all(has(/Shivam bhaiya: ₹5,500/), has(/Shivam \(2\): ₹1,500/), not(/Shivam[^\n]*₹7,000/)));
+    await c.say("Shivam ne 500 de diye");
+    c.expect("founder's message 2", "'Kaunse Shivam?' with both customers and what each owes; nothing merged",
+      (t, r) => /Kaunse Shivam\?/.test(t) && /Shivam bhaiya \(₹5,500 baaki\)/.test(t) && /Shivam \(2\) \(₹1,500 baaki\)/.test(t) && !/₹7,000/.test(t) && (r?.choices.length ?? 0) >= 2);
+    await c.tap("Shivam (2)");
+    c.expect("tap 'Shivam (2)'", "'Shivam (2) ne ₹500 diye. Baaki ₹1,500 → ₹1,000'", all(has(/Shivam \(2\) ne ₹500 diye/), has(/₹1,500 → ₹1,000/)));
+    await c.tap("✅ Save");
+    c.expect("saved", "the payment went to Shivam (2) only; Shivam bhaiya unchanged at ₹5,500",
+      () => T.receivables.find((r: any) => r.customer_name === "Shivam (2)").amount_received === 500 && T.receivables.find((r: any) => r.customer_name === "Shivam bhaiya").amount_received === 10000);
+    await c.say("Shivam bhaiya ne 1000 diye");
+    c.expect("'Shivam bhaiya ne …' (an exact name, but another Shivam exists)", "still asks 'Kaunse Shivam bhaiya?'", has(/Kaunse Shivam bhaiya\?/));
+    await c.say("1");
+    c.expect("typed '1'", "Shivam bhaiya: Baaki ₹5,500 → ₹4,500", all(has(/Shivam bhaiya ne ₹1,000 diye/), has(/₹5,500 → ₹4,500/)));
+    await c.tap("❌ Cancel");
+    await c.say("Shivam ka khata");
+    c.expect("'Shivam ka khata'", "'Kaunse Shivam?' with buttons", (t, r) => /Kaunse Shivam\?/.test(t) && !!r?.choices.some((x) => x.title.startsWith("Shivam (2)")));
+    await c.tap("Shivam (2)");
+    c.expect("tap 'Shivam (2)'", "only Shivam (2)'s khata: sale ₹2,000, payment ₹500, ₹1,000 baaki; no ₹17,000",
+      all(has(/Shivam \(2\) ka khata/), has(/Abhi baaki: ₹1,000/), not(/17,000/)));
+    await c.say("Shivam ka source Referral");
+    c.expect("'Shivam ka source Referral'", "asks which Shivam (never sets it on both)", (t) => /Kaunse Shivam\?/.test(t) && !T.sales.some((x: any) => x.lead_source === "referral"));
+    await c.tap("Shivam bhaiya");
+    c.expect("tap 'Shivam bhaiya'", "only Shivam bhaiya's sale", () => T.sales.filter((x: any) => x.lead_source === "referral").length === 1 && T.sales.find((x: any) => x.customer_name === "Shivam (2)").lead_source === "indiamart");
+    await c.say("Shivam ko 5 bottle 1000 udhaar");
+    c.expect("a new sale to 'Shivam'", "'Kaunse Shivam?' with both + Naya customer", (t, r) => /Kaunse Shivam\?/.test(t) && !!r?.choices.some((x) => x.title === "Naya customer"));
+    await c.tap("Shivam bhaiya");
+    c.expect("tap 'Shivam bhaiya'", "the sale is for Shivam bhaiya", all(has(/Shivam bhaiya/), has(/Save/)));
+  }],
+  ["TWO SHIVAMS: a typed distinguishing name; a typed name that still clashes is asked again", async (c) => {
+    await c.say("10 bottle 2000 Shivam bhaiya ko, 500 mila");
+    await c.tap("✅ Save");
+    await c.say("Shivam ko 3 bottle 600 udhaar");
+    await c.tap("Naya customer");
+    await c.say("Shivam bhai");
+    c.expect("typed 'Shivam bhai' (looks the same as 'Shivam bhaiya')", "asked again to add something", (t) => /Pehchaan ke liye/.test(t));
+    await c.say("Shivam Aminabad");
+    c.expect("typed 'Shivam Aminabad'", "confirmation for Shivam Aminabad", all(has(/Shivam Aminabad/), has(/Save/)));
+    await c.say("galti ho gayi, 4 bottle the");
+    c.expect("a correction afterwards", "the name stays 'Shivam Aminabad' (not asked again)", all(has(/4 Bottle/), has(/Shivam Aminabad/), not(/Pehchaan ke liye|kya yeh Shivam/)));
+    await c.tap("Haan, ₹800");
+    c.expect("tap 'Haan, ₹800'", "still Shivam Aminabad, no customer question", all(has(/Shivam Aminabad/), not(/Pehchaan ke liye|kya yeh Shivam|Kaunse/)));
+    await c.say("kuch nahi mila");
+    c.expect("'kuch nahi mila'", "still Shivam Aminabad, ready to save", all(has(/Shivam Aminabad/), has(/Save/), not(/Pehchaan ke liye|kya yeh Shivam|Kaunse/)));
+    await c.tap("✅ Save");
+    c.expect("saved", "two separate customers", () => T.receivables.some((r: any) => r.customer_name === "Shivam Aminabad") && T.receivables.some((r: any) => r.customer_name === "Shivam bhaiya"));
   }],
 
   // ---------------- Due dates, lead source, ledger ----------------

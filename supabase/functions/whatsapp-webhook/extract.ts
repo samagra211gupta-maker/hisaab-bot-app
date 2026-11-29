@@ -54,6 +54,8 @@ export interface RawEntry {
   paid_for_total?: number | null; // the total the user's payment info was given for
   advance?: boolean;              // "advance"/"token"/"booking amount": the paid amount is a PART payment
   customer_checked?: string;      // Stage 4: this customer name was checked against existing customers
+  customer_new?: boolean;         // the user said "Naya customer": must get a name no existing customer has
+  customer_typed?: string;        // the name as first said, before it was resolved ("Shivam" -> "Shivam (2)")
   lead_source?: string | null;    // where the customer came from, ONLY if the message names it (checked in code)
   full_word_conflict?: boolean;   // "poora" AND an amount in the same message: asked if the amount < total
   due_date: string | null;      // YYYY-MM-DD, worked out by OUR code (see resolveDueDate)
@@ -95,6 +97,8 @@ export type QuestionKind =
   | "paid_but_due"        // fully paid, yet a due date was given
   | "rate_after_qty"      // quantity changed: keep the rate or keep the total? (conversation.ts)
   | "customer_same"       // the name looks like an existing customer: the same one? (conversation.ts)
+  | "customer_pick"       // several existing customers could be meant: "Kaunse Shivam?"
+  | "customer_name"       // a NEW customer whose name looks like an existing one: add something to it
   | "variant"             // the item has several variants and none was named ("Kaunsi bottle?")
   | "payment_all"         // several sales, none with its payment: asked once for all
   | "full_after_partial"  // said "kuch baaki hai" but typed the full total (conversation.ts)
@@ -851,7 +855,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       c.payment_stated = o.payment_stated ?? false;
       c.paid_for_total = o.paid_for_total ?? null; // still tied to the old total
       c.full_word_conflict = o.full_word_conflict ?? false;
-      if (c.customer_name === o.customer_name) c.customer_checked = o.customer_checked;
+      keepResolvedCustomer(c, o);
     } else {
       // "udhaar" / "nahi mila" with no amount = nothing received now
       if (c.amount_paid == null && !c.fully_paid && NOTHING_PAID_RE.test(reply)) {
@@ -867,7 +871,7 @@ export function guardCorrection(oldE: RawEntry[], newE: RawEntry[], reply: strin
       // Only if THIS reply says "poora" and gives the amount itself (a plain "poora" answer is clear)
       c.full_word_conflict = fullWordConflict(reply, c as unknown as RawEntry);
     }
-    if (c.customer_name === o.customer_name && o.customer_checked) c.customer_checked = o.customer_checked;
+    keepResolvedCustomer(c, o);
     // A variant chosen earlier stays while the product is the same
     if (c.variant_id == null && o.variant_id != null && (c.item_words ?? "") === (o.item_words ?? "")) c.variant_id = o.variant_id;
     // A changed due day must be a number said in this reply
@@ -1175,6 +1179,18 @@ function similarItems(name: string, items: Item[]): Item[] {
 }
 
 // (Sale summaries, money and date formatting live in messages.ts)
+
+// A customer already resolved ("Shivam" -> "Shivam bhaiya", or the new "Shivam (2)") stays resolved
+// when a later reply repeats the first name or says nothing about the customer
+// deno-lint-ignore no-explicit-any
+function keepResolvedCustomer(c: any, o: any) {
+  if (o.customer_typed && o.customer_checked && (!c.customer_name || c.customer_name === o.customer_typed)) c.customer_name = o.customer_name;
+  if (c.customer_name === o.customer_name) {
+    if (o.customer_checked) c.customer_checked = o.customer_checked;
+    if (o.customer_typed) c.customer_typed = o.customer_typed;
+    if (o.customer_new) c.customer_new = o.customer_new;
+  }
+}
 
 export const DEFAULT_DUE_DAYS = 15;
 export const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);

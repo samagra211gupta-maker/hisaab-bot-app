@@ -12,6 +12,7 @@ async function freshDb(seedBeforeStage4 = false) {
   await db.exec(`create role service_role; create role authenticated; create role anon;
     create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;`);
   for (const f of [...Deno.readDirSync(`${root}supabase/migrations`)].map((x) => x.name).sort()) {
+    if (f.includes("_owner_schedule")) continue; // pg_cron jobs only (not available in the test database)
     // Live data as it is today (before Stage 4): an item with stock and cost on the item itself
     if (seedBeforeStage4 && f.startsWith("20261129000004")) await db.exec(`update items set stock_qty = 37, cost_price = 80 where name = 'Bottle'`);
     await db.exec(Deno.readTextFileSync(`${root}supabase/migrations/${f}`));

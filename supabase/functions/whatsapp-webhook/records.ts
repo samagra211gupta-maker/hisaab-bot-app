@@ -104,13 +104,34 @@ export async function setCustomerSource(user: User, lang: Lang, from: string, te
   const m = text.match(SOURCE_SET_RE)!;
   const source = leadSourceIn(m[2], null) ?? (/^(other|any|baaki|अन्य)$/i.test(m[2].trim()) ? "other" : null);
   if (!source) return await sendText(from, t(lang, "sourceUnknown", { list: data(SOURCE_LABELS.join(", ")) }), user);
-  const key = customerKey(m[1]);
+  const cands = customerCandidates(m[1], await loadCustomers(user));
+  if (!cands.length) return await sendText(from, t(lang, "sourceNoSales", { name: data(m[1].trim()) }), user);
+  if (cands.length > 1) {
+    // "Kaunse Shivam?": never set it on two customers at once
+    const body = t(lang, "q_which_customer", { typed: data(m[1].trim()) });
+    return await sendCustomerChoice(user, from, body, cands, (c) => `o:0:0:${source}:${c.name}`);
+  }
+  return await applySource(user, lang, from, cands[0].name, source);
+}
+// Set the source on every sale of exactly this customer (same name key)
+export async function applySource(user: User, lang: Lang, from: string, name: string, source: string) {
+  if (!isOwner(user)) return await sendText(from, t(lang, "ownerOnly"), user);
+  const key = customerKey(name);
   const { data: rows } = await db(user).from("sales").select("id, customer_name, status").eq("status", "active");
   const ids = (rows ?? []).filter((r: { customer_name: string | null }) => r.customer_name && customerKey(r.customer_name) === key).map((r: { id: number }) => r.id);
-  if (!ids.length) return await sendText(from, t(lang, "sourceNoSales", { name: data(m[1].trim()) }), user);
+  if (!ids.length) return await sendText(from, t(lang, "sourceNoSales", { name: data(name) }), user);
   const { error } = await db(user).from("sales").update({ lead_source: source }).in("id", ids);
   if (error) { console.error("lead source update failed:", error); return await sendText(from, t(lang, "sorry"), user); }
-  return await sendText(from, t(lang, "sourceSet", { name: data(m[1].trim()), n: ids.length, source: data(sourceLabel(source)) }), user);
+  return await sendText(from, t(lang, "sourceSet", { name: data(name), n: ids.length, source: data(sourceLabel(source)) }), user);
+}
+// "Kaunse Shivam?": one button per customer (name + what they owe), a list if more than 3
+export async function sendCustomerChoice(user: User, from: string, body: Localized, cands: Customer[], idOf: (c: Customer) => string) {
+  const lang = (user as { language?: Lang }).language ?? "hinglish";
+  const label = (c: Customer) => `${c.name}${c.due > 0 ? ` ${rupees(c.due)}` : ""}`;
+  const fallback = lines(body, data(cands.map((c, i) => `${i + 1}. ${label(c)}`).join("\n")));
+  const choices = cands.slice(0, 10).map((c) => ({ id: idOf(c).slice(0, 200), title: data(label(c).slice(0, cands.length <= 3 ? 20 : 24)) }));
+  if (choices.length <= 3) return await sendButtons(from, body, choices, user, fallback, t(lang, "allCorrect"));
+  return await sendList(from, body, t(lang, "menuPick"), choices, user, fallback);
 }
 export const SOURCE_LABELS = ["IndiaMART", "JustDial", "BNI", "IEA", "Walk-in", "Google", "Referral", "Repeat", "Other"];
 export const sourceLabel = (k: string | null) => k ? SOURCE_LABELS[["indiamart", "justdial", "bni", "iea", "walkin", "google", "referral", "repeat", "other"].indexOf(k)] ?? k : "Not set";
@@ -180,34 +201,73 @@ export function customerKey(name: string): string {
 }
 const sameName = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
-export interface Customer { name: string; due: number }
-// Existing customers: names on saved sales and dues, with what they still owe
+// A CUSTOMER = one name key (Sharma ji / Sharmaji / शर्मा जी share the key "sharma").
+// Two people the user said are different ALWAYS have different keys: a "Naya customer" whose name
+// clashes gets a distinguishing name first ("Shivam Aminabad", or "Shivam (2)").
+export interface Customer { name: string; key: string; due: number; names: string[] }
+// Existing customers: names on saved sales and dues, grouped by key, with what they still owe
 export async function loadCustomers(user: User): Promise<Customer[]> {
   const [{ data: rec }, { data: sl }] = await Promise.all([
     db(user).from("receivables").select("customer_name, amount, amount_received, status"),
     db(user).from("sales").select("customer_name, status").eq("status", "active"),
   ]);
   const map = new Map<string, Customer>();
+  const add = (name: string) => {
+    const key = customerKey(name) || name.toLowerCase();
+    const c = map.get(key) ?? { name, key, due: 0, names: [] };
+    if (!c.names.includes(name)) c.names.push(name);
+    map.set(key, c);
+    return c;
+  };
+  for (const s of sl ?? []) if (s.customer_name) add(s.customer_name);
   for (const r of rec ?? []) {
     if (!r.customer_name) continue;
-    const c = map.get(r.customer_name) ?? { name: r.customer_name, due: 0 };
+    const c = add(r.customer_name);
     if (r.status === "pending" || r.status === "partial") c.due += Number(r.amount) - Number(r.amount_received ?? 0);
-    map.set(r.customer_name, c);
   }
-  for (const s of sl ?? []) if (s.customer_name && !map.has(s.customer_name)) map.set(s.customer_name, { name: s.customer_name, due: 0 });
   return [...map.values()];
 }
 
-// The existing customer a typed name looks like: "exact" (same name, maybe other capitals: use
-// the existing spelling silently), "similar" (ask), or none (a new customer)
-export function matchCustomer(typed: string, customers: Customer[]): { kind: "exact" | "similar"; customer: Customer } | null {
-  const exact = customers.find((c) => sameName(c.name, typed));
-  if (exact) return { kind: "exact", customer: exact };
+// Could the typed name mean this customer? Same key, same sound, or one name starts with the
+// other ("Shivam" -> "Shivam bhaiya", "Shivam (2)", "Shivam Aminabad"). Used to ASK, never to merge.
+export function couldBe(typed: string, key: string): boolean {
   const k = customerKey(typed);
-  if (!k) return null;
-  const similar = customers.filter((c) => customerKey(c.name) === k || (soundKey(k).length >= 2 && soundKey(customerKey(c.name)) === soundKey(k)))
-    .sort((a, b) => b.due - a.due);
-  return similar.length ? { kind: "similar", customer: similar[0] } : null;
+  if (!k || !key) return false;
+  if (k === key) return true;
+  const sk = soundKey(k), so = soundKey(key);
+  if (sk.length >= 2 && (sk === so || (sk.length >= 3 && so.startsWith(sk)) || (so.length >= 3 && sk.startsWith(so)))) return true;
+  return k.length >= 3 && key.length >= 3 && (key.startsWith(k) || k.startsWith(key));
+}
+export const customerCandidates = (typed: string, customers: Customer[]) =>
+  customers.filter((c) => couldBe(typed, c.key)).sort((a, b) => b.due - a.due);
+
+// The existing customer a typed name means:
+//   "exact": the only possible customer, and the same name (maybe other capitals): used silently
+//   "similar": the only possible customer, written differently ("Sharmaji"): ask "same?"
+//   "several": more than one customer could be meant: ask "Kaunse Shivam?" (even on an exact match)
+export function matchCustomer(typed: string, customers: Customer[]):
+  { kind: "exact" | "similar"; customer: Customer } | { kind: "several"; options: Customer[] } | null {
+  const cands = customerCandidates(typed, customers);
+  if (!cands.length) return null;
+  if (cands.length > 1) return { kind: "several", options: cands };
+  const c = cands[0];
+  const same = c.names.find((n) => sameName(n, typed));
+  return same ? { kind: "exact", customer: { ...c, name: same } } : { kind: "similar", customer: c };
+}
+
+// A new customer whose name has the same key as an existing customer ("Shivam" / "Shivam bhai" vs
+// "Shivam bhaiya") needs a distinguishing name: customers are kept apart by their key
+export function nameClashes(name: string, customers: Customer[]): boolean {
+  const k = customerKey(name);
+  return !!k && customers.some((c) => c.key === k);
+}
+// "Shivam (2)", "Shivam (3)"...: the first one not used yet
+export function freeCustomerName(base: string, customers: Customer[]): string {
+  const b = base.trim().replace(/\s*\(\d+\)\s*$/, "");
+  for (let n = 2; ; n++) {
+    const name = `${b} (${n})`;
+    if (!customers.some((c) => c.key === customerKey(name))) return name;
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -550,7 +610,9 @@ export async function findSales(user: User, target: TargetWords, said: Set<numbe
   const variant = item && target.variant_words ? matchVariant([target.variant_words], item.variants ?? []) : null;
   const ck = target.customer_words ? customerKey(target.customer_words) : "";
   const anyCriteria = !!(ck || item || qty != null || amount != null);
-  if (ck) rows = rows.filter((s) => s.customer_name && (customerKey(s.customer_name) === ck || (soundKey(ck).length >= 2 && soundKey(customerKey(s.customer_name)) === soundKey(ck))));
+  // Every customer the name could mean ("Shivam": Shivam bhaiya AND Shivam (2)): with sales of more
+  // than one customer, the person picks the sale from a list that shows each customer's name
+  if (ck) rows = rows.filter((s) => s.customer_name && couldBe(target.customer_words!, customerKey(s.customer_name)));
   if (item) rows = rows.filter((s) => s.item_id === item.id);
   if (variant) rows = rows.filter((s) => s.variant_id === variant.id);
   // The numbers may be the NEW values in a correction ("5 bottle the, 4 nahi"): if they match

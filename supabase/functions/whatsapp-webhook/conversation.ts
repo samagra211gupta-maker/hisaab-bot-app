@@ -26,7 +26,7 @@ import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
 import { deliverWaiting, ledgerRequest, sendLedger } from "./ledger.ts";
 import {
-  addItem, askDeleteSale, findSales, isSourceSetting, setCustomerSource, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
+  addItem, applySource, askDeleteSale, couldBe, customerKey, findSales, freeCustomerName, isSourceSetting, nameClashes, setCustomerSource, titleCase, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
   saleForEdit, saleWarnings, saveEntry, type Warning,
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
@@ -59,7 +59,8 @@ interface Conflict {
   old_rate?: number; old_total?: number; // rate_after_qty: values shown before the quantity changed
   value?: number;                        // number_which: the typed number we're asking about
   option_ids?: number[];                 // item: the products offered as buttons/list
-  match_name?: string;                   // customer_same: the existing customer it looks like
+  match_name?: string;                   // customer_same: the existing customer it looks like; customer_name: the default new name
+  match_names?: string[];                // customer_pick: the existing customers it could be
 }
 
 // What we keep in pending_entries.extracted_json
@@ -746,6 +747,7 @@ async function changeSavedSale(user: User, from: string, text: string, waId: str
     if (!recent.rows.length) return await sendText(from, t(lang, user.role === "owner" ? "fixNone" : "fixNoneStaff"), user);
     return await listSales(user, lang, from, recent.rows, items, "fixNoMatch");
   }
+  // Several sales, or sales of more than one customer ("Shivam": Shivam bhaiya / Shivam (2)): pick from a list
   if (rows.length > 1) return await listSales(user, lang, from, rows, items, "fixPickMatches");
   if (intent === "delete_sale") return await askDeleteSale(user, lang, from, rows[0], items);
   return await startEditSale(user, from, rows[0].id, replacing, entries.find((e) => e.entry_type === "sale") ?? null, text, waId);
@@ -825,7 +827,24 @@ async function handleReplyText(user: User, from: string, text: string, waId: str
   }
 
   // Typed "haan" / "nahi" to "Sharma ji (pehle wale)?"
-  if (qk === "customer_same" && (YES.has(word) || NO.has(word))) return await resolveCustomer(user, from, pending, YES.has(word), text, waId);
+  if (qk === "customer_same" && (YES.has(word) || NO.has(word))) return await resolveCustomer(user, from, pending, YES.has(word) ? "same" : "new", text, waId);
+  // "Kaunse Shivam?" answered by typing: "1" / "2", the full name, or "naya"
+  if (qk === "customer_pick") {
+    const names = state.question?.match_names ?? [];
+    const j = /^\d$/.test(word) ? Number(word) - 1 : names.findIndex((n) => normalize(n) === word);
+    if (j >= 0 && j < names.length) return await resolveCustomer(user, from, pending, `pick${j}`, text, waId);
+    if (/^(naya|nayi|new|naya customer|new customer|नया|नया कस्टमर)$/iu.test(word)) return await resolveCustomer(user, from, pending, "new", text, waId);
+  }
+  // A new customer's distinguishing name, typed ("Shivam Aminabad"); "ok"/"haan" = the suggested one
+  if (qk === "customer_name") {
+    if (YES.has(word)) return await resolveCustomer(user, from, pending, "name", text, waId);
+    const typed = text.trim().replace(/\s+/g, " ");
+    // Only a name built on the one said ("Shivam" -> "Shivam Aminabad"); anything else is a normal message
+    const said = state.entries[state.question!.index]?.customer_typed ?? String(state.question!.params.typed ?? "");
+    if (typed.length <= 40 && typed.split(" ").length <= 5 && !/\d{2,}/.test(typed) && !hasCorrectionWords(typed) && !NO.has(word) && couldBe(typed, customerKey(said))) {
+      return await resolveCustomer(user, from, pending, `typed:${typed}`, text, waId);
+    }
+  }
 
   // 0b. Typed "haan"/"nahi" to the bot's own yes/no questions
   if (qk === "rate_after_qty" && YES.has(word)) return await resolveChoice(user, from, pending, "r", "rate", text, waId);
@@ -1033,6 +1052,9 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  // "Kaunse Shivam?" for a khata (h) or a lead source (o:source:name)
+  if (kind === "h") return await sendLedger(user, lang, from, id.split(":").slice(3).join(":"), true);
+  if (kind === "o") return await applySource(user, lang, from, id.split(":").slice(4).join(":"), value);
   if (kind === "x") return await handleExpenseChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "y") return await handlePaymentChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
@@ -1075,7 +1097,7 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (!entries[idx]) return await sendText(from, t(lang, "sorry"), user);
 
   // "Sharma ji (pehle wale)?" [Haan, Sharma ji] [Naya customer]
-  if (kind === "c") return await resolveCustomer(user, from, pending, value === "same", null, null);
+  if (kind === "c") return await resolveCustomer(user, from, pending, value, null, null);
 
   // "Kaunsi bottle?" answered: the variant (or "Koi aur": type its name)
   if (kind === "v") {
@@ -1231,8 +1253,26 @@ async function present(user: User, from: string, base: BaseState, previous: Pend
     for (let i = 0; i < base.entries.length && !question; i++) {
       const e = base.entries[i], name = sales[i].customer_name;
       if (!name || e.customer_checked === name) continue;
+      // "Naya customer" was tapped: keep them SEPARATE. A name that looks like an existing
+      // customer's must get something added first ("Shivam Aminabad" / "Shivam (2)")
+      if (e.customer_new) {
+        if (nameClashes(name, customers)) {
+          const others = customers.filter((c) => couldBe(name, c.key)).map((c) => c.name).slice(0, 3).join(", ");
+          const base = name.replace(/\s*\(\d+\)\s*$/, "").split(/\s+/)[0];
+          question = { index: i, kind: "customer_name", key: "q_customer_name", match_name: freeCustomerName(titleCase(name), customers),
+            params: { typed: name, others, example: `${titleCase(base)} Aminabad` } };
+        } else {
+          e.customer_checked = name;
+        }
+        continue;
+      }
       const m = matchCustomer(name, customers);
-      if (m?.kind === "similar") {
+      if (m?.kind === "several") {
+        // More than one customer could be meant: always ask, even if one name matches exactly
+        question = { index: i, kind: "customer_pick", key: "q_which_customer", match_names: m.options.map((c) => c.name),
+          params: { typed: name, list: m.options.map((c, j) => `${j + 1}. ${c.name}${c.due > 0 ? ` (${rupees(c.due)} ${t(lang, "dueWord")})` : ""}`).join("\n") } };
+        (question as Conflict & { dues?: number[] }).dues = m.options.map((c) => c.due);
+      } else if (m?.kind === "similar") {
         question = { index: i, kind: "customer_same", key: "q_customer_same", match_name: m.customer.name,
           params: { typed: name, name: m.customer.name, due: m.customer.due > 0 ? rupees(m.customer.due) : "" } };
       } else {
@@ -1372,6 +1412,23 @@ async function showStep(user: User, from: string, rowId: number, state: PendingS
       btn(`c:${rowId}:${q.index}:new`, "btnNewCustomer"),
     ], user, lines(body, t(lang, "fbYesNo")), more);
   }
+  if (q.kind === "customer_pick") {
+    // "Kaunse Shivam?" one choice per existing customer (with what they owe) + Naya customer
+    const names = q.match_names ?? [];
+    const dues = (q as Conflict & { dues?: number[] }).dues ?? [];
+    const title = (j: number) => data(`${names[j]}${dues[j] > 0 ? ` ${rupees(dues[j])}` : ""}`.slice(0, names.length <= 2 ? 20 : 24));
+    const choices = names.slice(0, 9).map((_n, j) => ({ id: `c:${rowId}:${q.index}:pick${j}`, title: title(j) }));
+    choices.push(btn(`c:${rowId}:${q.index}:new`, "btnNewCustomer"));
+    const fallback = lines(body, t(lang, "fbWhichCustomer"));
+    if (choices.length <= 3) return await sendButtons(from, body, choices, user, fallback, more);
+    return await sendList(from, body, t(lang, "menuPick"), choices, user, fallback);
+  }
+  if (q.kind === "customer_name") {
+    // A new customer: type a name to tell them apart, or tap the suggested "Shivam (2)"
+    return await sendButtons(from, body, [
+      { id: `c:${rowId}:${q.index}:name`, title: data(String(q.match_name ?? "").slice(0, 20)) },
+    ], user, lines(body, t(lang, "fbCustomerName", { name: data(String(q.match_name ?? "")) })), more);
+  }
 
   if (q.kind === "payment_all") {
     return await sendButtons(from, body, [
@@ -1475,17 +1532,35 @@ async function resolvePaymentAll(user: User, from: string, pending: PendingRow, 
   return await present(user, from, { ...withReply(state, entries, text ?? `[payment all ${allFull ? "full" : "each"}]`, waId), payment_each: !allFull }, pending, items);
 }
 
-// "Sharma ji (pehle wale)?": same -> the existing spelling; new -> keep the new name
-async function resolveCustomer(user: User, from: string, pending: PendingRow | null, same: boolean, text: string | null, waId: string | null) {
+// The customer questions:
+//   same     "Sharma ji (pehle wale)?" yes -> the existing customer's name
+//   pickN    "Kaunse Shivam?" -> that existing customer
+//   new      "Naya customer" -> kept separate (present() asks for a distinguishing name if needed)
+//   name     the suggested new name ("Shivam (2)");  typed:X  the name the user typed
+async function resolveCustomer(user: User, from: string, pending: PendingRow | null, choice: string, text: string | null, waId: string | null) {
   const lang = langOf(user);
   const state = pending?.extracted_json;
   const q = state?.question;
-  if (!pending || !state || q?.kind !== "customer_same") return await sendText(from, t(lang, "oldButtonShort"), user);
+  if (!pending || !state || !q || !["customer_same", "customer_pick", "customer_name"].includes(q.kind)) return await sendText(from, t(lang, "oldButtonShort"), user);
   const entries = clone(state.entries);
   const e = entries[q.index];
-  if (same && q.match_name) e.customer_name = q.match_name;
-  e.customer_checked = e.customer_name ?? undefined;
-  return await present(user, from, withReply(state, entries, text ?? `[customer ${same ? "same" : "new"}]`, waId), pending, await loadItems(user) ?? []);
+  const said = e.customer_typed ?? e.customer_name ?? undefined;
+  const existing = (name: string) => { e.customer_name = name; e.customer_checked = name; e.customer_new = undefined; };
+  if (choice === "same" && q.kind === "customer_same" && q.match_name) existing(q.match_name);
+  else if (choice.startsWith("pick") && q.kind === "customer_pick") {
+    const name = q.match_names?.[Number(choice.slice(4))];
+    if (!name) return await sendText(from, t(lang, "oldButtonShort"), user);
+    existing(name);
+  } else if (choice === "new" && q.kind !== "customer_name") {
+    e.customer_new = true;
+    e.customer_checked = undefined;
+  } else if (choice === "name" && q.kind === "customer_name" && q.match_name) {
+    e.customer_name = q.match_name; e.customer_new = true; e.customer_checked = undefined;
+  } else if (choice.startsWith("typed:") && q.kind === "customer_name") {
+    e.customer_name = titleCase(choice.slice(6)); e.customer_new = true; e.customer_checked = undefined;
+  } else return await sendText(from, t(lang, "oldButtonShort"), user);
+  e.customer_typed = said;
+  return await present(user, from, withReply(state, entries, text ?? `[customer ${choice}]`, waId), pending, await loadItems(user) ?? []);
 }
 
 // "✏️ Badlo" on a SAVED sale: a new waiting entry with the sale's values; the old sale is
