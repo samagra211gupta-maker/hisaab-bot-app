@@ -144,6 +144,32 @@ function deleteSale(b: number, saleId: number, userId: number, force = false, as
   return { deleted: saleId, item_id: sale.item_id, variant_id: sale.variant_id, stock_after: v.stock_qty };
 }
 const RPC: Record<string, (a: any) => any> = {
+  // Mirrors supabase/migrations/20261129000013_signup.sql
+  create_business(a) {
+    const p = a.p;
+    const taken = (p.people ?? []).find((x: any) => T.users.some((u) => u.phone === x.phone));
+    if (taken) throw new Error(`phone_taken:${taken.phone}`);
+    if (T.businesses.filter((b) => b.created_via === "signup").length >= 20) throw new Error("signup_cap");
+    const id = Math.max(...T.businesses.map((b) => b.id)) + 1;
+    T.businesses.push({ id, name: p.name, short_description: p.description ?? null, business_type: p.business_type || null, city: p.city || null, plan: p.plan,
+      status: "active", paid_at: new Date().toISOString(), payment_ref: p.payment_ref, created_via: "signup", active: true, whatsapp_phone_number_id: null, created_at: new Date().toISOString() });
+    for (const x of p.people) T.users.push({ id: nextId++, business_id: id, name: x.name, phone: x.phone, role: "owner", active: true, language: "hinglish", language_chosen: false, held_message: null, default_channel: "owner_direct", welcome_pending: true, is_founder: false });
+    for (const c of ["raw_material", "courier_transport", "rent", "salary", "electricity", "marketing", "other"]) T.expense_categories.push({ business_id: id, name: c });
+    for (const it of p.items ?? []) {
+      const iid = nextId++;
+      T.items.push({ id: iid, business_id: id, name: it.name, category: it.category || null, aliases: [], pack_sizes: {} });
+      T.variants.push({ id: nextId++, business_id: id, item_id: iid, name: "General", is_general: true, cost_price: it.cost ?? null, stock_qty: 0, stock_set_at: null, active: true });
+    }
+    return { business_id: id, people: p.people.length, items: (p.items ?? []).length };
+  },
+  log_ai_usage(a) {
+    T.ai_usage ??= [];
+    const day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const r = T.ai_usage.find((x) => x.business_id === a.p_business_id && x.day === day && x.model === a.p_model);
+    if (r) { r.calls++; r.input_tokens += a.p_input; r.output_tokens += a.p_output; }
+    else T.ai_usage.push({ business_id: a.p_business_id, day, model: a.p_model, calls: 1, input_tokens: a.p_input, output_tokens: a.p_output });
+    return null;
+  },
   save_sale(a) {
     const b = a.p_business_id;
     const pe = T.pending_entries.find((p) => p.id === a.p_pending_id && p.business_id === b && p.user_id === a.p_user_id && ["awaiting", "expired"].includes(p.status));

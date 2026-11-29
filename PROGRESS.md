@@ -369,3 +369,20 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Units in code**: dozen/darjan 12, aadha 6, jodi/pair 2, gross 144, sau 100 (text, voice, photo; original kept in messages_log). Packs (peti/box/carton/bundle/packet): asked once "1 peti mein kitne Bottle?", remembered per item (items.pack_sizes); owner: "bottle 1 peti = 24". Migration 012 (items.pack_sizes, users.pack_ask).
 - **Wording**: "Badla:" removed. "✏️ Update:" only for a real correction (after ✏️ Badlo, correction words, or a change at the Save step); answering a question shows the normal summary. Never "?" for a missing value.
 - Tests: quick 60 + SQL 13; full suite 314/314.
+
+## Go-live: sign-up for new businesses (29 Nov 2026)
+
+- **Step 0 done:** Print Guru test data cleared (sales, payments, dues, expenses, purchases, pending entries, waiting reminders); stock = option B (White Mug 600, Bottle 200, Thermos 300, Magic Mug 100, Keychain 1000, Pen 2000; opening counts recorded); users, items, cost prices and "magic cup" kept; Dhruv still staff. Dashboard checked empty (scripts/datafix/2026-11-29_clear_test_data.sql).
+- **Sign-up link: https://hisaab-signup-58d538.netlify.app** (Netlify visitor login turned off).
+- **Sign-up site** (`signup/`, own Netlify site): 4 steps (business + optional items/cost -> plan + TEST payment -> team -> done with wa.me button + QR). Product name, logo, tagline, plans, business types: `signup/config.js` only.
+- **signup-api** function: validates Indian mobiles, no duplicates, one business per number (users.phone unique), hidden-field bot trap, max 20 sign-ups/day. `testPayment()` is the ONLY place to swap for Razorpay. Sends nothing on WhatsApp.
+- **create_business()** (migration 013): one transaction: business (plan, status active, paid_at, plan_started_at, payment_ref TEST-…, created_via signup), people (all owners, welcome_pending), 7 expense categories, items + General variants with cost.
+- **First message** (sign-up people only, welcome_pending): welcome with business name -> language -> quick start (sale / payment / aaj ka hisaab + help) + gentle stock prompt (or "add items" if none). Print Guru people: no change.
+- **Founder view** (users.is_founder = Samagra only): WhatsApp "businesses", "pilot report"; dashboard site /admin.html (needs the "dashboard" login): businesses, plan/status, people, entries per day, active days, last activity, AI calls + estimated cost.
+- **AI usage** counted per business per day (ai_usage table, every Gemini call). Cost = ESTIMATE with placeholder prices in founder.ts (free tier = ₹0 now).
+
+### FUTURE (not built)
+- Per-person permissions per feature: sale entry, stock, expenses, dues/reminders, totals/reports/profit (today: everyone who signs up is an owner).
+- Safety caps and spam protection: per-business daily AI/message caps, sign-up verification (OTP on WhatsApp after the person messages first), abuse limits per IP.
+- Real payment gateway (Razorpay): replace `testPayment()` in signup-api; status pending_payment until verified; renewals.
+- Own WhatsApp Business number (the test number allows only 5 recipients in total).

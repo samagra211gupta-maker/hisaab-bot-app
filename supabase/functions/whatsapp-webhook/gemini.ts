@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 // =====================================================================
 // gemini.ts: one small helper to call Google Gemini and get JSON back.
 //
@@ -34,6 +35,11 @@ export function classifyGeminiError(status: number, body: string): "busy" | "dai
 
 // deno-lint-ignore no-explicit-any
 export type GeminiPart = Record<string, any>; // { text } or { inline_data: { mime_type, data } }
+
+// The business a message belongs to, set around each message (conversation.ts): every AI call is
+// counted for it in ai_usage (calls + tokens per day)
+// deno-lint-ignore no-explicit-any
+export const aiUsage = new AsyncLocalStorage<(model: string, usage: any) => Promise<unknown>>();
 
 export async function generateJson(
   systemPrompt: string,
@@ -76,6 +82,9 @@ export async function generateJson(
         throw new Error(`Gemini returned no text: ${JSON.stringify(data).slice(0, 500)}`);
       }
       console.log(`Gemini ${model} usage:`, JSON.stringify(data?.usageMetadata ?? {}));
+      // Count the call for its business (founder view); never let counting break the reply
+      const log = aiUsage.getStore();
+      if (log) { try { await log(model, data?.usageMetadata ?? {}); } catch (e) { console.error("AI usage log failed:", e); } }
       return { json: JSON.parse(text), usage: data?.usageMetadata ?? null };
     }
 

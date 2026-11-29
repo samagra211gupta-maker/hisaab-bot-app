@@ -8,9 +8,10 @@
 // Only that business's data: every query goes through forBusiness (tenant.ts).
 // Nothing here can change data.
 // =====================================================================
-import { businessName, findDashboardSession, forBusiness, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
+import { businessName, findDashboardSession, forBusiness, isFounder, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
 import { computeReport } from "../whatsapp-webhook/report.ts";
 import { customerLedger } from "../whatsapp-webhook/ledger.ts";
+import { adminData } from "../whatsapp-webhook/founder.ts";
 import { customerKey, sourceLabel } from "../whatsapp-webhook/records.ts";
 import { todayIST } from "../whatsapp-webhook/extract.ts";
 
@@ -40,6 +41,14 @@ export async function handle(req: Request): Promise<Response> {
     return json({ session, name: ok.name, business: ok.business });
   }
 
+  // Founder only: every business (the admin page)
+  if (req.method === "GET" && path === "admin") {
+    const auth = req.headers.get("authorization") ?? "";
+    const s = await findDashboardSession(await sha256(auth.replace(/^Bearer\s+/i, "")));
+    if (!s) return json({ error: "login" }, 401);
+    if (!await isFounder(s.business_id, s.user_id)) return json({ error: "forbidden" }, 403);
+    return json(await adminData(Number(url.searchParams.get("days")) || 14));
+  }
   if (req.method === "GET" && (path === "data" || path === "customer")) {
     const auth = req.headers.get("authorization") ?? "";
     const s = await findDashboardSession(await sha256(auth.replace(/^Bearer\s+/i, "")));

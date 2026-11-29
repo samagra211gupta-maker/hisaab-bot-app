@@ -27,6 +27,7 @@ import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
 import { deliverWaiting, ledgerRequest, sendLedger } from "./ledger.ts";
+import { founderBusinesses, founderPilot } from "./founder.ts";
 import { answer as answerQuestion, handleInsightChoice, INSIGHTS_RE, mapQuestion, maybeNudge, sendInsights } from "./insights.ts";
 import {
   addItem, applySource, askDeleteSale, couldBe, customerKey, findSales, freeCustomerName, isSourceSetting, nameClashes, setCustomerSource, titleCase, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
@@ -38,7 +39,7 @@ import {
   audioLooksEmpty, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
-import { GEMINI_STRONG_MODEL, GeminiBusyError, GeminiLimitError } from "./gemini.ts";
+import { aiUsage, GEMINI_STRONG_MODEL, GeminiBusyError, GeminiLimitError } from "./gemini.ts";
 import { wordsToDigits } from "./numbers.ts";
 import {
   cat, confirmationText, data, type Lang, LANGS, lines, type Localized, type MsgKey, paras, rupees,
@@ -53,6 +54,8 @@ export type User = {
   // deno-lint-ignore no-explicit-any
   held_message?: any; // first message, kept while the user picks a language
   pack_ask?: { text: string; wa_id: string; item_id: number; unit: string } | null; // waiting for "1 peti mein kitne?"
+  welcome_pending?: boolean; // signed up on the website: welcome + quick start on the first message
+  is_founder?: boolean;      // the founder: "businesses" / "pilot report"
 };
 
 // A question: which message asks it (key) and its values (params).
@@ -179,7 +182,12 @@ function aiFailureText(user: User, err: unknown): Localized {
 export async function handleUserMessage(user: User, from: string, msg: any): Promise<unknown> {
   const token = await lockUser(user);
   try {
-    return await handleMessageNow(user, from, msg);
+    // Every AI call while handling this message is counted for this business (ai_usage)
+    // deno-lint-ignore no-explicit-any
+    const log = async (model: string, u: any) => await db(user).rpc("log_ai_usage", {
+      p_model: model, p_input: u?.promptTokenCount ?? 0, p_output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+    });
+    return await aiUsage.run(log, () => handleMessageNow(user, from, msg));
   } finally {
     if (token) await db(user).from("users").update({ busy_until: "1970-01-01T00:00:00.000Z" }).eq("id", user.id).eq("busy_until", token);
   }
@@ -232,6 +240,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   // First contact: ask the language first; keep the message and handle it after the choice
   if (!user.language_chosen) {
     if (msg.type === "text" && LANG_NAMES[word]) return await chooseLanguage(user, from, LANG_NAMES[word]);
+    // Signed up on the website: a welcome with the business name first (only on the first message)
+    if (user.welcome_pending && !user.held_message) await sendText(from, t(lang, "welcomeNew", { name: data(user.name), biz: data(bizOf(user).name) }), user);
     if (["text", "audio", "image"].includes(msg.type)) {
       await db(user).from("users").update({ held_message: msg }).eq("id", user.id);
     }
@@ -280,6 +290,9 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   if (/^(help|madad|madat|मदद|हेल्प|commands|kya kya kar sakte ho|kya kar sakte ho)$/iu.test(word)) {
     return await sendText(from, t(lang, user.role === "owner" ? "helpOwner" : "helpStaff"), user);
   }
+  // Founder only: every business, and the pilot report
+  if (user.is_founder && /^(businesses|business list|all businesses|businesses list)$/iu.test(word)) return await sendText(from, await founderBusinesses(lang), user);
+  if (user.is_founder && /^(pilot report|pilot|pilot status)$/iu.test(word)) return await sendText(from, await founderPilot(lang), user);
   // "insights" / "sawaal": the list of suggested questions (answered at once)
   if (INSIGHTS_RE.test(word)) return await sendInsights(user, lang, from);
   // "Shivam bhaiya ka hisaab" / "Shivam ka khata": that customer's full history (owners only)
@@ -550,6 +563,14 @@ async function askLanguage(user: User, from: string) {
   ], user, lines(t(lang, "langAsk"), t(lang, "langAskFallback")), t(lang, "langAsk"));
 }
 
+async function quickStart(user: User, lang: Lang): Promise<Localized> {
+  const items = await loadItems(user) ?? [];
+  const counted = items.some((i) => (i.variants ?? []).some((v) => v.stock_set_at));
+  const extra = !items.length ? t(lang, "addItemsPrompt")
+    : counted ? "" : t(lang, "stockPrompt", { example: data(items.slice(0, 2).map((i, k) => `${i.name.toLowerCase()} ${k ? 100 : 200}`).join(", ")) });
+  return paras(t(lang, "quickStart", { biz: data(bizOf(user).name) }), extra);
+}
+
 async function chooseLanguage(user: User, from: string, code: string): Promise<unknown> {
   if (!LANGS.includes(code as Lang)) return await sendText(from, t(langOf(user), "sorry"), user);
   const lang = code as Lang;
@@ -560,8 +581,13 @@ async function chooseLanguage(user: User, from: string, code: string): Promise<u
     console.error("Could not save language:", error);
     return await sendText(from, t(lang, "sorry"), user);
   }
-  const updated: User = { ...user, language: lang, language_chosen: true, held_message: null };
+  const updated: User = { ...user, language: lang, language_chosen: true, held_message: null, welcome_pending: false };
   await sendText(from, t(lang, "langSet"), user);
+  // Signed up on the website: 3-line quick start (+ a gentle stock prompt; sales never need it)
+  if (user.welcome_pending) {
+    await db(user).from("users").update({ welcome_pending: false }).eq("id", user.id);
+    await sendText(from, await quickStart(updated, lang), user);
+  }
 
   // The first message that was waiting for this choice: handle it now
   if (held) return await handleMessageNow(updated, from, held); // (already holding the lock)

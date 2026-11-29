@@ -407,6 +407,48 @@ const M = {
     english: (p) => `✅ ${p.item}: 1 ${p.unit} = ${p.n}. I'll remember it.`,
     hindi: (p) => `✅ ${p.item}: 1 ${p.unit} = ${p.n}। आगे से याद रहेगा।`,
   },
+  // ---------- Sign-up: first message (only people who signed up on the website) ----------
+  welcomeNew: {
+    hinglish: (p) => `🙏 Namaste ${p.name}! ${p.biz} ka WhatsApp hisaab assistant taiyaar hai.\nWelcome! Your ${p.biz} assistant is ready.`,
+    english: (p) => `🙏 Namaste ${p.name}! ${p.biz} ka WhatsApp hisaab assistant taiyaar hai.\nWelcome! Your ${p.biz} assistant is ready.`,
+    hindi: (p) => `🙏 नमस्ते ${p.name}! ${p.biz} का WhatsApp हिसाब असिस्टेंट तैयार है।\nWelcome! Your ${p.biz} assistant is ready.`,
+  },
+  quickStart: {
+    hinglish: (p) => `✅ ${p.biz}: shuru karne ke liye bas aise bhejiye (likh kar ya bol kar):\n🛒 Sale: "10 bottle 2000, Sharma ji, 500 mila"\n💰 Payment: "Sharma ji ne 500 diye"\n📊 Hisaab: "aaj ka hisaab"\nSab kuch dekhne ke liye: "help"`,
+    english: (p) => `✅ ${p.biz}: to start, just send (typed or voice):\n🛒 Sale: "10 bottle 2000, Sharma ji, 500 paid"\n💰 Payment: "Sharma ji paid 500"\n📊 Report: "aaj ka hisaab"\nTo see everything: "help"`,
+    hindi: (p) => `✅ ${p.biz}: शुरू करने के लिए बस ऐसे भेजिए (लिखकर या बोलकर):\n🛒 सेल: "10 बोतल 2000, शर्मा जी, 500 मिला"\n💰 पेमेंट: "शर्मा जी ने 500 दिए"\n📊 हिसाब: "आज का हिसाब"\nसब कुछ देखने के लिए: "help"`,
+  },
+  stockPrompt: {
+    hinglish: (p) => `📦 Jab time mile, apna stock bhejiye (ek baar): "stock: ${p.example}"\nStock ke bina bhi sale save hoti rahegi.`,
+    english: (p) => `📦 When you have a minute, send your stock once: "stock: ${p.example}"\nSales save fine without it too.`,
+    hindi: (p) => `📦 जब समय मिले, अपना स्टॉक भेजिए (एक बार): "stock: ${p.example}"\nस्टॉक के बिना भी सेल सेव होती रहेगी।`,
+  },
+  addItemsPrompt: {
+    hinglish: () => `📦 Apne items jodiye: "naya item: bottle", phir stock: "stock: bottle 200". Ya seedha sale bhejiye, naya item bot poochh lega.`,
+    english: () => `📦 Add your items: "naya item: bottle", then stock: "stock: bottle 200". Or just send a sale and the bot will ask about a new item.`,
+    hindi: () => `📦 अपने आइटम जोड़िए: "naya item: bottle", फिर स्टॉक: "stock: bottle 200"। या सीधे सेल भेजिए, नया आइटम बॉट पूछ लेगा।`,
+  },
+  // ---------- Founder view (founder's number only) ----------
+  fdBusinesses: {
+    hinglish: (p) => `🏢 Businesses (${p.n}):\n${p.rows}\n\nAdmin page: dashboard site par /admin.html (pehle "dashboard" se login).`,
+    english: (p) => `🏢 Businesses (${p.n}):\n${p.rows}\n\nAdmin page: /admin.html on the dashboard site (log in with "dashboard" first).`,
+    hindi: (p) => `🏢 बिज़नेस (${p.n}):\n${p.rows}\n\nएडमिन पेज: डैशबोर्ड साइट पर /admin.html (पहले "dashboard" से लॉगिन)।`,
+  },
+  fdBizRow: {
+    hinglish: (p) => `${p.i}. ${p.name}${p.where ? ` (${p.where})` : ""} · ${p.plan} · ${p.status} · ${p.people} log (${p.started} shuru) · last: ${p.last}`,
+    english: (p) => `${p.i}. ${p.name}${p.where ? ` (${p.where})` : ""} · ${p.plan} · ${p.status} · ${p.people} people (${p.started} started) · last: ${p.last}`,
+    hindi: (p) => `${p.i}. ${p.name}${p.where ? ` (${p.where})` : ""} · ${p.plan} · ${p.status} · ${p.people} लोग (${p.started} शुरू) · last: ${p.last}`,
+  },
+  fdPilot: {
+    hinglish: (p) => `📈 Pilot report (pichle 7 din):\n\n${p.rows}\n\nKul: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (andaaza; free tier abhi ₹0)`,
+    english: (p) => `📈 Pilot report (last 7 days):\n\n${p.rows}\n\nTotal: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (estimate; free tier is ₹0 now)`,
+    hindi: (p) => `📈 पायलट रिपोर्ट (पिछले 7 दिन):\n\n${p.rows}\n\nकुल: ${p.entries} एंट्री · ${p.ai} AI कॉल · ~${p.cost} (अंदाज़ा; फ्री टियर अभी ₹0)`,
+  },
+  fdPilotRow: {
+    hinglish: (p) => `${p.name}: ${p.entries} entries · ${p.active}/7 din active · ${p.msgs} messages · ${p.ai} AI calls (~${p.cost})\nRoz ki entries: ${p.per}`,
+    english: (p) => `${p.name}: ${p.entries} entries · active ${p.active}/7 days · ${p.msgs} messages · ${p.ai} AI calls (~${p.cost})\nEntries per day: ${p.per}`,
+    hindi: (p) => `${p.name}: ${p.entries} एंट्री · ${p.active}/7 दिन एक्टिव · ${p.msgs} मैसेज · ${p.ai} AI कॉल (~${p.cost})\nरोज़ की एंट्री: ${p.per}`,
+  },
   // ---------- Step 5: dashboard ----------
   dashboardLink: {
     hinglish: (p) => `📊 Aapka dashboard (sirf aapke liye, 15 minute mein ek baar khulega):\n${p.link}`,

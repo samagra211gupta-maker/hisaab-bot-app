@@ -18,8 +18,8 @@ if (!out) throw new Error("usage: deno run -A scripts/backup.ts backups/<folder>
 
 // Parents before children (foreign keys), so restore.sql inserts in a valid order
 export const TABLE_ORDER = ["businesses", "users", "items", "variants", "ai_calls", "misunderstood_messages", "purchases", "purchase_items", "dashboard_tokens", "dashboard_sessions", "sales", "stock_movements", "receivables", "payments",
-  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
-const keyOf = (t: string) => (t === "expense_categories" ? "name" : "id");
+  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log", "ai_usage"];
+const keyOf = (t: string) => (t === "expense_categories" ? "name" : t === "ai_usage" ? "day, x.business_id, x.model" : "id");
 
 // deno-lint-ignore no-explicit-any
 async function query(sql: string): Promise<any[]> {
@@ -49,8 +49,10 @@ if (import.meta.main) {
   const tz = (await query("show timezone"))[0].TimeZone;
   const fingerprints: Record<string, { n: number; md5: string }> = {};
   let restore = `-- restore.sql: puts back EVERY row exactly as in this backup (same ids).\n-- DESTRUCTIVE: it first empties these tables. Only run it with the founder's OK.\n-- Made by scripts/backup.ts on ${new Date().toISOString()}\nbegin;\nset local timezone to '${tz}';\n`;
-  restore += `truncate ${TABLE_ORDER.map((t) => "public." + t).join(", ")} restart identity cascade;\n`;
-  for (const t of TABLE_ORDER) {
+  // Only tables that exist (a table added by a migration not applied yet is skipped)
+  const order = TABLE_ORDER.filter((t) => tables.includes(t));
+  restore += `truncate ${order.map((t) => "public." + t).join(", ")} restart identity cascade;\n`;
+  for (const t of order) {
     const key = keyOf(t);
     const rows = (await query(`select coalesce(json_agg(x order by x.${key}), '[]'::json) as data from public.${t} x`))[0].data;
     fingerprints[t] = (await query(fingerprintSql(t, key)))[0];

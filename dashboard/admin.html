@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin: all businesses</title>
+<style>
+  :root { --brand:#1f6feb; --ink:#1b1f24; --muted:#5d6672; --line:#e3e7ee; --bg:#f6f8fb; --bad:#cf222e; --good:#1a7f37; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:14px 18px; background:#fff; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  header b { font-size:18px; } header small { color:var(--muted); }
+  main { max-width:1200px; margin:0 auto; padding:16px 12px 50px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px; }
+  .card, .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card div { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; } .card b { font-size:22px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:top; white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.num { text-align:right; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:#eef2f8; }
+  .pill.active { background:#e6f4ea; color:var(--good); } .pill.test { background:#fff8c5; color:#6b5800; }
+  .people { white-space:normal; min-width:180px; font-size:12.5px; color:var(--muted); }
+  .bars { display:flex; align-items:flex-end; gap:2px; height:28px; } .bars span { width:6px; background:var(--brand); border-radius:2px 2px 0 0; min-height:1px; }
+  .msg { padding:40px; text-align:center; color:var(--muted); }
+  select { font-size:14px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header><div><b>All businesses</b> <small>founder view · read-only</small></div>
+  <label>Last <select id="days"><option>7</option><option selected>14</option><option>30</option></select> days</label></header>
+<main id="main"><div class="msg">Loading…</div></main>
+<script>
+const API = "https://bblczmjfeocphnmdjtzu.supabase.co/functions/v1/dashboard-api";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const when = (iso) => iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "–";
+async function load() {
+  const s = localStorage.getItem("dash_session");
+  if (!s) { $("main").innerHTML = `<div class="msg">Log in first: send <b>dashboard</b> to the bot from your number, open the link, then come back to this page.</div>`; return; }
+  const r = await fetch(`${API}/admin?days=${$("days").value}`, { headers: { Authorization: "Bearer " + s } });
+  if (r.status === 401) { $("main").innerHTML = `<div class="msg">Session expired: send <b>dashboard</b> to the bot again, open the link, then come back.</div>`; return; }
+  if (r.status === 403) { $("main").innerHTML = `<div class="msg">This page is only for the founder's number.</div>`; return; }
+  const d = await r.json();
+  const T = d.totals;
+  $("main").innerHTML = `
+    <div class="cards">
+      <div class="card"><div>Businesses</div><b>${T.businesses}</b></div>
+      <div class="card"><div>People</div><b>${T.people}</b></div>
+      <div class="card"><div>Entries (${d.days}d)</div><b>${T.entries}</b></div>
+      <div class="card"><div>AI calls (${d.days}d)</div><b>${T.aiCalls}</b></div>
+      <div class="card"><div>AI cost estimate</div><b>${inr(T.aiCostInr)}</b><div style="text-transform:none">free tier now = ₹0</div></div>
+    </div>
+    <div class="panel scroll"><table>
+      <thead><tr><th>Business</th><th>Plan / status</th><th>People</th><th>Entries per day</th><th class="num">Entries</th><th class="num">Active days</th><th class="num">Messages in</th><th>Last activity</th><th class="num">AI calls</th><th class="num">Est. cost</th><th>Signed up</th></tr></thead>
+      <tbody>${d.businesses.map((b) => {
+        const max = Math.max(1, ...b.entriesByDay.map((x) => x.n));
+        return `<tr>
+          <td><b>${esc(b.name)}</b><br><small style="color:#5d6672">${esc([b.type, b.city].filter(Boolean).join(", "))}</small></td>
+          <td>${esc(b.plan ?? "–")}<br><span class="pill ${b.status === "active" ? "active" : ""}">${esc(b.status)}</span> ${String(b.paymentRef || "").startsWith("TEST") ? '<span class="pill test">test pay</span>' : ""}</td>
+          <td class="people">${b.people.map((p) => `${esc(p.name)} · ${esc(p.phone)} · ${esc(p.role)}${p.started ? "" : " · <i>not started</i>"}`).join("<br>")}</td>
+          <td><div class="bars" title="${b.entriesByDay.map((x) => x.day + ": " + x.n).join("\n")}">${b.entriesByDay.map((x) => `<span style="height:${Math.round(x.n / max * 28)}px"></span>`).join("")}</div></td>
+          <td class="num">${b.entries}</td><td class="num">${b.activeDays}/${d.days}</td><td class="num">${b.messagesIn}</td>
+          <td>${when(b.lastActivity)}</td><td class="num">${b.aiCalls}</td><td class="num">${inr(b.aiCostInr)}</td>
+          <td>${when(b.created)}<br><small style="color:#5d6672">${esc(b.via)}</small></td></tr>`;
+      }).join("")}</tbody></table></div>`;
+}
+$("days").onchange = load;
+load();
+</script>
+</body>
+</html>

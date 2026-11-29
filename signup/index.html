@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign up</title>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root { --brand:#1f6feb; --ink:#1b1f24; --muted:#5d6672; --line:#e3e7ee; --bg:#f6f8fb; --bad:#cf222e; --good:#1a7f37; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:10px; padding:14px 18px; background:#fff; border-bottom:1px solid var(--line); }
+  .logo { width:36px; height:36px; border-radius:10px; background:var(--brand); color:#fff; display:grid; place-items:center; font-weight:700; }
+  .logo img { width:36px; height:36px; border-radius:10px; }
+  header b { font-size:17px; } header small { display:block; color:var(--muted); font-size:12px; }
+  main { max-width:560px; margin:0 auto; padding:18px 14px 60px; }
+  .steps { display:flex; gap:6px; margin:4px 0 16px; } .steps div { flex:1; height:5px; border-radius:3px; background:var(--line); } .steps .on { background:var(--brand); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; }
+  h1 { font-size:20px; margin:0 0 4px; } .sub { color:var(--muted); font-size:13.5px; margin:0 0 16px; }
+  label { display:block; font-size:13.5px; font-weight:600; margin:12px 0 5px; } label span { font-weight:400; color:var(--muted); }
+  input, select { width:100%; font-size:16px; padding:11px 12px; border:1px solid #cfd6e0; border-radius:10px; background:#fff; }
+  input:focus, select:focus { outline:2px solid #b6d0fb; border-color:var(--brand); }
+  .row { display:grid; grid-template-columns: minmax(0,1fr) 110px 36px; gap:8px; margin-top:8px; }
+  .row.team { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 36px; }
+  .x { border:0; background:#f1f3f7; border-radius:8px; font-size:18px; cursor:pointer; color:var(--muted); }
+  .link { background:none; border:0; color:var(--brand); font-size:14px; padding:10px 0; cursor:pointer; font-weight:600; }
+  .btn { width:100%; margin-top:18px; padding:14px; font-size:16px; font-weight:700; border:0; border-radius:12px; background:var(--brand); color:#fff; cursor:pointer; }
+  .btn.ghost { background:#fff; color:var(--ink); border:1px solid #cfd6e0; margin-top:10px; font-weight:600; }
+  .btn:disabled { opacity:.6; }
+  .err { color:var(--bad); font-size:13px; margin-top:6px; min-height:1px; }
+  .bad { border-color:var(--bad) !important; }
+  .plans { display:grid; gap:10px; } .plan { border:2px solid var(--line); border-radius:12px; padding:14px; cursor:pointer; }
+  .plan.on { border-color:var(--brand); background:#f3f8ff; } .plan h3 { margin:0; font-size:16px; display:flex; justify-content:space-between; }
+  .plan ul { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:13px; }
+  .test { background:#fff8c5; border:1px solid #eedc82; color:#6b5800; border-radius:10px; padding:10px 12px; font-size:13px; margin-top:14px; }
+  .choice { display:flex; gap:8px; margin-top:6px; } .choice button { flex:1; padding:12px; border-radius:10px; border:2px solid var(--line); background:#fff; font-size:15px; cursor:pointer; }
+  .choice .on { border-color:var(--brand); background:#f3f8ff; font-weight:700; }
+  .done { text-align:center; } .done .big { font-size:46px; }
+  .wa { display:inline-block; margin-top:14px; padding:14px 22px; border-radius:12px; background:#25d366; color:#fff; font-weight:700; text-decoration:none; font-size:16px; }
+  #qr svg { width:180px; height:180px; margin-top:14px; }
+  ol { text-align:left; font-size:14px; line-height:1.6; color:var(--ink); padding-left:20px; }
+  .hidden { display:none; } .hp { position:absolute; left:-9999px; }
+</style>
+</head>
+<body>
+<header><div class="logo" id="logo"></div><div><b id="pname"></b><small id="tagline"></small></div></header>
+<main>
+  <div class="steps"><div></div><div></div><div></div><div></div></div>
+
+  <!-- Step 1: business -->
+  <section class="card" id="s1">
+    <h1>Aapka business · Your business</h1>
+    <p class="sub">2 minute ka kaam · Takes 2 minutes</p>
+    <label>Business ka naam · Business name</label><input id="bname" maxlength="60" placeholder="Gupta Gifts">
+    <label>Aapka naam · Your name</label><input id="oname" maxlength="40" placeholder="Ramesh Gupta">
+    <label>Aapka WhatsApp number · Your WhatsApp number</label><input id="ophone" inputmode="tel" maxlength="16" placeholder="98765 43210">
+    <label>Business type</label><select id="btype"></select>
+    <label>Shahar · City</label><input id="city" maxlength="40" placeholder="Lucknow">
+    <label>Aapke items <span>(optional · baad mein bhi jod sakte hain)</span></label>
+    <div id="items"></div>
+    <button class="link" id="addItem">+ Item jodiye · Add item</button>
+    <input class="hp" id="website" tabindex="-1" autocomplete="off">
+    <div class="err" id="e1"></div>
+    <button class="btn" id="n1">Aage · Next →</button>
+  </section>
+
+  <!-- Step 2: plan + TEST payment -->
+  <section class="card hidden" id="s2">
+    <h1>Plan chuniye · Choose a plan</h1>
+    <p class="sub">Kabhi bhi badal sakte hain · You can change it any time</p>
+    <div class="plans" id="plans"></div>
+    <div class="test">🧪 TEST PAYMENT: koi paisa nahi katega · No money will be charged (test mode).</div>
+    <div class="err" id="e2"></div>
+    <button class="btn" id="pay">Pay (test) →</button>
+    <button class="btn ghost" id="b2">← Peeche · Back</button>
+  </section>
+
+  <!-- Step 3: team -->
+  <section class="card hidden" id="s3">
+    <h1>Team</h1>
+    <p class="sub">Kaun kaun entry karega? · Who will send entries?</p>
+    <div class="choice"><button id="solo" class="on">Sirf main · Only me</button><button id="more">Aur log · Add people</button></div>
+    <div id="teamBox" class="hidden">
+      <p class="sub" style="margin-top:12px">Abhi sab ko poora access milega · For now everyone gets full access</p>
+      <div id="team"></div>
+      <button class="link" id="addPerson">+ Aur jodiye · Add another</button>
+    </div>
+    <div class="err" id="e3"></div>
+    <button class="btn" id="finish">Account banaiye · Create account</button>
+    <button class="btn ghost" id="b3">← Peeche · Back</button>
+  </section>
+
+  <!-- Step 4: done -->
+  <section class="card hidden done" id="s4">
+    <div class="big">🎉</div>
+    <h1>Taiyaar! · You're all set!</h1>
+    <p class="sub">Ab WhatsApp pe <b>"hi"</b> bhejiye · Now send <b>"hi"</b> on WhatsApp</p>
+    <a class="wa" id="wa" href="#" target="_blank" rel="noopener">WhatsApp kholiye · Open WhatsApp</a>
+    <div id="qr"></div>
+    <p class="sub" style="margin-top:8px">Computer pe ho to phone se QR scan kijiye · On a computer? Scan with your phone</p>
+    <ol>
+      <li>Upar button dabaiye ya QR scan kijiye, aur <b>"hi"</b> bhejiye.</li>
+      <li>Bhasha chuniye: Hinglish, English ya Hindi.</li>
+      <li>Pehli sale bhejiye, jaise: <i>"10 bottle 2000, Sharma ji, 500 mila"</i>. Bol kar (voice note) bhi bhej sakte hain.</li>
+      <li>Team ke log apne phone se khud <b>"hi"</b> bhejein.</li>
+      <li>Kuch bhi poochna ho to bot ko <b>"help"</b> likhiye.</li>
+    </ol>
+  </section>
+</main>
+<script>
+const C = window.SIGNUP_CONFIG, $ = (id) => document.getElementById(id);
+const state = { plan: C.plans[0]?.id, paid: false, team: false };
+document.title = `${C.productName}: Sign up`;
+$("pname").textContent = C.productName; $("tagline").textContent = C.tagline;
+$("logo").innerHTML = C.logoUrl ? `<img src="${C.logoUrl}" alt="">` : C.logoText;
+$("btype").innerHTML = C.businessTypes.map((t) => `<option>${t}</option>`).join("");
+
+// Indian mobile -> "91XXXXXXXXXX" or null (same rule as the server)
+function mobile(s) { let d = String(s || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "0") d = d.slice(1); if (d.length === 12 && d.startsWith("91")) d = d.slice(2); return /^[6-9]\d{9}$/.test(d) ? "91" + d : null; }
+function show(n) {
+  for (let i = 1; i <= 4; i++) $("s" + i).classList.toggle("hidden", i !== n);
+  document.querySelectorAll(".steps div").forEach((d, i) => d.classList.toggle("on", i < n));
+  window.scrollTo(0, 0);
+}
+function row(box, cls, a, b, pa, pb, typeB) {
+  const r = document.createElement("div"); r.className = "row " + cls;
+  r.innerHTML = `<input placeholder="${pa}" maxlength="40" value="${a || ""}"><input placeholder="${pb}" ${typeB} maxlength="16" value="${b || ""}"><button class="x" aria-label="remove">×</button>`;
+  r.querySelector(".x").onclick = () => r.remove();
+  $(box).appendChild(r);
+}
+const addItem = () => row("items", "", "", "", "Item (jaise Bottle)", "Cost ₹", 'inputmode="decimal"');
+const addPerson = () => { if ($("team").children.length < C.maxTeam) row("team", "team", "", "", "Naam · Name", "WhatsApp number", 'inputmode="tel"'); };
+addItem(); addItem();
+$("addItem").onclick = addItem; $("addPerson").onclick = addPerson;
+
+function err(step, msg, el) { $("e" + step).textContent = msg || ""; document.querySelectorAll(".bad").forEach((x) => x.classList.remove("bad")); if (el) { el.classList.add("bad"); el.focus(); } }
+
+$("n1").onclick = () => {
+  if ($("bname").value.trim().length < 2) return err(1, "Business ka naam likhiye · Please enter the business name", $("bname"));
+  if ($("oname").value.trim().length < 2) return err(1, "Apna naam likhiye · Please enter your name", $("oname"));
+  if (!mobile($("ophone").value)) return err(1, "Sahi 10-digit mobile number likhiye · Enter a valid 10-digit Indian mobile", $("ophone"));
+  for (const r of $("items").children) { const c = r.children[1].value.trim(); if (c && !(Number(c) >= 0)) return err(1, "Cost sirf number mein · Cost must be a number", r.children[1]); }
+  err(1); show(2);
+};
+$("plans").innerHTML = C.plans.map((p) => `<div class="plan" data-id="${p.id}"><h3><span>${p.name}</span><span>${p.price ? "₹" + p.price.toLocaleString("en-IN") : "₹0"} <small style="font-weight:400;color:#5d6672">${p.period}</small></span></h3><ul>${p.features.map((f) => `<li>${f}</li>`).join("")}</ul></div>`).join("");
+const pickPlan = (id) => { state.plan = id; document.querySelectorAll(".plan").forEach((p) => p.classList.toggle("on", p.dataset.id === id)); };
+document.querySelectorAll(".plan").forEach((p) => p.onclick = () => pickPlan(p.dataset.id));
+pickPlan(state.plan);
+// TEST payment: no gateway. (Razorpay later: open checkout here, send the payment id with the sign-up.)
+$("pay").onclick = () => { state.paid = true; err(2); show(3); };
+$("b2").onclick = () => show(1); $("b3").onclick = () => show(2);
+$("solo").onclick = () => { state.team = false; $("solo").classList.add("on"); $("more").classList.remove("on"); $("teamBox").classList.add("hidden"); };
+$("more").onclick = () => { state.team = true; $("more").classList.add("on"); $("solo").classList.remove("on"); $("teamBox").classList.remove("hidden"); if (!$("team").children.length) addPerson(); };
+
+$("finish").onclick = async () => {
+  const owner = mobile($("ophone").value);
+  const team = [];
+  if (state.team) for (const r of $("team").children) {
+    const [n, p] = [r.children[0], r.children[1]];
+    if (!n.value.trim() && !p.value.trim()) continue;
+    if (n.value.trim().length < 2) return err(3, "Naam likhiye · Enter the name", n);
+    const m = mobile(p.value);
+    if (!m) return err(3, "Sahi 10-digit mobile number · Enter a valid mobile number", p);
+    if (m === owner || team.some((x) => mobile(x.phone) === m)) return err(3, "Yeh number pehle se list mein hai · This number is already in the list", p);
+    team.push({ name: n.value.trim(), phone: p.value });
+  }
+  const items = [...$("items").children].map((r) => ({ name: r.children[0].value.trim(), cost: r.children[1].value.trim() })).filter((x) => x.name);
+  $("finish").disabled = true; $("finish").textContent = "Ban raha hai… · Creating…"; err(3);
+  try {
+    const res = await fetch(C.apiUrl + "/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      business: { name: $("bname").value, type: $("btype").value, city: $("city").value }, owner: { name: $("oname").value, phone: $("ophone").value },
+      items, plan: state.plan, team, website: $("website").value,
+    }) });
+    const d = await res.json();
+    if (!d.ok) {
+      const rows = [...$("team").children];
+      const at = (i) => (i === 0 ? $("ophone") : rows[i - 1]?.children[1]);
+      if (d.error === "phone_taken") { if (d.index === 0) { show(1); return err(1, "Yeh number pehle se kisi business mein registered hai · This number is already registered", $("ophone")); } return err(3, "Yeh number pehle se registered hai · This number is already registered", at(d.index)); }
+      if (d.error === "invalid_phone" || d.error === "duplicate_phone") return err(3, "Number check kijiye · Please check this number", at(d.index));
+      if (d.error === "cap") return err(3, "Aaj ke sign-up poore ho gaye, kal try kijiye · Sign-ups are full today, please try tomorrow");
+      return err(3, "Kuch gadbad hui, dobara try kijiye · Something went wrong, please try again");
+    }
+    const bot = C.botNumber || d.botNumber || "";
+    const link = `https://wa.me/${bot}?text=${encodeURIComponent("hi")}`;
+    $("wa").href = link;
+    const q = qrcode(0, "M"); q.addData(link); q.make(); $("qr").innerHTML = q.createSvgTag({ scalable: true, margin: 2 });
+    show(4);
+  } catch (e) {
+    err(3, "Internet check kijiye aur dobara try kijiye · Check your internet and try again");
+  } finally { $("finish").disabled = false; $("finish").textContent = "Account banaiye · Create account"; }
+};
+show(1);
+</script>
+</body>
+</html>

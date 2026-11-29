@@ -58,7 +58,7 @@ function schemaDiff(a: any, b: any): string[] {
 async function dataMatchesLive(db: PGlite, label: string, excludeColumn?: string) {
   const bad: string[] = [];
   for (const t of TABLE_ORDER.filter((x) => live.tables[x])) { // only the tables this backup has
-    const key = t === "expense_categories" ? "name" : "id";
+    const key = t === "expense_categories" ? "name" : t === "ai_usage" ? "day, x.business_id, x.model" : "id";
     // After the migration, rows have an extra business_id column: compare without it
     const sql = excludeColumn
       ? `select count(*)::int as n, md5(coalesce((select json_agg((to_jsonb(x) - '${excludeColumn}' - 'default_channel') order by x.${key})::text from public.${t} x), '[]')) as md5 from public.${t}`

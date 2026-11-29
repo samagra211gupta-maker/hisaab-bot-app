@@ -1,0 +1,14 @@
+begin;
+delete from public.payments where business_id = 1;
+delete from public.receivables where business_id = 1;
+delete from public.stock_movements where business_id = 1;
+delete from public.sales where business_id = 1;
+delete from public.purchase_items where business_id = 1;
+delete from public.purchases where business_id = 1;
+delete from public.expenses where business_id = 1;
+delete from public.pending_entries where business_id = 1;
+delete from public.alerts_log where business_id = 1 and delivered_at is null;
+update public.users set pack_ask = null where business_id = 1;
+update public.variants set stock_qty = 0 where business_id = 1;
+select public.set_stock(1, 1, '[{"variant_id":1,"qty":600},{"variant_id":2,"qty":100},{"variant_id":3,"qty":200},{"variant_id":4,"qty":1000},{"variant_id":5,"qty":300},{"variant_id":6,"qty":2000}]'::jsonb, 'reset-2026-11-29');
+commit;

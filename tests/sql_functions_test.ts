@@ -242,3 +242,47 @@ Deno.test("save_expense: rows + owner's new category in one go; unknown category
   eq(failed, true, "a category that doesn't exist is refused (foreign key)");
   eq((await one(db, `select count(*)::int n from expenses`)).n, 2, "nothing extra saved");
 });
+
+Deno.test("create_business (sign-up): business + owners + categories + items with General variant; existing business untouched", async () => {
+  const db = await freshDb();
+  const before = await one(db, `select count(*)::int n from users where business_id = 1`);
+  const p = { name: "Gupta Gifts", description: "gift shop in Lucknow", business_type: "gift shop", city: "Lucknow", plan: "starter", payment_ref: "TEST-1",
+    people: [{ name: "Ramesh", phone: "919811111111" }, { name: "Suresh", phone: "919822222222" }],
+    items: [{ name: "Photo Frame", category: "frame", cost: 120 }, { name: "Mug", category: "mug", cost: null }] };
+  const r = (await one(db, `select create_business($1::jsonb) as r`, [JSON.stringify(p)])).r;
+  const id = r.business_id;
+  eq(await one(db, `select name, city, plan, status, created_via, payment_ref from businesses where id = $1`, [id]),
+    { name: "Gupta Gifts", city: "Lucknow", plan: "starter", status: "active", created_via: "signup", payment_ref: "TEST-1" }, "business");
+  eq((await db.query<any>(`select name, role, welcome_pending, language_chosen from users where business_id = $1 order by id`, [id])).rows,
+    [{ name: "Ramesh", role: "owner", welcome_pending: true, language_chosen: false }, { name: "Suresh", role: "owner", welcome_pending: true, language_chosen: false }], "people: all owners, welcome pending");
+  eq(await one(db, `select count(*)::int n from expense_categories where business_id = $1`, [id]), { n: 7 }, "default categories");
+  eq((await db.query<any>(`select i.name, v.name vname, v.is_general, v.cost_price::int cost from items i join variants v on v.item_id = i.id where i.business_id = $1 order by i.id`, [id])).rows,
+    [{ name: "Photo Frame", vname: "General", is_general: true, cost: 120 }, { name: "Mug", vname: "General", is_general: true, cost: null }], "items + General variants");
+  eq(await one(db, `select count(*)::int n from users where business_id = 1`), before, "Print Guru users untouched");
+  eq(await one(db, `select bool_or(welcome_pending) w, bool_or(is_founder) f from users where business_id = 1`), { w: false, f: false }, "existing users: no welcome, not founder (defaults)");
+});
+
+Deno.test("create_business: a number already in ANY business is refused, nothing half-created; daily cap", async () => {
+  const db = await freshDb();
+  const n0 = await one(db, `select count(*)::int n from businesses`);
+  let err = "";
+  try {
+    await db.query(`select create_business($1::jsonb)`, [JSON.stringify({ name: "X", plan: "starter", payment_ref: "TEST", people: [{ name: "A", phone: "919833333333" }, { name: "Dhruv", phone: "910000000002" }], items: [] })]);
+  } catch (e) { err = String(e); }
+  eq(/phone_taken:910000000002/.test(err), true, "refused with the number: " + err);
+  eq(await one(db, `select count(*)::int n from businesses`), n0, "no business created");
+  eq(await one(db, `select count(*)::int n from users where phone = '919833333333'`), { n: 0 }, "no user created");
+  for (let i = 0; i < 20; i++) await db.query(`select create_business($1::jsonb)`, [JSON.stringify({ name: `B${i}`, plan: "starter", payment_ref: "TEST", people: [{ name: "P", phone: `91990000${String(i).padStart(4, "0")}` }] })]);
+  err = "";
+  try { await db.query(`select create_business($1::jsonb)`, [JSON.stringify({ name: "B21", plan: "starter", payment_ref: "TEST", people: [{ name: "P", phone: "919911119999" }] })]); } catch (e) { err = String(e); }
+  eq(/signup_cap/.test(err), true, "21st sign-up in a day refused");
+});
+
+Deno.test("log_ai_usage: adds up calls and tokens per business per day per model", async () => {
+  const db = await freshDb();
+  await db.query(`select log_ai_usage(1, 'm', 100, 20)`);
+  await db.query(`select log_ai_usage(1, 'm', 50, 5)`);
+  await db.query(`select log_ai_usage(2, 'm', 7, 1)`);
+  eq(await one(db, `select calls, input_tokens::int i, output_tokens::int o from ai_usage where business_id = 1`), { calls: 2, i: 150, o: 25 }, "business 1");
+  eq(await one(db, `select calls from ai_usage where business_id = 2`), { calls: 1 }, "business 2 separate");
+});
