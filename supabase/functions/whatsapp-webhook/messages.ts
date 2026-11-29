@@ -440,9 +440,9 @@ const M = {
     hindi: (p) => `${p.i}. ${p.name}${p.where ? ` (${p.where})` : ""} · ${p.plan} · ${p.status} · ${p.people} लोग (${p.started} शुरू) · last: ${p.last}`,
   },
   fdPilot: {
-    hinglish: (p) => `📈 Pilot report (pichle 7 din):\n\n${p.rows}\n\nKul: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (andaaza; free tier abhi ₹0)`,
-    english: (p) => `📈 Pilot report (last 7 days):\n\n${p.rows}\n\nTotal: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (estimate; free tier is ₹0 now)`,
-    hindi: (p) => `📈 पायलट रिपोर्ट (पिछले 7 दिन):\n\n${p.rows}\n\nकुल: ${p.entries} एंट्री · ${p.ai} AI कॉल · ~${p.cost} (अंदाज़ा; फ्री टियर अभी ₹0)`,
+    hinglish: (p) => `📈 Pilot report (pichle 7 din):\n\n${p.rows}\n\nKul: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (tokens se andaaza; asli kharcha: Google ke prepaid credits)`,
+    english: (p) => `📈 Pilot report (last 7 days):\n\n${p.rows}\n\nTotal: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (estimate from tokens; real spend: Google prepaid credits)`,
+    hindi: (p) => `📈 पायलट रिपोर्ट (पिछले 7 दिन):\n\n${p.rows}\n\nकुल: ${p.entries} एंट्री · ${p.ai} AI कॉल · ~${p.cost} (टोकन से अंदाज़ा; असली खर्चा: Google के प्रीपेड क्रेडिट)`,
   },
   fdPilotRow: {
     hinglish: (p) => `${p.name}: ${p.entries} entries · ${p.active}/7 din active · ${p.msgs} messages · ${p.ai} AI calls (~${p.cost})\nRoz ki entries: ${p.per}`,

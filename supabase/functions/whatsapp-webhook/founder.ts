@@ -10,8 +10,9 @@ import { data, type Lang, type Localized, rupees, t } from "./messages.ts";
 
 // deno-lint-ignore no-explicit-any
 type Row = any;
-// ESTIMATE ONLY (the pilot uses Gemini's free tier = ₹0 today). Paid-tier price per 1 million
-// tokens in US$, and US$ -> ₹. Placeholders: check Google's current price list before relying on it.
+// ESTIMATE ONLY: tokens × these prices. The live bot uses Gemini's PAID tier (Tier 1, prepaid
+// credits): the REAL cost is the prepaid-credit spend in Google's billing (AI Studio / Cloud).
+// Price per 1 million tokens in US$, and US$ -> ₹: placeholders, check Google's current price list.
 export const AI_PRICE = { inputPerMillionUsd: 0.10, outputPerMillionUsd: 0.40, inrPerUsd: 85 };
 export const aiCostInr = (input: number, output: number) =>
   (input / 1e6 * AI_PRICE.inputPerMillionUsd + output / 1e6 * AI_PRICE.outputPerMillionUsd) * AI_PRICE.inrPerUsd;

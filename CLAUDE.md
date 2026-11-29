@@ -12,7 +12,7 @@ Not in scope: GST invoicing, Tally replacement, staff task assignment, customer-
 
 - WhatsApp Cloud API (Meta), using the free test phone number (max 5 allowlisted recipients).
 - Supabase: Postgres database, Edge Functions (TypeScript/Deno), pg_cron for scheduled jobs.
-- Gemini API (Flash-Lite, free tier key for the pilot; founder accepted that free tier data may be used by Google) for extracting entries from audio, images and text. Handle free tier rate-limit errors by retrying once, then telling the user to resend. Audio is sent directly to Gemini; no separate speech-to-text.
+- Gemini API (Flash-Lite; PAID tier, Tier 1 with prepaid credits: the real AI cost is the prepaid-credit spend) for extracting entries from audio, images and text. Handle rate-limit errors by retrying once, then telling the user to resend. Audio is sent directly to Gemini; no separate speech-to-text.
 - Secrets (store in Supabase secrets, never in code): WHATSAPP_TOKEN (system user permanent token), WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN, GEMINI_API_KEY.
 
 ## Users and roles (identified by WhatsApp number)

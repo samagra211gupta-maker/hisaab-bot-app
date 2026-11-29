@@ -379,7 +379,7 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **create_business()** (migration 013): one transaction: business (plan, status active, paid_at, plan_started_at, payment_ref TEST-…, created_via signup), people (all owners, welcome_pending), 7 expense categories, items + General variants with cost.
 - **First message** (sign-up people only, welcome_pending): welcome with business name -> language -> quick start (sale / payment / aaj ka hisaab + help) + gentle stock prompt (or "add items" if none). Print Guru people: no change.
 - **Founder view** (users.is_founder = Samagra only): WhatsApp "businesses", "pilot report"; dashboard site /admin.html (needs the "dashboard" login): businesses, plan/status, people, entries per day, active days, last activity, AI calls + estimated cost.
-- **AI usage** counted per business per day (ai_usage table, every Gemini call). Cost = ESTIMATE with placeholder prices in founder.ts (free tier = ₹0 now).
+- **AI usage** counted per business per day (ai_usage table, every Gemini call). Cost = ESTIMATE with placeholder prices in founder.ts. The live bot is on the Gemini PAID tier (Tier 1, prepaid credits): the real cost is the prepaid-credit spend in Google billing.
 
 ### FUTURE (not built)
 - Per-person permissions per feature: sale entry, stock, expenses, dues/reminders, totals/reports/profit (today: everyone who signs up is an owner).

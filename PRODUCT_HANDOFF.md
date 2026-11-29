@@ -29,7 +29,7 @@ uses the **placeholder "Hisaab Bot"** (`signup/config.js`, logo text "HB"). Insi
 |---|---|
 | Messaging | **WhatsApp Cloud API (Meta)**, Graph API v23.0, using Meta's **free test phone number** (max 5 allowed recipients in total). Interactive buttons (max 3) and lists (max 10 rows) are used heavily. Webhook signature checked (`x-hub-signature-256`). |
 | Backend | **Supabase**: Postgres + **Edge Functions (Deno / TypeScript)** + **pg_cron** + pg_net + Vault. |
-| AI | **Google Gemini** (native API, JSON-schema answers, temperature 0). Cheap model `gemini-3.5-flash-lite` for everything; stronger `gemini-3.5-flash` retried **only when code decides the cheap answer is unclear**, capped at **20 per business per day**. Audio goes straight to Gemini (no separate speech-to-text). Free-tier key for the pilot. |
+| AI | **Google Gemini** (native API, JSON-schema answers, temperature 0). Cheap model `gemini-3.5-flash-lite` for everything; stronger `gemini-3.5-flash` retried **only when code decides the cheap answer is unclear**, capped at **20 per business per day**. Audio goes straight to Gemini (no separate speech-to-text). **Paid tier (Tier 1), paid with prepaid credits.** |
 | Dashboard | Plain HTML + JavaScript + **Chart.js** (no framework), hosted on **Netlify**: https://printguru-dashboard-f5633d.netlify.app (owner-only, see login below). Founder admin page: `/admin.html` on the same site. |
 | Sign-up site | Plain HTML + JS on **Netlify**: https://hisaab-signup-58d538.netlify.app (public). Config in `signup/config.js`. QR code via `qrcode-generator` (CDN). |
 
@@ -221,7 +221,7 @@ Hinglish (default), English and Hindi (Devanagari). Each person picks a reply la
 - **Payment:** a TEST payment only; no real gateway.
 - **WhatsApp number:** Meta's free test number, so 5 recipients maximum across all businesses.
 - **Owner morning and nightly messages:** work only within the 24-hour window (no approved templates).
-- **AI cost:** `ai_usage` started counting on 29 Nov. The cost shown is an estimate with placeholder prices (the free tier is ₹0).
+- **AI cost tracking:** `ai_usage` started counting tokens per business on 29 Nov. The ₹ figure in the founder view is only an estimate (tokens × placeholder prices). The real cost is the prepaid-credit spend in Google's billing, which the bot does not read yet.
 - **The "accounts" role** (Lovely in the PRD): exists in the database; nobody has that role yet.
 - **Sales channel** (owner_direct / staff_direct / walk_in): saved on every sale from the sender's setting. The dashboard service loads it, but no report or dashboard view shows it yet.
 
@@ -295,7 +295,9 @@ Hinglish (default), English and Hindi (Devanagari). Each person picks a reply la
 
 ## 11. Costs
 
-- **AI:** Gemini free tier (₹0). Every AI call logs its token usage to the function logs. Per-business counting in the `ai_usage` table started on 29 Nov (0 rows so far). The founder view shows an **estimate** using placeholder prices (US$0.10 / US$0.40 per million input/output tokens, ₹85 per US$), which still need to be checked against Google's price list.
+- **AI: real cost source.** The live bot uses the Gemini **paid tier (Tier 1), paid with prepaid credits**. The real AI cost is the **prepaid-credit spend** shown in Google's billing (AI Studio / Cloud billing). The bot does not read that figure; how much has been spent so far is **UNCLEAR** from the code and database (check the billing page).
+- **What the bot itself records:** every AI call logs its token usage in the function logs. Per-business counting of calls and tokens in the `ai_usage` table started on 29 Nov (0 rows at the time of writing).
+- **The ₹ figure in the founder view (WhatsApp "pilot report" and the admin page) is only an estimate:** tokens × placeholder prices in `founder.ts` (US$0.10 / US$0.40 per million input/output tokens, ₹85 per US$), not checked against Google's price list. Use the prepaid-credit spend for real numbers.
 - **Stronger model:** capped at 20 calls per business per day; 3 used so far.
 - **WhatsApp:** test number (free). Every message in and out is logged (806 so far). No cost report exists yet. Real costs depend on Meta's conversation pricing once a real number is used: **UNCLEAR**.
 

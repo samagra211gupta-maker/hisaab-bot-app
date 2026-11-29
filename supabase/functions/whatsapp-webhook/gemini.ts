@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 // the new "AQ." style keys). The model must answer in a fixed JSON shape
 // (responseSchema), so we never have to parse free text.
 //
-// Free tier can return "busy" (429) or server errors (5xx): we retry once,
+// Gemini can return "busy" (429) or server errors (5xx): we retry once,
 // then throw GeminiBusyError so the caller can ask the user to resend.
 // =====================================================================
 
