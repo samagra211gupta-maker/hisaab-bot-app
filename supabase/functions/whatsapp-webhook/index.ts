@@ -149,11 +149,12 @@ const SILENT_TYPES = ["reaction", "system", "unsupported", "request_welcome"];
 // deno-lint-ignore no-explicit-any
 async function handleMessage(msg: any, phoneNumberId: string) {
   const from: string = msg.from; // sender's number, e.g. "919876543210"
-  const type = ["text", "audio", "image", "interactive"].includes(msg.type) ? msg.type : "other";
-  // For a button tap / list choice, log the title the user tapped
+  const type = ["text", "audio", "image", "interactive", "document"].includes(msg.type) ? msg.type : "other";
+  // For a button tap / list choice, log the title the user tapped; for a document, its caption or file name
   const tapped = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
-  const body: string | null = msg.text?.body ?? msg.image?.caption ?? tapped?.title ?? null;
-  const mediaId: string | null = msg.audio?.id ?? msg.image?.id ?? null;
+  const body: string | null = msg.text?.body ?? msg.image?.caption ?? tapped?.title ??
+    (msg.document ? (msg.document.caption ?? (msg.document.filename ? `[file] ${msg.document.filename}` : null)) : null);
+  const mediaId: string | null = msg.audio?.id ?? msg.image?.id ?? msg.document?.id ?? null;
 
   // 0. Who is this? Match the sender's number to an active registered user, and their
   //    business (one phone = one business in v1; see tenant.ts).

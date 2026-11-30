@@ -10,6 +10,7 @@
 // =====================================================================
 
 import { maybeNudge } from "./insights.ts";
+import { askEntryType } from "./entrytype.ts";
 import { forBusiness } from "./tenant.ts";
 import { sendButtons, sendText } from "./whatsapp.ts";
 import { numbersIn, type RawEntry, todayIST } from "./extract.ts";
@@ -32,7 +33,9 @@ const WORDS: [RegExp, string][] = [
 interface Line { amount: number; notes: string | null; category: string }
 interface ExpState { expense: true; lines: Line[]; newCats: string[]; asking: string | null; source_message_id: string }
 
-export async function startExpense(user: User, lang: Lang, from: string, text: string, waId: string, entries: RawEntry[], prefix: Localized | "" = "") {
+// mayAskType: an expense with numbers but no amount ("Dtf 15pc") asks "Yeh kya hai?" instead (not
+// when the user already chose "Kharcha")
+export async function startExpense(user: User, lang: Lang, from: string, text: string, waId: string, entries: RawEntry[], prefix: Localized | "" = "", mayAskType = true) {
   const said = numbersIn(text);
   const { data: cats } = await db(user).from("expense_categories").select("name");
   const known = new Set<string>((cats ?? []).map((c: { name: string }) => c.name));
@@ -52,7 +55,10 @@ export async function startExpense(user: User, lang: Lang, from: string, text: s
     lines0.push({ amount, notes: e.notes ?? e.item_words ?? null, category });
   }
   if (prefix) await sendText(from, prefix, user);
-  if (!lines0.length) return await sendText(from, t(lang, "expenseNothing"), user);
+  if (!lines0.length) {
+    if (mayAskType && said.size) return await askEntryType(user, lang, from, waId, text);
+    return await sendText(from, t(lang, "expenseNothing"), user);
+  }
   const state: ExpState = { expense: true, lines: lines0, newCats: [], asking: unknownCats[0] ?? null, source_message_id: waId };
   const { data: row, error } = await db(user).from("pending_entries")
     .insert({ user_id: user.id, entry_type: "expense", extracted_json: { ...state, pendingCats: unknownCats }, status: "awaiting" }).select("id").single();

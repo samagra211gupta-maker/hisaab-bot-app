@@ -715,14 +715,14 @@ const M = {
   // p.voice = 1: the number was SPOKEN in a voice note ("bola"), otherwise typed ("likha")
   q_number_which: {
     // p.total = 1: the quantity is known but no total/rate yet -> the options are total, rate or payment
-    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. ${p.n} kya hai: ${p.total ? "total" : "quantity"}, rate ya payment?`,
-    english: (p) => `${p.line}\nYou also ${p.voice ? "said" : "wrote"} ${p.n}. What is ${p.n}: ${p.total ? "the total" : "quantity"}, rate or payment?`,
-    hindi: (p) => `${p.line}\nआपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। ${p.n} क्या है: ${p.total ? "टोटल" : "पीस"}, रेट या पेमेंट?`,
+    hinglish: (p) => `${p.line}\nAapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. ${p.n} kya hai: ${p.total ? "total" : "quantity"}, rate, payment, ya galti se ${p.voice ? "bola" : "likha"}?`,
+    english: (p) => `${p.line}\nYou also ${p.voice ? "said" : "wrote"} ${p.n}. What is ${p.n}: ${p.total ? "the total" : "quantity"}, rate, payment, or a mistake?`,
+    hindi: (p) => `${p.line}\nआपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। ${p.n} क्या है: ${p.total ? "टोटल" : "पीस"}, रेट, पेमेंट, या गलती से ${p.voice ? "बोला" : "लिखा"}?`,
   },
   q_unused_number: {
-    hinglish: (p) => `Aapne ${p.n} ${p.voice ? "bola" : "likha"} tha. Yeh kis sale ka aur kya hai? ${p.voice ? "Bol kar ya likh kar" : "Likh ke"} bataiye.`,
-    english: (p) => `You ${p.voice ? "said" : "wrote"} ${p.n}. Which sale is it for, and what is it? Please ${p.voice ? "say or type" : "type"} it.`,
-    hindi: (p) => `आपने ${p.n} ${p.voice ? "बोला" : "लिखा"} था। यह किस सेल का और क्या है? ${p.voice ? "बोलकर या लिखकर" : "लिखकर"} बताइए।`,
+    hinglish: (p) => `Aapne ${p.n} bhi ${p.voice ? "bola" : "likha"} tha. Yeh kis sale ka hai? Neeche "Chuniye" dabaiye.`,
+    english: (p) => `You also ${p.voice ? "said" : "wrote"} ${p.n}. Which sale is it for? Tap "Choose" below.`,
+    hindi: (p) => `आपने ${p.n} भी ${p.voice ? "बोला" : "लिखा"} था। यह किस सेल का है? नीचे "चुनिए" दबाइए।`,
   },
   orWord: { hinglish: () => " ya ", english: () => " or ", hindi: () => " या " },
 
@@ -814,6 +814,53 @@ const M = {
     english: (p) => `📷 I read:\n"${p.text}"`,
     hindi: (p) => `📷 मैंने पढ़ा:\n"${p.text}"`,
   },
+  // A bill / invoice (photo or PDF): only a short summary, never the whole bill (no phone, e-mail, GSTIN)
+  // p.head: "Yash Enterprises · Bill no. YE/29 · 16-Apr-26"; p.lines: "• 100 PCS T-SHIRTS @ 115"; p.more: lines not shown
+  readBillSummary: {
+    hinglish: (p) => `📷 Maine padha (bill):\n${p.head}${p.lines ? `\n${p.lines}` : ""}${p.more ? `\n…aur ${p.more} line` : ""}`,
+    english: (p) => `📷 I read (bill):\n${p.head}${p.lines ? `\n${p.lines}` : ""}${p.more ? `\n…and ${p.more} more line${p.more === 1 ? "" : "s"}` : ""}`,
+    hindi: (p) => `📷 मैंने पढ़ा (बिल):\n${p.head}${p.lines ? `\n${p.lines}` : ""}${p.more ? `\n…और ${p.more} लाइन` : ""}`,
+  },
+  billNo: { hinglish: (p) => `Bill no. ${p.no}`, english: (p) => `Bill no. ${p.no}`, hindi: (p) => `बिल नं. ${p.no}` },
+  billUnknownSeller: { hinglish: () => "Bill", english: () => "Bill", hindi: () => "बिल" },
+  // A document that is not a PDF or a picture (Word, Excel, ...)
+  docUnsupported: {
+    hinglish: () => "📄 Yeh file nahi padh sakta 🙏 Bill ki PDF ya photo bhejiye.",
+    english: () => "📄 I can't read this kind of file 🙏 Please send the bill as a PDF or a photo.",
+    hindi: () => "📄 यह फ़ाइल नहीं पढ़ सकता 🙏 बिल की PDF या फोटो भेजिए।",
+  },
+  docTooBig: {
+    hinglish: () => "📄 Yeh PDF bahut badi hai 🙏 Bill ki photo bhejiye.",
+    english: () => "📄 This PDF is too big 🙏 Please send a photo of the bill.",
+    hindi: () => "📄 यह PDF बहुत बड़ी है 🙏 बिल की फोटो भेजिए।",
+  },
+  // "cancel" / "rehne do" / "chhodo" while an entry waits
+  cancelDone: {
+    hinglish: () => "Theek hai, entry cancel kar di.",
+    english: () => "OK, entry cancelled.",
+    hindi: () => "ठीक है, एंट्री कैंसल कर दी।",
+  },
+  // "naya item jodo" with no name
+  newItemAsk: {
+    hinglish: () => "Kaunsa item jodna hai? Likhiye: naya item: naam",
+    english: () => "Which item do you want to add? Type: new item: name",
+    hindi: () => "कौन सा आइटम जोड़ना है? लिखिए: naya item: नाम",
+  },
+  // Item + quantity with no verb ("Dtf 15pc"): what is it?
+  typeAsk: {
+    hinglish: () => "Yeh kya hai?",
+    english: () => "What is this?",
+    hindi: () => "यह क्या है?",
+  },
+  btnTypeStock: { hinglish: () => "📦 Stock aaya", english: () => "📦 Stock in", hindi: () => "📦 स्टॉक आया" },
+  btnTypeSale: { hinglish: () => "🛒 Sale", english: () => "🛒 Sale", hindi: () => "🛒 सेल" },
+  btnTypeExpense: { hinglish: () => "💸 Kharcha", english: () => "💸 Expense", hindi: () => "💸 खर्चा" },
+  // The words put in front of the message once the type is chosen (so it is read as that type)
+  typeWordStock: { hinglish: () => "Maal aaya:", english: () => "Stock received:", hindi: () => "माल आया:" },
+  typeWordSale: { hinglish: () => "Sale:", english: () => "Sale:", hindi: () => "सेल:" },
+  typeWordExpense: { hinglish: () => "Kharcha:", english: () => "Expense:", hindi: () => "खर्चा:" },
+  btnIgnoreNumber: { hinglish: () => "Galti se likha", english: () => "Typed by mistake", hindi: () => "गलती से लिखा" },
+  btnIgnoreNumberSaid: { hinglish: () => "Galti se bola", english: () => "Said by mistake", hindi: () => "गलती से बोला" },
   photoUnclear: {
     hinglish: () => "📷 Photo mein koi entry padhi nahi ja saki 🙏 Saaf photo bhejiye (poora page, achhi roshni mein), ya likh kar bhejiye.",
     english: () => "📷 I couldn't read any entry in the photo 🙏 Please send a clear photo (whole page, good light), or type it.",
@@ -855,6 +902,11 @@ const M = {
     hinglish: () => "(quantity, rate ya payment likhiye)",
     english: () => "(type quantity, rate or payment)",
     hindi: () => "(पीस, रेट या पेमेंट लिखिए)",
+  },
+  fbWhichSale: {
+    hinglish: (p) => `(sale ka number likhiye, jaise "sale 1 quantity ${p.n}")`,
+    english: (p) => `(type the sale number, like "sale 1 quantity ${p.n}")`,
+    hindi: (p) => `(सेल का नंबर लिखिए, जैसे "सेल 1 पीस ${p.n}")`,
   },
   fbFullOrPart: { hinglish: () => '("poora" ya "sirf" likhiye)', english: () => '(Type "full" or "only")', hindi: () => '("पूरा" या "सिर्फ़" लिखिए)' },
   fbYesNo: { hinglish: () => "(Haan ya nahi likhiye)", english: () => "(Type yes or no)", hindi: () => "(हाँ या नहीं लिखिए)" },

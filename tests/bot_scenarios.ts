@@ -1390,6 +1390,73 @@ const scenarios: Scenario[] = [
       all(has(/25 White Mug/), has(/Sharma/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(/30 Nov/)));
   }],
 
+  // ---------------- First real day (30 Nov): the exact messages ----------------
+  ["REAL 30 Nov: PDF bill read like a photo; short summary, no phone/e-mail/GSTIN; stock then known", async (c) => {
+    await c.document("purchase_invoice.pdf", "PRINT G.pdf");
+    if (c.stepReplies.at(-1)?.choices.some((x) => x.title === "Haan, Bottle")) await c.tap("Haan, Bottle"); // "WATER BOTTLE" = Bottle?
+    const all1 = c.replies.map((r) => r.text).join("\n");
+    c.expect("📄 'PRINT G.pdf' (Sharma Enterprises invoice)", "'Maine padha (bill)': supplier + bill no. + lines; NO phone, e-mail or GSTIN anywhere",
+      () => /Maine padha \(bill\)/.test(all1) && /Sharma Enterprises/i.test(all1) && /SE\/26-27\/14/.test(all1) &&
+        !/98765|43210|4012345|[\w.]+@[\w-]+\.|09ABCDE1234F1Z5|GSTIN/i.test(all1) && !/Yeh message abhi samajh nahi sakta/.test(all1));
+    c.expect("…then", "Stock aaya: +50 Bottle (₹80), +100 White Mug (₹42)", all(has(/Stock aaya/), has(/\+50 Bottle \(₹80\)/), has(/\+100 White Mug \(₹42\)/)));
+    await c.tap("✅ Save");
+    c.expect("Save", "stock added: Bottle 50, White Mug 100", () => T.variants.find((v) => v.id === 13).stock_qty === 50 && T.variants.find((v) => v.id === 11).stock_qty === 100);
+    await c.say("stock");
+    c.expect("'stock'", "Bottle 50 and White Mug 100 shown (never 'stock set nahi hai' for them)",
+      all(has(/White Mug: 100/), has(/Bottle: 50/), not(/(White Mug|Bottle): stock set nahi hai/)));
+  }],
+  ["REAL 30 Nov: 'Dtf 15pc / Sublimation paper 2pc' -> 'Yeh kya hai?' -> Stock aaya", async (c) => {
+    await c.say("Dtf 15pc\nSublimation paper 2pc");
+    c.expect("'Dtf 15pc / Sublimation paper 2pc'", "'Yeh kya hai?' [📦 Stock aaya] [🛒 Sale] [💸 Kharcha]; no 'Kharche ki rakam'",
+      (t, r) => /Yeh kya hai\?/.test(t) && ["📦 Stock aaya", "🛒 Sale", "💸 Kharcha"].every((x) => r?.choices.some((ch) => ch.title === x)) && !/rakam/.test(t));
+    await c.tap("📦 Stock aaya");
+    c.expect("tap '📦 Stock aaya'", "handled as stock received (Dtf asked about / shown), not an expense",
+      all(has(/dtf/i), not(/Kharch/), not(/Samajh nahi aaya/)));
+  }],
+  ["REAL 30 Nov: 'Naya item jhode' -> how to add one", async (c) => {
+    await c.say("Naya item jhode");
+    c.expect("'Naya item jhode'", "'Kaunsa item jodna hai? Likhiye: naya item: naam'", has(/^Kaunsa item jodna hai\? Likhiye: naya item: naam$/));
+  }],
+  ["REAL 30 Nov: Dhruv's register text, then 'Cancel kro sab' cancels what waits (no saved-sale search)", async (c) => {
+    T.users.push({ id: 2, business_id: 1, name: "Dhruv", role: "sales_stock", phone: "910000000002", active: true, language: "hinglish", language_chosen: true, held_message: null, default_channel: "staff_direct" });
+    c.from("910000000002");
+    await c.say("04.11.2026 32 6 PEC A4 DTF @50/- 300 ₹ 300.00\n14.11.2026 7 A4 DTF 08 PEC @50/- 8 ₹ 400.00\n16.11.2026 12 WHITE MUG W/P 01 PEC 2 ₹ 150.00\n18.11.2026 1 SUBLIMATION A4 34 PAGES 34 ₹ 340.00\n18.11.2026 10 WHITE MUG AAA 25 BOX @42/- 900 ₹ 37,800.00");
+    if (/1 box mein kitne/.test(c.stepReplies.at(-1)?.text ?? "")) await c.say("36");
+    // Read as sales (as on 30 Nov): answer the item questions as Dhruv did
+    for (let i = 0; i < 6 && /list mein nahi hai/.test(c.stepReplies.at(-1)?.text ?? "") && c.stepReplies.at(-1)?.choices.some((x) => x.title === "Magic Mug"); i++) await c.tap("Magic Mug");
+    const asked = c.replies.filter((r) => /Aapne \d+ (bhi )?likha tha/.test(r.text));
+    c.expect("after the item answers", "any 'Aapne N likha tha' has buttons (incl. 'Galti se likha'), never just 'Likh ke bataiye'",
+      () => asked.every((r) => r.choices.some((x) => x.title === "Galti se likha") && !/Likh ke bataiye/.test(r.text)));
+    c.expect("…", "something is waiting", () => c.pendingStatuses().includes("awaiting"));
+    await c.say("Cancel kro sab");
+    c.expect("'Cancel kro sab'", "'Theek hai, entry cancel kar di.'; no saved-sale search",
+      all(has(/^Theek hai, entry cancel kar di\.$/), not(/saved sale nahi mili/)));
+    c.expect("…", "no entry left waiting", () => !c.pendingStatuses().includes("awaiting"));
+  }],
+  ["REAL 2 sales with serial numbers: each stray number asked for its own line, with buttons", async (c) => {
+    await c.say("28/11 32 6 bottle @50 300 paid\n28/11 7 keychain @50 350 paid");
+    for (let i = 0; i < 4; i++) {
+      const r = c.stepReplies.at(-1);
+      if (!r || !/Aapne ([\d.,]+) (bhi )?likha tha/.test(r.text)) break;
+      const n = r.text.match(/Aapne ([\d.,]+) (bhi )?likha tha/)![1];
+      c.expect(`'Aapne ${n} likha tha'`, "names its sale line and offers [Rate ₹N] [Payment ₹N] [Galti se likha]",
+        (t, x) => /Sale \d: \d+ (Bottle|Keychain)/.test(t) && [`Rate ₹${n}`, `Payment ₹${n}`, "Galti se likha"].every((y) => x?.choices.some((ch) => ch.title === y)));
+      await c.tap("Galti se likha");
+    }
+    c.expect("after 'Galti se likha'", "both sales shown for Save: 6 Bottle ₹300, 7 Keychain ₹350",
+      (t, r) => /6 Bottle/.test(t) && /7 Keychain/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+  }],
+  ["REAL number buttons: a stray number -> [Quantity][Rate][Payment][Galti se likha]; 'Galti se likha' drops it", async (c) => {
+    await c.say("10 bottle 2000 poora paid, bill 32");
+    const r = c.stepReplies.at(-1);
+    if (r?.choices.some((x) => x.title === "Galti se likha")) {
+      c.expect("'… bill 32'", "32 asked with 4 choices", () => ["Rate ₹32", "Payment ₹32", "Galti se likha"].every((x) => r!.choices.some((ch) => ch.title === x)));
+      await c.tap("Galti se likha");
+    }
+    c.expect("'Galti se likha' (or 32 not left over)", "10 Bottle, ₹2,000 total, poora mila + Save; 32 not asked again",
+      (t, r2) => /10 Bottle/.test(t) && /₹2,000 total/.test(t) && !/Aapne 32/.test(t) && !!r2?.choices.some((x) => x.title === "✅ Save"));
+  }],
+
   ["Hindi full sentence, no payment note", async (c) => {
     await c.say("सिंह जी को 3 थर्मस बेचे 1200 रुपये, पूरा पेमेंट");
     c.expect("Hindi sale", "3 Thermos, ₹1,200, poora mila, no 'Note:'",

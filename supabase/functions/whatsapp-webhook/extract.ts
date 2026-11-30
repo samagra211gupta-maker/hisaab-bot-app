@@ -940,13 +940,42 @@ const PHOTO_SCHEMA = {
   properties: {
     clear: { type: "BOOLEAN", description: "false if there is no readable business text" },
     text: { type: "STRING", description: "the text exactly as written, line by line" },
+    is_bill: { type: "BOOLEAN", description: "true for a printed or written bill / invoice / cash memo with item lines" },
+    supplier: { type: "STRING", nullable: true, description: "bill only: the seller's business name, as written" },
+    bill_no: { type: "STRING", nullable: true, description: "bill only: the bill / invoice number, as written" },
+    bill_date: { type: "STRING", nullable: true, description: "bill only: the bill date, as written" },
+    bill_lines: {
+      type: "ARRAY", description: "bill only: one per goods line, values copied as written",
+      items: {
+        type: "OBJECT",
+        properties: {
+          qty: { type: "STRING", description: "quantity with its unit, as written (e.g. \"100 PCS\")" },
+          item: { type: "STRING", description: "the item description, as written (no HSN code)" },
+          rate: { type: "STRING", nullable: true, description: "the rate per unit, as written" },
+        },
+        required: ["qty", "item"],
+      },
+    },
   },
   required: ["clear", "text"],
-  propertyOrdering: ["clear", "text"],
+  propertyOrdering: ["clear", "text", "is_bill", "supplier", "bill_no", "bill_date", "bill_lines"],
 };
 
-export async function readPhoto(image: Uint8Array, mime: string, items: Item[], biz: BizInfo): Promise<{ clear: boolean; text: string }> {
-  const prompt = `You copy the writing from a photo sent by the team of ${about(biz)}.
+// A bill's short summary (supplier, number, date, goods lines): shown instead of the whole bill
+export interface BillRead { supplier: string | null; bill_no: string | null; bill_date: string | null; lines: { qty: string; item: string; rate: string | null }[] }
+export interface PhotoRead { clear: boolean; text: string; bill: BillRead | null }
+
+// Never echo contact details back: phone numbers, e-mail addresses and GSTINs are hidden
+export function hideContacts(s: string): string {
+  return s
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "…")
+    .replace(/\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]\b/gi, "…")
+    .replace(/(\+?91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b/g, "…")
+    .replace(/\b0\d{2,4}[\s-]?\d{6,8}\b/g, "…");
+}
+
+export async function readPhoto(image: Uint8Array, mime: string, items: Item[], biz: BizInfo): Promise<PhotoRead> {
+  const prompt = `You copy the writing from a photo or PDF sent by the team of ${about(biz)}.
 It is usually a register / notebook page, a
 bill or cash memo, or a note. Known products: ${items.map((i) => i.name).join(", ") || "(none)"}.
 
@@ -956,13 +985,24 @@ Copy EXACTLY what is written, line by line, in reading order:
 - Keep Hindi in Devanagari and Hinglish/English as written. Do not translate or correct spelling.
 - Skip text that is crossed out. Skip printed headings only if they are not about a sale.
 - If there is no readable business writing (a selfie, a product photo, a blank page, too blurry):
-  clear = false, text = "". NEVER make up text: a wrong copy could record a sale that never happened.`;
+  clear = false, text = "". NEVER make up text: a wrong copy could record a sale that never happened.
+- A PDF may have several pages: copy every page in order.
+- If it is a bill / invoice / cash memo with item lines: is_bill = true, and ALSO fill supplier (the
+  seller's name), bill_no, bill_date and bill_lines (qty with unit, item description, rate), all copied
+  as written. Otherwise is_bill = false and leave those out.`;
   const { json } = await generateJson(prompt, [
     { inline_data: { mime_type: mime.split(";")[0].trim() || "image/jpeg", data: toBase64(image) } },
-    { text: "Copy the writing in this photo." },
+    { text: "Copy the writing in this photo or document." },
   ], PHOTO_SCHEMA);
   const text = String(json?.text ?? "").trim();
-  return { clear: json?.clear !== false && text.length > 0, text };
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  // deno-lint-ignore no-explicit-any
+  const lines = (Array.isArray(json?.bill_lines) ? json.bill_lines : []).map((l: any) => ({ qty: str(l?.qty) ?? "", item: str(l?.item) ?? "", rate: str(l?.rate) }))
+    .filter((l: { item: string }) => l.item);
+  const bill = json?.is_bill === true && (lines.length || str(json?.supplier))
+    ? { supplier: str(json?.supplier), bill_no: str(json?.bill_no), bill_date: str(json?.bill_date), lines }
+    : null;
+  return { clear: json?.clear !== false && text.length > 0, text, bill };
 }
 
 // ---------- Our own checks for a sale (no AI here) ----------

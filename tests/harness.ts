@@ -75,7 +75,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
     const file = MEDIA.get(mediaInfo[1]);
     if (!file) return new Response(JSON.stringify({ error: { message: "media not found" } }), { status: 404 });
     const size = (await Deno.stat(file)).size;
-    const mime = file.endsWith(".jpg") ? "image/jpeg" : file.endsWith(".png") ? "image/png" : "audio/ogg";
+    const mime = file.endsWith(".jpg") ? "image/jpeg" : file.endsWith(".png") ? "image/png" : file.endsWith(".pdf") ? "application/pdf" : "audio/ogg";
     return new Response(JSON.stringify({ url: `https://media.test/${mediaInfo[1]}`, mime_type: mime, file_size: size }));
   }
   if (url.startsWith("https://media.test/")) {
@@ -181,6 +181,18 @@ export class Chat {
     await handleUserMessage(await currentUser(), PHONE, {
       id: `wamid.in${++msgCounter}`, type: "image",
       image: { id: mediaId, mime_type: "image/jpeg", ...(caption ? { caption } : {}) },
+    });
+    this.showStep();
+  }
+
+  /** Send a document (e.g. a supplier's PDF bill) from tests/images/<file>, under a file name */
+  async document(file: string, filename: string, mime = "application/pdf") {
+    this.stepStart = replies.length;
+    const mediaId = `media${++msgCounter}`;
+    MEDIA.set(mediaId, new URL(`./images/${file}`, import.meta.url).pathname);
+    this.log(`👤 [document: ${filename}]`);
+    await handleUserMessage(await currentUser(), PHONE, {
+      id: `wamid.in${++msgCounter}`, type: "document", document: { id: mediaId, mime_type: mime, filename },
     });
     this.showStep();
   }

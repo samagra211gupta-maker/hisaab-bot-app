@@ -199,6 +199,19 @@ Deno.test("receive_stock: purchase + lines + stock up + cost updated (owner) in 
   eq((await one(db, `select count(*)::int n from purchases`)).n, 2, "the failed one left nothing");
 });
 
+Deno.test("receive_stock: stock from a bill counts as known (no 'stock set nahi hai'); an earlier count's time is kept", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  await one(db, `update variants set stock_qty = 0, stock_set_at = null where id = $1 returning id`, [b.id]);
+  const purchase = (q: number) => JSON.stringify({ supplier_name: "Yash Enterprises", bill_date: "2026-11-30", total: null, source_message_id: "w", update_costs: true, lines: [{ item_id: b.item_id, variant_id: b.id, quantity: q, unit_cost: 115 }] });
+  await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [await pending(db), purchase(100)]);
+  const v1 = await one(db, `select stock_qty, stock_set_at from variants where id = $1`, [b.id]);
+  eq([v1.stock_qty, v1.stock_set_at != null], [100, true], "new item from a bill: 100, stock known");
+  await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [await pending(db), purchase(5)]);
+  const v2 = await one(db, `select stock_qty, stock_set_at from variants where id = $1`, [b.id]);
+  eq([v2.stock_qty, String(v2.stock_set_at)], [105, String(v1.stock_set_at)], "second bill: added, time kept");
+});
+
 Deno.test("receive_payment: oldest due first, partial then paid, a payments row per part; double tap does nothing", async () => {
   const db = await freshDb();
   const b = await bottle(db);

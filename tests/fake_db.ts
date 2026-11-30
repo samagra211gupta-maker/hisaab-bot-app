@@ -212,6 +212,7 @@ const RPC: Record<string, (a: any) => any> = {
       T.purchase_items.push({ id: nextId++, business_id: b, purchase_id: purchase.id, item_id: l.item_id, variant_id: l.variant_id, quantity: l.quantity, unit_cost: l.unit_cost, line_total: l.unit_cost != null ? l.quantity * l.unit_cost : null });
       T.stock_movements.push({ id: nextId++, business_id: b, item_id: l.item_id, variant_id: l.variant_id, change_qty: l.quantity, type: "received", user_id: a.p_user_id });
       v.stock_qty += l.quantity;
+      v.stock_set_at ??= new Date().toISOString(); // stock from a bill is a known count
       if (p.update_costs && l.unit_cost != null) v.cost_price = l.unit_cost;
       return { variant_id: l.variant_id, stock_after: v.stock_qty, old_cost: old, new_cost: l.unit_cost };
     });
