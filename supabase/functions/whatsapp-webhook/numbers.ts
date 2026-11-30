@@ -181,8 +181,14 @@ export function expandUnits(input: string): string {
   if (!new RegExp(`(?:${UNIT_ALT})`, "iu").test(text)) return input;
   const words = Object.keys(COUNT_WORDS).join("|");
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:(\\d+(?:\\.\\d+)?|${words})\\s*)?(${UNIT_ALT})(?![\\p{L}\\p{N}])`, "giu");
-  return text.replace(re, (m, n: string | undefined, unit: string) => {
+  return text.replace(re, (m, n: string | undefined, unit: string, at: number) => {
     const size = UNIT_WORDS.find(([r]) => r.test(unit))![1];
+    // "teen hazaar paanch sau" (3500), "saadhe teen sau" (350), "sawa sau" (125): "sau" is part of a bigger
+    // spoken number. Leave it whole for wordsToDigits, which reads the full phrase (else "3000 500").
+    if (size === 100) {
+      const before = text.slice(0, at).trim().split(/\s+/).pop()?.toLowerCase() ?? "";
+      if (before in MULTIPLIERS || before in MODIFIERS || before in HALVES || JOINERS.has(before)) return m;
+    }
     // A bare "sau" / "pair" with no count: only "sau" and the dozen/jodi/gross words mean one unit
     const k = n == null ? 1 : /^\d/.test(n) ? Number(n) : COUNT_WORDS[n.toLowerCase()] ?? 1;
     // "100 sau" makes no sense: leave numbers before "sau" that are already large alone

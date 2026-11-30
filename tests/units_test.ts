@@ -4,7 +4,7 @@
 // =====================================================================
 // deno-lint-ignore-file no-explicit-any
 import { resetDb, T } from "./fake_db.ts";
-import { expandUnits } from "../supabase/functions/whatsapp-webhook/numbers.ts";
+import { expandUnits, wordsToDigits } from "../supabase/functions/whatsapp-webhook/numbers.ts";
 import { applyPacks, packSetting } from "../supabase/functions/whatsapp-webhook/packs.ts";
 import { shortLine } from "../supabase/functions/whatsapp-webhook/messages.ts";
 import { handleUserMessage } from "../supabase/functions/whatsapp-webhook/conversation.ts";
@@ -32,6 +32,15 @@ Deno.test("units: darjan/dozen 12, aadha 6, jodi/pair 2, gross 144, sau 100 (fou
     ["500 rupees", "500 rupees"], ["Dozenwala ko 5 mug", "Dozenwala ko 5 mug"],
   ];
   for (const [a, b] of cases) check(expandUnits(a) === b, `${a} -> ${expandUnits(a)} (want ${b})`);
+});
+
+Deno.test("'sau' inside a bigger spoken number stays one number ('saat thermos teen hazaar paanch sau' = 3500)", () => {
+  const cases: [string, string][] = [
+    ["saat thermos teen hazaar paanch sau mein pura payment", "7 thermos 3500 mein pura payment"],
+    ["do hazaar paanch sau", "2500"], ["3 hazaar paanch sau", "3500"], ["ek lakh do sau", "100200"], ["दो हज़ार पांच सौ", "2500"],
+    ["saadhe teen sau", "350"], ["paune do sau", "175"], ["sawa sau", "125"], ["dhai sau", "250"], ["do sau mug", "200 mug"],
+  ];
+  for (const [a, b] of cases) { const got = wordsToDigits(expandUnits(a)).text; check(got === b, `${a} -> ${got} (want ${b})`); }
 });
 
 Deno.test("packs: converted when known; asked when not; item before or after; unclear item left alone", () => {
