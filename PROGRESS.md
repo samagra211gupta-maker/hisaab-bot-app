@@ -386,3 +386,14 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Safety caps and spam protection: per-business daily AI/message caps, sign-up verification (OTP on WhatsApp after the person messages first), abuse limits per IP.
 - Real payment gateway (Razorpay): replace `testPayment()` in signup-api; status pending_payment until verified; renewals.
 - Own WhatsApp Business number (the test number allows only 5 recipients in total).
+
+## Real-use fixes from the first day (30 Nov 2026)
+- PDF bills on WhatsApp are read like bill photos (stock received / expense / sale register). Other files: "Bill ki PDF ya photo bhejiye".
+- "Maine padha" for a bill is now a short summary: supplier, bill no., date, up to 10 item lines. Phone numbers, e-mails and GSTIN are never shown back.
+- Item + quantity with no verb ("Dtf 15pc / Sublimation paper 2pc") asks "Yeh kya hai?" [📦 Stock aaya] [🛒 Sale] [💸 Kharcha].
+- "Naya item jhode" (no name) -> "Kaunsa item jodna hai? Likhiye: naya item: naam".
+- "cancel / cancel kro sab / rehne do / chhodo" while an entry waits cancels it ("sab" also cancels set-aside ones): "Theek hai, entry cancel kar di."
+- Unexplained numbers always come with choices (Quantity / Rate / Payment / Galti se likha) and name the sale they belong to.
+- Spoken amounts: "teen hazaar paanch sau" is 3500 (was split into 3000 + 500), also "saadhe teen sau", "sawa sau".
+- Stock from a bill counts as known (migration 20261130000001). Data fix (backup 2026-11-30-before-stock-cleanup): old preset items removed, White Mug 902, A4 Dtf 14, Sublimation A4 34, T-shirts 100, Heat Press Machine Combo 1; 4 stuck waiting entries cancelled.
+- Full suite 330/331 (the 1 failure was the spoken-amount bug, fixed; voice scenarios rerun 12/12). Deployed.
