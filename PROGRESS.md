@@ -421,3 +421,7 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Gemini keys:** `GEMINI_API_KEY_FREE` first; on 429 / RESOURCE_EXHAUSTED / daily limit → same call once with `GEMINI_API_KEY_PAID` (old `GEMINI_API_KEY` = paid fallback name). Free key rests 2 min (rate) / 30 min (daily). Tests: GEMINI_FREE_ONLY=1, free key from .env only. `ai_usage.free_calls/paid_calls` (migration 20261201000005); "pilot report" + admin page show the split. Try page: sample replies for the example buttons when both keys are out.
 - Backups: `2026-12-01_after-reset-migration`, `2026-12-01_before-ai-key-split` (restore tests ALL PASSED). The backup script now knows demo_hits + business_backups; the restore test skips all *_schedule migrations.
 - Tests: quick 91 + SQL 20. Live: AI answered on the free key; Demo Shop refuses reset.
+
+## 1 Dec 2026: Try page redesign + demo dashboard branding
+- /try/ rebuilt (look only; same API, limits, offline fallback): left guide with 3 stories (sale + Save nudge, udhaar, hisaab + insights), contact card; right a WhatsApp-style phone (ticks, timestamps, typing dots, reply buttons, example chips with fade edges). One slim top strip per language. Mobile: full-screen chat + "How to try" sheet.
+- Dashboard: Hisaab Bot brand (Hind font, HB mark, dark demo strip with contact, green line chart) ONLY when in demo mode (body.demo). Real businesses' dashboards look exactly as before.
