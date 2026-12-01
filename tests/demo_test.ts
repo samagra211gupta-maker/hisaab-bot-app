@@ -11,7 +11,11 @@ import { handle as dash } from "../supabase/functions/dashboard-api/index.ts";
 import { handle as tryBot, LIMITS } from "../supabase/functions/try-bot/index.ts";
 
 let whatsappCalls = 0;
-globalThis.fetch = (async () => { whatsappCalls++; return new Response(JSON.stringify({ messages: [{ id: "w" }] })); }) as typeof fetch;
+globalThis.fetch = (async (u: any) => {
+  // The AI is out (free quota used and paid credits empty) in these tests
+  if (String(u).includes("generativelanguage")) return new Response(JSON.stringify({ error: { code: 402, status: "RESOURCE_EXHAUSTED", message: "Your prepayment credits are depleted" } }), { status: 402 });
+  whatsappCalls++; return new Response(JSON.stringify({ messages: [{ id: "w" }] }));
+}) as typeof fetch;
 const check = (ok: boolean, what: string) => { if (!ok) throw new Error(what); };
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -84,5 +88,17 @@ Deno.test("try-bot: limits per visitor, per network, per day and AI calls", asyn
   for (let i = 0; i < LIMITS.perNetwork; i++) await say(`visitor-${String(i).padStart(12, "e")}`, { text: "help" });
   const n = await (await say("visitor-ffffffffffff", { text: "help" })).json();
   check(/limit/.test(n.replies[0].body), "network limit: " + n.replies[0].body);
+  check(whatsappCalls === 0, "nothing sent to WhatsApp");
+});
+
+Deno.test("try-bot: AI out -> example messages get a marked SAMPLE reply (nothing saved); other text keeps the limit message", async () => {
+  setup();
+  const r = await (await say("visitor-offline-00001", { text: "10 bottle 2000 poora paid" })).json();
+  check(/SAMPLE/.test(r.replies[0].body) && /10 Bottle/.test(r.replies[1].body) && r.replies[1].buttons[0].id === "offline:save", "sample: " + JSON.stringify(r).slice(0, 300));
+  const s2 = await (await say("visitor-offline-00001", { tap: { id: "offline:save", title: "✅ Save" } })).json();
+  check(/Sample/.test(s2.replies[0].body), "sample save: " + s2.replies[0].body);
+  check(!T.sales.some((x: any) => x.business_id === 7 && x.id !== 901), "nothing saved");
+  const o = await (await say("visitor-offline-00001", { text: "5 mug 600 paid" })).json();
+  check(/limit|credits/i.test(o.replies[0].body) && /example buttons/.test(o.replies.at(-1).body), "other text: " + JSON.stringify(o.replies));
   check(whatsappCalls === 0, "nothing sent to WhatsApp");
 });

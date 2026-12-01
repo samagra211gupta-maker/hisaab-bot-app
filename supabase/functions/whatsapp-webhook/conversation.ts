@@ -29,6 +29,7 @@ import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
 import { deliverWaiting, ledgerRequest, sendLedger } from "./ledger.ts";
 import { founderBusinesses, founderPilot } from "./founder.ts";
+import { asksReset, handleResetChoice, handleResetReply, startReset } from "./reset.ts";
 import { answer as answerQuestion, handleInsightChoice, INSIGHTS_RE, mapQuestion, maybeNudge, sendInsights } from "./insights.ts";
 import {
   addItem, applySource, askDeleteSale, couldBe, customerKey, findSales, freeCustomerName, isSourceSetting, nameClashes, setCustomerSource, titleCase, handleFixChoice, listSales, stockAnswer, handleGeneralCount, handleSetup, handleSetupChoice, isSetupMessage, loadCustomers, matchCustomer,
@@ -57,6 +58,7 @@ export type User = {
   pack_ask?: { text: string; wa_id: string; item_id: number; unit: string } | null; // waiting for "1 peti mein kitne?"
   welcome_pending?: boolean; // signed up on the website: welcome + quick start on the first message
   is_founder?: boolean;      // the founder: "businesses" / "pilot report"
+  reset_ask?: string | null; // "RESET <business name>" awaited until this time (reset.ts)
 };
 
 // A question: which message asks it (key) and its values (params).
@@ -185,8 +187,8 @@ export async function handleUserMessage(user: User, from: string, msg: any): Pro
   try {
     // Every AI call while handling this message is counted for this business (ai_usage)
     // deno-lint-ignore no-explicit-any
-    const log = async (model: string, u: any) => await db(user).rpc("log_ai_usage", {
-      p_model: model, p_input: u?.promptTokenCount ?? 0, p_output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+    const log = async (model: string, u: any, key?: string) => await db(user).rpc("log_ai_usage", {
+      p_model: model, p_input: u?.promptTokenCount ?? 0, p_output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0), p_key: key ?? "paid",
     });
     return await aiUsage.run(log, () => handleMessageNow(user, from, msg));
   } finally {
@@ -248,6 +250,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
     }
     return await askLanguage(user, from);
   }
+  // Waiting for "RESET <business name>" (owner reset, step 2): only that text deletes, anything else cancels
+  if (await handleResetReply(user, lang, from, msg)) return;
   // "language" typed at any time
   if (msg.type === "text" && LANG_WORDS.has(word)) return await askLanguage(user, from);
 
@@ -304,6 +308,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   // "Naya item jodo" (no name yet): say how to add one
   if (asksNewItemOnly(text)) return await sendText(from, t(lang, user.role === "owner" ? "newItemAsk" : "ownerOnly"), user);
 
+  // "reset sab" / "reset everything" (owner): delete all the business's data, after a warning + typed confirmation
+  if (asksReset(text)) return await startReset(user, lang, from);
   // "help" / "madad": what the bot can do, with one example each (owner / staff lists)
   if (/^(help|madad|madat|मदद|हेल्प|commands|kya kya kar sakte ho|kya kar sakte ho)$/iu.test(word)) {
     return await sendText(from, t(lang, user.role === "owner" ? "helpOwner" : "helpStaff"), user);
@@ -1359,6 +1365,8 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
 
   // Stage 4: owner setup confirmation, and correcting / deleting a saved sale
   if (kind === "u") return await handleSetupChoice(user, lang, from, rowId, value);
+  // Owner reset, step 1: [❌ Nahi, rehne do] [⚠️ Haan, aage badho]
+  if (kind === "q") return await handleResetChoice(user, lang, from, value);
   // "Kaunse Shivam?" for a khata (h) or a lead source (o:source:name)
   if (kind === "h") return await sendLedger(user, lang, from, id.split(":").slice(3).join(":"), true);
   // A suggested question ("insights" list / nudge buttons), or a question after "Kaunse Shivam?"

@@ -50,7 +50,7 @@ async function load() {
       <div class="card"><div>Businesses</div><b>${T.businesses}</b></div>
       <div class="card"><div>People</div><b>${T.people}</b></div>
       <div class="card"><div>Entries (${d.days}d)</div><b>${T.entries}</b></div>
-      <div class="card"><div>AI calls (${d.days}d)</div><b>${T.aiCalls}</b></div>
+      <div class="card"><div>AI calls (${d.days}d)</div><b>${T.aiCalls}</b><div style="text-transform:none">free key ${T.aiFree ?? 0} · paid key ${T.aiPaid ?? T.aiCalls}</div></div>
       <div class="card"><div>AI cost estimate</div><b>${inr(T.aiCostInr)}</b><div style="text-transform:none">estimate from tokens · real spend: Google prepaid credits</div></div>
     </div>
     <div class="panel scroll"><table>
@@ -63,7 +63,7 @@ async function load() {
           <td class="people">${b.people.map((p) => `${esc(p.name)} · ${esc(p.phone)} · ${esc(p.role)}${p.started ? "" : " · <i>not started</i>"}`).join("<br>")}</td>
           <td><div class="bars" title="${b.entriesByDay.map((x) => x.day + ": " + x.n).join("\n")}">${b.entriesByDay.map((x) => `<span style="height:${Math.round(x.n / max * 28)}px"></span>`).join("")}</div></td>
           <td class="num">${b.entries}</td><td class="num">${b.activeDays}/${d.days}</td><td class="num">${b.messagesIn}</td>
-          <td>${when(b.lastActivity)}</td><td class="num">${b.aiCalls}</td><td class="num">${inr(b.aiCostInr)}</td>
+          <td>${when(b.lastActivity)}</td><td class="num">${b.aiCalls}<div style="font-size:11px;color:#6b7385">free ${b.aiFree ?? 0} · paid ${b.aiPaid ?? b.aiCalls}</div></td><td class="num">${inr(b.aiCostInr)}</td>
           <td>${when(b.created)}<br><small style="color:#5d6672">${esc(b.via)}</small></td></tr>`;
       }).join("")}</tbody></table></div>`;
 }

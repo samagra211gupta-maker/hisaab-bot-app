@@ -25,7 +25,7 @@ export interface BusinessRow {
   created: string; paidAt: string | null; paymentRef: string | null;
   people: { name: string; phone: string; role: string; started: boolean }[];
   entriesByDay: { day: string; n: number }[]; entries: number; activeDays: number; messagesIn: number; lastActivity: string | null;
-  aiCalls: number; aiTokensIn: number; aiTokensOut: number; aiCostInr: number;
+  aiCalls: number; aiFree: number; aiPaid: number; aiTokensIn: number; aiTokensOut: number; aiCostInr: number;
 }
 
 export async function adminData(days = 14): Promise<{ days: number; businesses: BusinessRow[]; totals: Record<string, number> }> {
@@ -44,12 +44,15 @@ export async function adminData(days = 14): Promise<{ days: number; businesses: 
       people: (o.users as Row[]).filter((u) => u.business_id === b.id && u.active).map((u) => ({ name: u.name, phone: u.phone, role: u.role, started: !!u.language_chosen })),
       entriesByDay: dayList.map((d) => ({ day: d, n: E.filter((e) => istDay(e.created_at) === d).length })),
       entries: E.length, activeDays: new Set(M.map((m) => istDay(m.created_at))).size, messagesIn: M.length, lastActivity: last,
-      aiCalls: A.reduce((x, a) => x + a.calls, 0), aiTokensIn: tin, aiTokensOut: tout, aiCostInr: Math.round(aiCostInr(tin, tout) * 100) / 100,
+      aiCalls: A.reduce((x, a) => x + a.calls, 0), aiFree: A.reduce((x, a) => x + Number(a.free_calls ?? 0), 0),
+      // paid = the paid key, plus calls logged before the key split (they all used the paid key)
+      aiPaid: A.reduce((x, a) => x + a.calls - Number(a.free_calls ?? 0), 0), aiTokensIn: tin, aiTokensOut: tout, aiCostInr: Math.round(aiCostInr(tin, tout) * 100) / 100,
     };
   });
   const totals = {
     businesses: businesses.length, people: businesses.reduce((x, b) => x + b.people.length, 0), entries: businesses.reduce((x, b) => x + b.entries, 0),
-    aiCalls: businesses.reduce((x, b) => x + b.aiCalls, 0), aiCostInr: Math.round(businesses.reduce((x, b) => x + b.aiCostInr, 0) * 100) / 100,
+    aiCalls: businesses.reduce((x, b) => x + b.aiCalls, 0), aiFree: businesses.reduce((x, b) => x + b.aiFree, 0),
+    aiPaid: businesses.reduce((x, b) => x + b.aiPaid, 0), aiCostInr: Math.round(businesses.reduce((x, b) => x + b.aiCostInr, 0) * 100) / 100,
   };
   return { days, businesses, totals };
 }
@@ -67,8 +70,8 @@ export async function founderBusinesses(lang: Lang): Promise<Localized> {
 export async function founderPilot(lang: Lang): Promise<Localized> {
   const { businesses, totals } = await adminData(7);
   const rows = businesses.map((b) => t(lang, "fdPilotRow", {
-    name: data(b.name), entries: b.entries, active: b.activeDays, msgs: b.messagesIn, ai: b.aiCalls, cost: rupees(Math.round(b.aiCostInr)),
+    name: data(b.name), entries: b.entries, active: b.activeDays, msgs: b.messagesIn, ai: b.aiCalls, free: b.aiFree, paid: b.aiPaid, cost: rupees(Math.round(b.aiCostInr)),
     per: data(b.entriesByDay.map((d) => d.n).join(" ")),
   })).join("\n\n");
-  return t(lang, "fdPilot", { rows: data(rows), entries: totals.entries, ai: totals.aiCalls, cost: rupees(Math.round(totals.aiCostInr)) });
+  return t(lang, "fdPilot", { rows: data(rows), entries: totals.entries, ai: totals.aiCalls, free: totals.aiFree, paid: totals.aiPaid, cost: rupees(Math.round(totals.aiCostInr)) });
 }

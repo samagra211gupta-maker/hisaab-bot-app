@@ -303,9 +303,49 @@ const M = {
   remindToday: { hinglish: (p) => `• ${p.name}: ${p.amount} (aaj dena hai)`, english: (p) => `• ${p.name}: ${p.amount} (due today)`, hindi: (p) => `• ${p.name}: ${p.amount} (आज देना है)` },
   remindOverdue: { hinglish: (p) => `• ${p.name}: ${p.amount} (${p.date} ko dena tha, ${p.days} din upar)`, english: (p) => `• ${p.name}: ${p.amount} (due ${p.date}, ${p.days} days late)`, hindi: (p) => `• ${p.name}: ${p.amount} (${p.date} को देना था, ${p.days} दिन ऊपर)` },
   helpOwner: {
-    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n📗 Khata: "Sharma ji ka khata"\n🧾 Kharcha: "200 chai, 500 transport"\n📊 Hisaab: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "kitne bottle bache"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (ya koi bhi sawaal, jaise "is mahine ka munafa?")\n🖥 Dashboard: "dashboard"\n🌐 Bhasha: "language"',
-    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete a sale: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n📗 Account: "Sharma ji ka khata"\n🧾 Expense: "200 tea, 500 transport"\n📊 Report: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "how many bottles left"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (or any question, like "profit this month?")\n🖥 Dashboard: "dashboard"\n🌐 Language: "language"',
-    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं 8000 का बिल"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n📗 खाता: "शर्मा जी का खाता"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📊 हिसाब: "आज का हिसाब" (कल / इस हफ्ते / इस महीने)\n📦 स्टॉक: "कितनी बोतल बचीं"\n⚙️ सेटअप: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 सोर्स: "Shivam ka source IndiaMART"\n📊 इनसाइट्स: "insights" (या कोई भी सवाल, जैसे "इस महीने का मुनाफा?")\n🖥 डैशबोर्ड: "dashboard"\n🌐 भाषा: "भाषा"',
+    hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n📗 Khata: "Sharma ji ka khata"\n🧾 Kharcha: "200 chai, 500 transport"\n📊 Hisaab: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "kitne bottle bache"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (ya koi bhi sawaal, jaise "is mahine ka munafa?")\n🖥 Dashboard: "dashboard"\n🧹 Sab data hatana (shuru se): "reset sab"\n🌐 Bhasha: "language"',
+    english: () => '🙏 You can send all of this (typed, voice or photo):\n🛒 Sale: "10 bottle 2000 fully paid"\n✏️ Change: "sorry, it was 12 bottles"\n🗑 Delete a sale: "delete Sharma ji\'s 3 bottle sale"\n📦 Stock in: a photo of the supplier bill, or "100 bottle aaye 8000 ka bill"\n💰 Payment: "Sharma ji paid 600"\n📒 Dues list: "who owes how much"\n📗 Account: "Sharma ji ka khata"\n🧾 Expense: "200 tea, 500 transport"\n📊 Report: "aaj ka hisaab" (kal / is hafte / is mahine)\n📦 Stock: "how many bottles left"\n⚙️ Setup: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 Source: "Shivam ka source IndiaMART"\n📊 Insights: "insights" (or any question, like "profit this month?")\n🖥 Dashboard: "dashboard"\n🧹 Delete all data (start fresh): "reset everything"\n🌐 Language: "language"',
+    hindi: () => '🙏 आप यह सब भेज सकते हैं (लिखकर, बोलकर या फोटो):\n🛒 सेल: "10 बोतल 2000 पूरा पेमेंट"\n✏️ बदलाव: "गलती हो गई, 12 बोतल थीं"\n🗑 सेल हटाना: "शर्मा जी की 3 बोतल वाली सेल हटा दो"\n📦 माल आया: सप्लायर बिल की फोटो, या "100 बोतल आईं 8000 का बिल"\n💰 पेमेंट: "शर्मा जी ने 600 दे दिए"\n📒 बाकी लिस्ट: "कौन कितना देना है"\n📗 खाता: "शर्मा जी का खाता"\n🧾 खर्चा: "200 चाय, 500 ट्रांसपोर्ट"\n📊 हिसाब: "आज का हिसाब" (कल / इस हफ्ते / इस महीने)\n📦 स्टॉक: "कितनी बोतल बचीं"\n⚙️ सेटअप: "stock: bottle 200", "cost: bottle 80", "naya item: pen", "bottle 1 peti = 24"\n🏷 सोर्स: "Shivam ka source IndiaMART"\n📊 इनसाइट्स: "insights" (या कोई भी सवाल, जैसे "इस महीने का मुनाफा?")\n🖥 डैशबोर्ड: "dashboard"\n🧹 सारा डेटा हटाना (शुरू से): "reset sab"\n🌐 भाषा: "भाषा"',
+  },
+  // ---------- Owner "RESET EVERYTHING" (reset.ts) ----------
+  resetOwnerOnly: { hinglish: () => "🔒 Reset sirf owner kar sakte hain.", english: () => "🔒 Only owners can reset.", hindi: () => "🔒 रीसेट सिर्फ़ मालिक कर सकते हैं।" },
+  resetDemo: {
+    hinglish: () => "🧪 Demo Shop har raat apne aap reset hota hai, isliye yahan reset band hai.",
+    english: () => "🧪 The Demo Shop resets itself every night, so reset is turned off here.",
+    hindi: () => "🧪 डेमो शॉप हर रात अपने आप रीसेट होता है, इसलिए यहाँ रीसेट बंद है।",
+  },
+  resetWarn: {
+    hinglish: () => "⚠️ RESET: Aapke business ka SAARA data hamesha ke liye hat jaayega:\n• Saari sales, payments, udhaar/baaki, customer khata\n• Saare kharche\n• Saare supplier bills / purchases\n• Saara stock aur saare items (list bhi khaali ho jaayegi)\n• Pending entries, reminders, reports ka itihaas\nRahega: aapka business, team ke numbers, bhasha.\nYeh wapas nahi hoga.",
+    english: () => "⚠️ RESET: ALL of your business's data will be deleted for good:\n• All sales, payments, dues, customer accounts\n• All expenses\n• All supplier bills / purchases\n• All stock and all items (the item list will be empty too)\n• Waiting entries, reminders, report history\nKept: your business, your team's numbers, language.\nThis can't be undone.",
+    hindi: () => "⚠️ रीसेट: आपके बिज़नेस का सारा डेटा हमेशा के लिए हट जाएगा:\n• सारी सेल, पेमेंट, उधार/बाकी, कस्टमर का खाता\n• सारे खर्चे\n• सारे सप्लायर बिल / खरीद\n• सारा स्टॉक और सारे आइटम (लिस्ट भी खाली हो जाएगी)\n• पेंडिंग एंट्री, रिमाइंडर, रिपोर्ट का इतिहास\nरहेगा: आपका बिज़नेस, टीम के नंबर, भाषा।\nयह वापस नहीं होगा।",
+  },
+  resetBtnNo: { hinglish: () => "❌ Nahi, rehne do", english: () => "❌ No, keep it", hindi: () => "❌ नहीं, रहने दो" },
+  resetBtnYes: { hinglish: () => "⚠️ Haan, aage badho", english: () => "⚠️ Yes, continue", hindi: () => "⚠️ हाँ, आगे बढ़ो" },
+  resetAskType: {
+    hinglish: (p) => `Pakka? Confirm karne ke liye likhiye:\nRESET ${p.name}\n\n(10 minute ke andar. Kuch aur likha to reset cancel ho jaayega.)`,
+    english: (p) => `Sure? To confirm, type:\nRESET ${p.name}\n\n(Within 10 minutes. Anything else cancels the reset.)`,
+    hindi: (p) => `पक्का? कन्फर्म करने के लिए लिखिए:\nRESET ${p.name}\n\n(10 मिनट के अंदर। कुछ और लिखा तो रीसेट कैंसल हो जाएगा।)`,
+  },
+  resetDone: {
+    hinglish: () => "✅ Sab data hata diya. Ab shuru se: stock bhejiye (stock: white mug 100) ya bill ki photo.\n\n(Purane data ka backup 30 din rakha gaya hai.)",
+    english: () => "✅ All data deleted. Start fresh: send your stock (stock: white mug 100) or a photo of a bill.\n\n(A backup of the old data is kept for 30 days.)",
+    hindi: () => "✅ सारा डेटा हटा दिया। अब शुरू से: स्टॉक भेजिए (stock: white mug 100) या बिल की फोटो।\n\n(पुराने डेटा का बैकअप 30 दिन रखा गया है।)",
+  },
+  resetCancelled: { hinglish: () => "👍 Reset cancel. Kuch nahi hata.", english: () => "👍 Reset cancelled. Nothing was deleted.", hindi: () => "👍 रीसेट कैंसल। कुछ नहीं हटा।" },
+  resetExpired: {
+    hinglish: () => "⏰ 10 minute ho gaye, isliye reset cancel. Kuch nahi hata. Karna ho to dobara \"reset sab\" bhejiye.",
+    english: () => "⏰ 10 minutes have passed, so the reset was cancelled. Nothing was deleted. To do it, send \"reset everything\" again.",
+    hindi: () => "⏰ 10 मिनट हो गए, इसलिए रीसेट कैंसल। कुछ नहीं हटा। करना हो तो फिर से \"reset sab\" भेजिए।",
+  },
+  resetStartFirst: {
+    hinglish: () => "Reset ke liye pehle \"reset sab\" bhejiye.",
+    english: () => "To reset, first send \"reset everything\".",
+    hindi: () => "रीसेट के लिए पहले \"reset sab\" भेजिए।",
+  },
+  resetFailed: {
+    hinglish: () => "⚠️ Reset nahi ho paaya, kuch nahi hata. Thodi der baad dobara try kijiye.",
+    english: () => "⚠️ The reset didn't work and nothing was deleted. Please try again in a while.",
+    hindi: () => "⚠️ रीसेट नहीं हो पाया, कुछ नहीं हटा। थोड़ी देर बाद फिर से कोशिश कीजिए।",
   },
   helpStaff: {
     hinglish: () => '🙏 Aap yeh sab bhej sakte hain (likh kar, bol kar ya photo):\n🛒 Sale: "10 bottle 2000 poora paid"\n✏️ Badlav: "galti ho gayi, 12 bottle the"\n🗑 Aaj ki apni sale hatana: "Sharma ji ki 3 bottle wali sale hata do"\n📦 Maal aaya: supplier bill ki photo, ya "100 bottle aaye"\n💰 Payment: "Sharma ji ne 600 de diye"\n📒 Baaki list: "kaun kitna dena hai"\n🧾 Kharcha: "200 chai, 500 transport"\n📦 Stock: "kitne bottle bache"\n📊 Aaj ki sale: "aaj ka hisaab"\n💡 Insights: "insights" (ya sawaal, jaise "sabse zyada kya bika?")\n🌐 Bhasha: "language"',
@@ -440,14 +480,14 @@ const M = {
     hindi: (p) => `${p.i}. ${p.name}${p.where ? ` (${p.where})` : ""} · ${p.plan} · ${p.status} · ${p.people} लोग (${p.started} शुरू) · last: ${p.last}`,
   },
   fdPilot: {
-    hinglish: (p) => `📈 Pilot report (pichle 7 din):\n\n${p.rows}\n\nKul: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (tokens se andaaza; asli kharcha: Google ke prepaid credits)`,
-    english: (p) => `📈 Pilot report (last 7 days):\n\n${p.rows}\n\nTotal: ${p.entries} entries · ${p.ai} AI calls · ~${p.cost} (estimate from tokens; real spend: Google prepaid credits)`,
-    hindi: (p) => `📈 पायलट रिपोर्ट (पिछले 7 दिन):\n\n${p.rows}\n\nकुल: ${p.entries} एंट्री · ${p.ai} AI कॉल · ~${p.cost} (टोकन से अंदाज़ा; असली खर्चा: Google के प्रीपेड क्रेडिट)`,
+    hinglish: (p) => `📈 Pilot report (pichle 7 din):\n\n${p.rows}\n\nKul: ${p.entries} entries · ${p.ai} AI calls (free ${p.free} · paid ${p.paid}) · ~${p.cost} (tokens se andaaza; asli kharcha: Google ke prepaid credits)`,
+    english: (p) => `📈 Pilot report (last 7 days):\n\n${p.rows}\n\nTotal: ${p.entries} entries · ${p.ai} AI calls (free ${p.free} · paid ${p.paid}) · ~${p.cost} (estimate from tokens; real spend: Google prepaid credits)`,
+    hindi: (p) => `📈 पायलट रिपोर्ट (पिछले 7 दिन):\n\n${p.rows}\n\nकुल: ${p.entries} एंट्री · ${p.ai} AI कॉल (फ्री ${p.free} · पेड ${p.paid}) · ~${p.cost} (टोकन से अंदाज़ा; असली खर्चा: Google के प्रीपेड क्रेडिट)`,
   },
   fdPilotRow: {
-    hinglish: (p) => `${p.name}: ${p.entries} entries · ${p.active}/7 din active · ${p.msgs} messages · ${p.ai} AI calls (~${p.cost})\nRoz ki entries: ${p.per}`,
-    english: (p) => `${p.name}: ${p.entries} entries · active ${p.active}/7 days · ${p.msgs} messages · ${p.ai} AI calls (~${p.cost})\nEntries per day: ${p.per}`,
-    hindi: (p) => `${p.name}: ${p.entries} एंट्री · ${p.active}/7 दिन एक्टिव · ${p.msgs} मैसेज · ${p.ai} AI कॉल (~${p.cost})\nरोज़ की एंट्री: ${p.per}`,
+    hinglish: (p) => `${p.name}: ${p.entries} entries · ${p.active}/7 din active · ${p.msgs} messages · ${p.ai} AI calls (free ${p.free} · paid ${p.paid}, ~${p.cost})\nRoz ki entries: ${p.per}`,
+    english: (p) => `${p.name}: ${p.entries} entries · active ${p.active}/7 days · ${p.msgs} messages · ${p.ai} AI calls (free ${p.free} · paid ${p.paid}, ~${p.cost})\nEntries per day: ${p.per}`,
+    hindi: (p) => `${p.name}: ${p.entries} एंट्री · ${p.active}/7 दिन एक्टिव · ${p.msgs} मैसेज · ${p.ai} AI कॉल (फ्री ${p.free} · पेड ${p.paid}, ~${p.cost})\nरोज़ की एंट्री: ${p.per}`,
   },
   // ---------- Step 5: dashboard ----------
   dashboardLink: {

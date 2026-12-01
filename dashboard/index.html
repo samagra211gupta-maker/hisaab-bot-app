@@ -45,6 +45,9 @@
   #demoForm input { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; width:110px; }
   .demoBar { background:#fff8c5; border-bottom:1px solid #eedd8a; text-align:center; font-size:13px; padding:7px 10px; }
   .demoBar a { color:var(--brand); margin-left:6px; }
+  .danger { border-color:#f3c7c7; margin-bottom:16px; } .danger h2 { color:var(--bad); }
+  .dangerBtn { border-color:var(--bad); color:var(--bad); } .dangerBtn:disabled { opacity:.45; cursor:default; }
+  #resetText { border:1px solid var(--line); border-radius:8px; padding:7px 9px; font-size:14px; width:min(320px, 100%); margin:0 6px 6px 0; }
   footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; }
   .alert { border-color:#f3c7c7; background:#fffafa; } .alert h2 { color: var(--bad); }
   .note { color:var(--muted); font-size:12.5px; margin:-4px 0 8px; }
@@ -118,6 +121,26 @@
     <div class="panel"><h2>Dues by customer <span class="muted" style="font-weight:400">(oldest first)</span></h2><div class="scroll"><table id="tDues"></table></div></div>
     <div class="panel"><h2>Recent purchases</h2><div class="scroll"><table id="tPur"></table></div></div>
   </div>
+  <div class="panel danger hidden" id="pDanger">
+    <h2>⚠️ Danger zone</h2>
+    <p class="note" style="margin:0 0 10px">Start from scratch: delete all of this business's data.</p>
+    <button class="chip dangerBtn" id="resetOpen">Reset all data…</button>
+    <div class="hidden" id="resetBox">
+      <p><b>This deletes ALL of your business's data, for good:</b></p>
+      <ul class="note" style="margin:0 0 10px;padding-left:18px;line-height:1.7">
+        <li>All sales, payments, dues (udhaar / baaki), customer accounts</li>
+        <li>All expenses</li><li>All supplier bills / purchases</li>
+        <li>All stock and all items (the item list will be empty too)</li>
+        <li>Waiting entries, reminders, report history</li>
+      </ul>
+      <p class="note">Kept: your business, your team's numbers, language. A backup is kept for 30 days.</p>
+      <p style="font-size:13.5px">To confirm, type <b id="resetPhrase"></b></p>
+      <input id="resetText" autocomplete="off" aria-label="Type the confirmation text">
+      <button class="chip dangerBtn" id="resetGo" disabled>Delete everything</button>
+      <button class="chip" id="resetCancel">Cancel</button>
+      <div id="resetMsg" style="font-size:13px;margin-top:8px"></div>
+    </div>
+  </div>
 </main>
 <div class="modal hidden" id="ledger"><div class="panel"><button class="close" id="ledgerClose" aria-label="Close">×</button>
   <h2 id="lgName">Customer</h2><div class="sum" id="lgSum"></div><div class="scroll"><table id="tLedger"></table></div></div></div>
@@ -177,6 +200,10 @@ async function load() {
   const d = await r.json();
   show(true);
   $("demoBar").classList.toggle("hidden", !localStorage.getItem("dash_demo"));
+  // Danger zone: owners of real businesses only (never the Demo Shop)
+  $("pDanger").classList.toggle("hidden", !!d.demo || !!localStorage.getItem("dash_demo"));
+  bizName = d.business || "";
+  $("resetPhrase").textContent = "RESET " + bizName;
   $("biz").childNodes[0].nodeValue = d.business || "Dashboard";
   $("sub").textContent = `${d.owner} · ${from === to ? dFmt(from) : dFmt(from) + " – " + dFmt(to)} · read-only`;
   const c = d.cards;
@@ -207,6 +234,18 @@ async function load() {
   $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
 
+// "Reset all data": two steps (open the warning, then type "RESET <business name>")
+let bizName = "";
+const resetPhrase = () => ("RESET " + bizName).toLowerCase().replace(/\s+/g, " ");
+$("resetOpen").onclick = () => { $("resetBox").classList.remove("hidden"); $("resetOpen").classList.add("hidden"); $("resetText").value = ""; $("resetGo").disabled = true; $("resetMsg").textContent = ""; };
+$("resetCancel").onclick = () => { $("resetBox").classList.add("hidden"); $("resetOpen").classList.remove("hidden"); };
+$("resetText").oninput = () => { $("resetGo").disabled = $("resetText").value.trim().toLowerCase().replace(/\s+/g, " ") !== resetPhrase(); };
+$("resetGo").onclick = async () => {
+  $("resetGo").disabled = true; $("resetMsg").textContent = "Deleting…";
+  const r = await fetch(API + "/reset", { method: "POST", headers: { Authorization: "Bearer " + localStorage.getItem("dash_session"), "Content-Type": "application/json" }, body: JSON.stringify({ confirm: $("resetText").value }) });
+  if (r.ok) { $("resetMsg").innerHTML = '<span class="good">✅ All data deleted. Start fresh on WhatsApp: send your stock (stock: white mug 100) or a photo of a bill.</span>'; $("resetText").value = ""; load(); }
+  else { $("resetMsg").innerHTML = '<span class="bad">' + (r.status === 400 ? "The text doesn't match. Nothing was deleted." : "Reset didn't work. Nothing was deleted.") + "</span>"; }
+};
 function cust(name) { return name ? `<a class="cust" data-c="${esc(name)}">${esc(name)}</a>` : ""; }
 document.addEventListener("click", async (e) => {
   const a = e.target.closest("a.cust"); if (!a) return;

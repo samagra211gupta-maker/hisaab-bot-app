@@ -283,8 +283,10 @@ export function report(started: number) {
 }
 
 export function requireKey() {
-  if (!Deno.env.get("GEMINI_API_KEY")) {
-    console.error("GEMINI_API_KEY not found. Store it first (see tests/README.md), then rerun.");
+  // Tests use ONLY the free-tier key (never the paid one): GEMINI_FREE_ONLY=1, set by the run scripts
+  Deno.env.set("GEMINI_FREE_ONLY", "1");
+  if (!Deno.env.get("GEMINI_API_KEY_FREE")) {
+    console.error("GEMINI_API_KEY_FREE not found in .env. Store the free key first (see tests/README.md), then rerun.");
     Deno.exit(2);
   }
 }

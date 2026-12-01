@@ -32,7 +32,7 @@ export interface Variant {
   sold_count?: number; // how often it was sold (most-sold first in the "Kaunsi?" question)
 }
 // The business the message is for (its name and what it sells go into the AI instructions)
-export interface BizInfo { name: string; description: string | null }
+export interface BizInfo { name: string; description: string | null; demo?: boolean }
 const DEFAULT_DESCRIPTION = "a small trading business in India";
 const about = (b: BizInfo) => `${b.name}, ${b.description || DEFAULT_DESCRIPTION}`;
 

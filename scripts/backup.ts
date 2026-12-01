@@ -18,8 +18,8 @@ if (!out) throw new Error("usage: deno run -A scripts/backup.ts backups/<folder>
 
 // Parents before children (foreign keys), so restore.sql inserts in a valid order
 export const TABLE_ORDER = ["businesses", "users", "items", "variants", "ai_calls", "misunderstood_messages", "purchases", "purchase_items", "dashboard_tokens", "dashboard_sessions", "sales", "stock_movements", "receivables", "payments",
-  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log", "ai_usage"];
-const keyOf = (t: string) => (t === "expense_categories" ? "name" : t === "ai_usage" ? "day, x.business_id, x.model" : "id");
+  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log", "ai_usage", "demo_hits", "business_backups"];
+export const keyOf = (t: string) => (t === "expense_categories" ? "name" : t === "ai_usage" ? "day, x.business_id, x.model" : t === "demo_hits" ? "day, x.ip_hash" : "id");
 
 // deno-lint-ignore no-explicit-any
 async function query(sql: string): Promise<any[]> {

@@ -54,7 +54,7 @@ export type BusinessDb = ReturnType<typeof forBusiness>;
 // must have come in on that number.
 export async function findUserByPhone(phone: string, phoneNumberId: string | null) {
   const { data: user, error } = await supabase.from("users")
-    .select("id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask, welcome_pending, is_founder")
+    .select("id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask, welcome_pending, is_founder, reset_ask")
     .eq("phone", phone).eq("active", true).maybeSingle();
   if (error || !user) return { user: null, business: null, error };
   const { data: business, error: bErr } = await supabase.from("businesses")
@@ -130,7 +130,7 @@ export async function allBusinessesOverview(days = 14) {
     supabase.from("pending_entries").select("business_id, entry_type, status, created_at").eq("status", "confirmed").gte("created_at", since),
     supabase.from("messages_log").select("business_id, direction, created_at").eq("direction", "in").gte("created_at", since),
     supabase.from("messages_log").select("business_id, created_at, direction").eq("direction", "in").order("id", { ascending: false }).limit(2000),
-    supabase.from("ai_usage").select("business_id, day, model, calls, input_tokens, output_tokens").gte("day", sinceDay),
+    supabase.from("ai_usage").select("business_id, day, model, calls, free_calls, paid_calls, input_tokens, output_tokens").gte("day", sinceDay),
   ]);
   return { biz: biz ?? [], users: users ?? [], entries: entries ?? [], msgs: msgs ?? [], lastMsgs: lastMsgs ?? [], ai: ai ?? [], days };
 }
@@ -140,11 +140,15 @@ export async function allBusinessesOverview(days = 14) {
 // and the web "Try the bot" chat. These only ever find the ONE business marked is_demo, never
 // Print Guru or any real business.
 // ---------------------------------------------------------------------
-const USER_COLS = "id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask, welcome_pending, is_founder";
+const USER_COLS = "id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask, welcome_pending, is_founder, reset_ask";
 export async function demoBusiness(): Promise<Business | null> {
   const { data } = await supabase.from("businesses").select("id, name, short_description, whatsapp_phone_number_id, active")
     .eq("is_demo", true).eq("name", "Demo Shop").maybeSingle();
   return data && data.id !== 1 ? (data as Business) : null;
+}
+export async function isDemoBusiness(businessId: number): Promise<boolean> {
+  const { data } = await supabase.from("businesses").select("is_demo").eq("id", businessId).maybeSingle();
+  return !!data?.is_demo;
 }
 // A read-only dashboard session for the Demo Shop's owner (1 day)
 export async function demoDashboardSession(sessionHash: string): Promise<{ name: string; business: string } | null> {

@@ -169,8 +169,9 @@ const RPC: Record<string, (a: any) => any> = {
     T.ai_usage ??= [];
     const day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const r = T.ai_usage.find((x) => x.business_id === a.p_business_id && x.day === day && x.model === a.p_model);
-    if (r) { r.calls++; r.input_tokens += a.p_input; r.output_tokens += a.p_output; }
-    else T.ai_usage.push({ business_id: a.p_business_id, day, model: a.p_model, calls: 1, input_tokens: a.p_input, output_tokens: a.p_output });
+    const free = a.p_key === "free" ? 1 : 0;
+    if (r) { r.calls++; r.input_tokens += a.p_input; r.output_tokens += a.p_output; r.free_calls += free; r.paid_calls += 1 - free; }
+    else T.ai_usage.push({ business_id: a.p_business_id, day, model: a.p_model, calls: 1, input_tokens: a.p_input, output_tokens: a.p_output, free_calls: free, paid_calls: 1 - free });
     return null;
   },
   save_sale(a) {
@@ -282,6 +283,21 @@ const RPC: Record<string, (a: any) => any> = {
     });
     return { items: out };
   },
+};
+// Mirrors public.reset_business (tested on Postgres in sql_functions_test.ts)
+RPC.reset_business = (a: any) => {
+  const b = a.p_business_id;
+  if (T.businesses.find((x: any) => x.id === b)?.is_demo) throw new Error("reset_business: the Demo Shop resets itself every night");
+  const u = T.users.find((x: any) => x.id === a.p_user_id && x.business_id === b && x.role === "owner" && x.active !== false);
+  if (!u) throw new Error("reset_business: only an active owner of this business can reset it");
+  const tbls = ["payments", "stock_movements", "receivables", "purchase_items", "purchases", "sales", "expenses", "pending_entries", "alerts_log", "variants", "items"];
+  const data: any = {}, counts: any = {};
+  for (const t of tbls) { data[t] = structuredClone((T[t] ?? []).filter((r: any) => r.business_id === b)); counts[t] = data[t].length; }
+  const backup = { id: nextId++, business_id: b, created_by: a.p_user_id, reason: a.p_reason, counts, data, created_at: new Date().toISOString() };
+  (T.business_backups ??= []).push(backup);
+  for (const t of tbls) T[t] = (T[t] ?? []).filter((r: any) => r.business_id !== b);
+  T.users.filter((x: any) => x.business_id === b).forEach((x: any) => { x.held_message = null; x.pack_ask = null; x.reset_ask = null; });
+  return { backup_id: backup.id, counts };
 };
 RPC.demo_hit = (a: any) => {
   const row = (T.demo_hits ??= []).find((r: any) => r.ip_hash === a.p_ip_hash) ?? (T.demo_hits.push({ ip_hash: a.p_ip_hash, hits: 0 }), T.demo_hits.at(-1));

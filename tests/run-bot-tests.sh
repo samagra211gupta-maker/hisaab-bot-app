@@ -7,7 +7,7 @@ if [ ! -f .env ]; then
   echo "No .env file yet. Store the Gemini key first (see tests/README.md)."
   exit 2
 fi
-exec deno run \
+GEMINI_FREE_ONLY=1 exec deno run \
   --env-file=.env \
   --import-map=tests/import_map.json \
   --allow-env --allow-read \

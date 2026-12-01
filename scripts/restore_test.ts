@@ -14,7 +14,7 @@
 //    again and data still identical. Also after the final drop-defaults step.
 // =====================================================================
 import { PGlite } from "npm:@electric-sql/pglite@0.2";
-import { fingerprintSql, SCHEMA_SQL, TABLE_ORDER } from "./backup.ts";
+import { fingerprintSql, keyOf, SCHEMA_SQL, TABLE_ORDER } from "./backup.ts";
 
 const dir = Deno.args[0];
 const root = new URL("..", import.meta.url).pathname;
@@ -36,7 +36,7 @@ async function freshDb() {
     create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
     set timezone to '${live.timezone}';`);
   for (const v of liveMigrations) {
-    if (migrationFile(v).includes("_owner_schedule")) continue; // pg_cron jobs only: no tables or data
+    if (migrationFile(v).includes("_schedule")) continue; // pg_cron jobs only: no tables or data
     await db.exec(read(`${root}supabase/migrations/${migrationFile(v)}`));
   }
   return db;
@@ -58,7 +58,7 @@ function schemaDiff(a: any, b: any): string[] {
 async function dataMatchesLive(db: PGlite, label: string, excludeColumn?: string) {
   const bad: string[] = [];
   for (const t of TABLE_ORDER.filter((x) => live.tables[x])) { // only the tables this backup has
-    const key = t === "expense_categories" ? "name" : t === "ai_usage" ? "day, x.business_id, x.model" : "id";
+    const key = keyOf(t);
     // After the migration, rows have an extra business_id column: compare without it
     const sql = excludeColumn
       ? `select count(*)::int as n, md5(coalesce((select json_agg((to_jsonb(x) - '${excludeColumn}' - 'default_channel') order by x.${key})::text from public.${t} x), '[]')) as md5 from public.${t}`

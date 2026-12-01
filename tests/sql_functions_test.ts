@@ -329,3 +329,51 @@ Deno.test("reset_demo_shop: a separate inactive Demo Shop with fictional data; P
   eq((await one(db, `select count(*)::int n from users where phone = 'web:abc'`)).n, 0, "visitor removed");
   eq(JSON.stringify((await db.query(`select (select count(*) from users where business_id = 1) u, (select count(*) from items where business_id = 1) i, (select coalesce(sum(stock_qty),0) from variants where business_id = 1) s`)).rows), before, "Print Guru untouched");
 });
+
+Deno.test("reset_business: backup first, deletes only that business, keeps people; staff and Demo Shop refused; restore", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  await db.query(`select save_sale(1, $1, 1, $2::jsonb, 'w1')`, [await pending(db), saleJson(b, { amount_paid: 500, balance_due: 1500, customer_name: "Sharma ji" })]);
+  await db.query(`insert into expenses(business_id, amount, category) values (1, 200, 'other'), (2, 99, 'other')`).catch(async () => {
+    await db.query(`insert into expense_categories(business_id, name) values (2, 'other')`);
+    await db.query(`insert into expenses(business_id, amount, category) values (1, 200, 'other'), (2, 99, 'other')`);
+  });
+  const count = async (biz: number) => (await one(db, `select (select count(*)::int from sales where business_id = $1) s, (select count(*)::int from items where business_id = $1) i,
+    (select count(*)::int from receivables where business_id = $1) r, (select count(*)::int from expenses where business_id = $1) e, (select count(*)::int from users where business_id = $1) u`, [biz]));
+  const before1 = await count(1), before2 = await count(2);
+  // staff (Dhruv, id 2) refused, nothing changes
+  let err = "";
+  try { await db.query(`select reset_business(1, 2, 'test')`); } catch (e) { err = String(e); }
+  if (!/only an active owner/.test(err)) throw new Error("staff not refused: " + err);
+  eq(await count(1), before1, "staff: nothing deleted");
+  // an owner of ANOTHER business can't reset business 1
+  try { await db.query(`select reset_business(1, 3, 'test')`); err = ""; } catch (e) { err = String(e); }
+  if (!/only an active owner/.test(err)) throw new Error("other business owner not refused");
+  // Demo Shop refused
+  const demo = (await one(db, `select (reset_demo_shop())->>'business_id' b`)).b;
+  const demoOwner = (await one(db, `select id from users where business_id = $1 and phone = 'demo:owner'`, [demo])).id;
+  try { await db.query(`select reset_business($1, $2, 'test')`, [demo, demoOwner]); err = ""; } catch (e) { err = String(e); }
+  if (!/Demo Shop/.test(err)) throw new Error("demo not refused");
+  // owner resets business 1
+  const r = (await one(db, `select reset_business(1, 1, 'reset_whatsapp') r`)).r;
+  eq(r.counts.sales, before1.s, "sales counted in the backup");
+  eq(await count(1), { s: 0, i: 0, r: 0, e: 0, u: before1.u }, "business 1 empty, people kept");
+  eq(await count(2), before2, "business 2 untouched");
+  const bk = await one(db, `select business_id, created_by, reason, jsonb_array_length(data->'sales') n, expires_at > now() + interval '29 days' keep from business_backups where id = $1`, [r.backup_id]);
+  eq(bk, { business_id: 1, created_by: 1, reason: "reset_whatsapp", n: before1.s, keep: true }, "backup row");
+  // restore puts everything back with the same ids
+  await db.query(`select restore_business_backup($1)`, [r.backup_id]);
+  eq(await count(1), before1, "restored");
+  eq((await one(db, `select stock_qty from variants where id = $1`, [b.id])).stock_qty, b.stock_qty - 10, "stock restored");
+  try { await db.query(`select restore_business_backup($1)`, [r.backup_id]); err = ""; } catch (e) { err = String(e); }
+  if (!/already restored/.test(err)) throw new Error("double restore not refused");
+});
+
+Deno.test("log_ai_usage: counts which key served each call (free / paid); old 4-argument call = paid", async () => {
+  const db = await freshDb();
+  await db.query(`select log_ai_usage(1, 'm', 10, 1, 'free')`);
+  await db.query(`select log_ai_usage(1, 'm', 10, 1, 'free')`);
+  await db.query(`select log_ai_usage(1, 'm', 10, 1, 'paid')`);
+  await db.query(`select log_ai_usage(1, 'm', 10, 1)`);
+  eq(await one(db, `select calls, free_calls, paid_calls from ai_usage where business_id = 1`), { calls: 4, free_calls: 2, paid_calls: 2 }, "split");
+});

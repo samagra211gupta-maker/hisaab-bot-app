@@ -11,6 +11,10 @@ Run this in your own Terminal window. The paste is hidden, and the key goes into
 
 ```
 cd ~/Documents/printguru-bot && read -s "V?Paste Gemini key: " && printf 'GEMINI_API_KEY=%s\n' "$V" > .env && chmod 600 .env; unset V; echo; git check-ignore -q .env && echo ".env stored and git-ignored"
+
+Tests use ONLY the FREE-tier key (never the paid one). Add it to .env (appends; nothing is shown):
+
+cd ~/Documents/printguru-bot && read -s "V?Paste the FREE Gemini key: " && printf 'GEMINI_API_KEY_FREE=%s\n' "$V" >> .env && chmod 600 .env; unset V; echo; grep -q '^GEMINI_API_KEY_FREE=' .env && echo "free key stored"
 ```
 
 ## Run

@@ -7,10 +7,12 @@
 //   GET  /dashboard-api/data?from=YYYY-MM-DD&to=YYYY-MM-DD   (Authorization: Bearer <session>)
 //
 // Only OWNERS: every request checks the session AND that the user is still an active owner.
+//   POST /dashboard-api/reset  {confirm: "RESET <business name>"}  the owner's "Reset all data"
+//        (backup first, then delete; never the Demo Shop; database function reset_business)
 // Only that business's data: every query goes through forBusiness (tenant.ts).
-// Nothing here can change data.
+// Nothing else here changes data.
 // =====================================================================
-import { businessName, demoDashboardSession, findDashboardSession, forBusiness, isFounder, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
+import { businessName, demoDashboardSession, isDemoBusiness, findDashboardSession, forBusiness, isFounder, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
 import { computeReport } from "../whatsapp-webhook/report.ts";
 import { customerLedger } from "../whatsapp-webhook/ledger.ts";
 import { adminData } from "../whatsapp-webhook/founder.ts";
@@ -55,6 +57,25 @@ export async function handle(req: Request): Promise<Response> {
     const ok = await demoDashboardSession(await sha256(session));
     if (!ok) return json({ error: "demo_closed" }, 503);
     return json({ session, name: ok.name, business: ok.business, demo: true });
+  }
+
+  // "Reset all data" (danger zone): an active owner, not the Demo Shop, and the exact "RESET <business name>"
+  if (req.method === "POST" && path === "reset") {
+    const auth = req.headers.get("authorization") ?? "";
+    const s = await findDashboardSession(await sha256(auth.replace(/^Bearer\s+/i, "")));
+    if (!s) return json({ error: "login" }, 401);
+    const db = forBusiness(s.business_id);
+    const { data: u } = await db.from("users").select("id, role, active").eq("id", s.user_id).maybeSingle();
+    if (!u || !u.active || u.role !== "owner") return json({ error: "login" }, 401);
+    if (await isDemoBusiness(s.business_id)) return json({ error: "demo" }, 403);
+    const { confirm } = await req.json().catch(() => ({}));
+    const name = await businessName(s.business_id);
+    const norm = (x: string) => String(x ?? "").toLowerCase().trim().replace(/\s+/g, " ");
+    if (!name || norm(confirm) !== norm(`RESET ${name}`)) return json({ error: "confirm_text" }, 400);
+    const { data: r, error } = await db.rpc("reset_business", { p_user_id: s.user_id, p_reason: "reset_dashboard" });
+    if (error) { console.error("reset_business failed:", error); return json({ error: "failed" }, 500); }
+    console.log(`Business ${s.business_id} reset by user ${s.user_id} (dashboard)`);
+    return json({ ok: true, counts: r?.counts ?? {} });
   }
 
   // Founder only: every business (the admin page)
@@ -128,7 +149,7 @@ export async function handle(req: Request): Promise<Response> {
       dues.set(key, d);
     }
     return json({
-      business, owner: u.name, from, to, today,
+      business, owner: u.name, from, to, today, demo: await isDemoBusiness(s.business_id),
       cards: {
         sales: report.sales.total, salesCount: report.sales.count, collected: report.collected, expenses: report.expenses,
         profit: report.grossProfit, netProfit: report.netProfit, costMissing: report.costMissing, pendingDues: report.pendingDues,
