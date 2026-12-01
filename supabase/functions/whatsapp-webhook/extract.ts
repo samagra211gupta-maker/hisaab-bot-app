@@ -748,6 +748,15 @@ export function mentionsProductAndQuantity(text: string, items: Item[]): boolean
   return false;
 }
 
+const MONTH_OR_DAY = "(?:jan|january|janvari|feb|february|farvari|mar|march|apr|april|may|june?|july?|aug|august|sep|sept|september|oct|october|nov|november|dec|december|disambar|tarikh|tareekh|tarik|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर|तारीख)";
+/** "30 dec" / "15 tarikh": this number is only a date in the text (said once, before a month word) */
+export function dueDayOnly(n: number, text: string): boolean {
+  if (!Number.isInteger(n) || n < 1 || n > 31) return false;
+  const t = wordsToDigits(text).text;
+  const all = [...t.matchAll(new RegExp(`(?<![\\d.,])${n}(?![\\d.,])`, "g"))].length;
+  return all === 1 && new RegExp(`(?<![\\d.,])${n}\\s*(?:st|nd|rd|th)?\\s*${MONTH_OR_DAY}(?![\\p{L}])`, "iu").test(t);
+}
+
 // New message: drop any number Gemini returned that the user did not type,
 // and any payment status the message does not actually state.
 export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[] {
@@ -767,6 +776,12 @@ export function keepStatedNumbers(entries: RawEntry[], text: string): RawEntry[]
       console.log(`Dropped assumed payment (amount_paid=${c.amount_paid}, fully_paid=${c.fully_paid}, balance=${c.balance}): no payment words`);
       c.amount_paid = null;
       c.fully_paid = null;
+      c.balance = null;
+    }
+    // "baaki 30 dec tk": 30 is the due DAY, not ₹30 baaki (bug 1 Dec). Dropped when that number is
+    // said only once and right before a month word / "tarikh".
+    if (c.balance != null && dueDayOnly(c.balance, text)) {
+      console.log(`Dropped balance=${c.balance}: it is the due date ("${c.balance} <month>")`);
       c.balance = null;
     }
     // "2000 advance": a PART payment, never the total (even if Gemini also put it in total)

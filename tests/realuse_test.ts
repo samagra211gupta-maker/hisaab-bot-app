@@ -11,7 +11,8 @@
 import { resetDb, T } from "./fake_db.ts";
 import { asksNewItemOnly, cancelWords, looksLikeItemList } from "../supabase/functions/whatsapp-webhook/entrytype.ts";
 import { hideContacts } from "../supabase/functions/whatsapp-webhook/extract.ts";
-import { billSummary, handleUserMessage, readableDocument, saleOfNumber } from "../supabase/functions/whatsapp-webhook/conversation.ts";
+import { billSummary, fixRef, handleUserMessage, orderPayment, readableDocument, saleOfNumber } from "../supabase/functions/whatsapp-webhook/conversation.ts";
+import { dueDayOnly } from "../supabase/functions/whatsapp-webhook/extract.ts";
 import { findUserByPhone } from "../supabase/functions/whatsapp-webhook/tenant.ts";
 
 const sent: { to: string; body: string; ids: string[]; titles: string[] }[] = [];
@@ -119,4 +120,37 @@ Deno.test("'32' on Dhruv's register photo belongs to the A4 DTF line (sale 1)", 
   const picked = entries.map((x, i) => (i === 3 || i < 2 ? { ...x, item_words: "Magic Mug" } : x));
   check(saleOfNumber(32, picked, text) === 0, "32 -> sale 1 after picking Magic Mug");
   check(saleOfNumber(2026, entries, text) === -1, "on every line -> ask which sale");
+});
+
+// ---------------- 1 Dec ----------------
+Deno.test("'baaki 30 dec tk': 30 is the due day, not ₹30 baaki; real amounts stay", () => {
+  check(dueDayOnly(30, "Verma ji\n200 pen @70\n20 t shirt @200\n3000 paid baaki 30 dec tk"), "30 dec");
+  check(dueDayOnly(15, "1000 mila baaki 15 tarikh"), "15 tarikh");
+  check(!dueDayOnly(30, "10 bottle 2000, baaki 30"), "baaki 30 (no month) is an amount");
+  check(!dueDayOnly(30, "30 pen 30 dec"), "30 said twice: not sure, kept");
+  check(!dueDayOnly(500, "500 baaki 5 dec"), "500 is not a day");
+});
+
+Deno.test("one payment for a whole order: split first line first; never when the payment is on an item line or customers differ", () => {
+  resetDb();
+  const items = [...T.items, { id: 6, name: "Pen", category: "pen", aliases: [], variants: [] }, { id: 7, name: "T-shirts", category: "t-shirt", aliases: [], variants: [] }] as any[];
+  const e = (item: string, quantity: number, unit_price: number, extra: Record<string, unknown> = {}) =>
+    ({ entry_type: "sale", item_words: item, item_candidates: [item], quantity, unit_price, customer_name: "Verma ji", ...extra } as any);
+  const text = "Verma ji\n200 pen @70\n20 t shirt @200\n3000 paid baaki 30 dec tk";
+  const sales = [e("pen", 200, 70, { amount_paid: 3000, payment_stated: true, due_date: "2026-12-30", due_day: 30, due_month: 12 }), e("t shirt", 20, 200)];
+  check(orderPayment(sales, text, items, "owner_direct", true), "split");
+  check(sales[0].amount_paid === 3000 && sales[0].fully_paid === false && sales[1].amount_paid === 0 && sales[1].due_date === "2026-12-30", JSON.stringify(sales));
+  // "10 bottle 2000 paid, 5 keychain 250": the payment is on the bottle line: left alone
+  const own = [e("bottle", 10, 200, { amount_paid: 2000, payment_stated: true }), e("keychain", 5, 50)];
+  check(!orderPayment(own, "10 bottle 2000 paid\n5 keychain 250", items, "owner_direct", true) && own[1].amount_paid == null, "payment on an item line");
+  const two = [e("pen", 2, 50, { amount_paid: 50, payment_stated: true, customer_name: "Verma" }), e("pen", 3, 50, { customer_name: "Gupta" })];
+  check(!orderPayment(two, "Verma 2 pen @50\nGupta 3 pen @50\n50 paid", items, "owner_direct", true), "two customers");
+  const over = [e("pen", 2, 50, { amount_paid: 900, payment_stated: true }), e("pen", 3, 50)];
+  check(!orderPayment(over, "2 pen @50\n3 pen @50\n900 paid", items, "owner_direct", true), "more than the order: asked as before");
+});
+
+Deno.test("'Aman wali pen sale mein rate 35 tha': the correction rides in the 'Kaunsi sale?' button", () => {
+  const ref = fixRef([{ entry_type: "sale", item_words: "pen", unit_price: 35, customer_name: "Aman" } as any], "Aman wali pen sale mein rate 35 tha");
+  check(JSON.parse(ref).c.unit_price === 35 && /rate 35 tha/.test(JSON.parse(ref).t) && `d:999:0:fix:${ref}`.length <= 256, ref);
+  check(fixRef([{ entry_type: "sale", item_words: "pen" } as any], "pen wali sale badlo") === "", "no change: the menu as before");
 });

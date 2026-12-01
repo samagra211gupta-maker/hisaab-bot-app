@@ -997,6 +997,7 @@ const W = {
   sale: { hinglish: "Sale", english: "Sale", hindi: "सेल" },
   sales: { hinglish: "sales", english: "sales", hindi: "सेल" },
   soldOn: { hinglish: "ki sale", english: "sold", hindi: "की सेल" },
+  order: { hinglish: "Poora order", english: "Whole order", hindi: "पूरा ऑर्डर" },
 } as const;
 
 // " (27 Nov ki sale)" when the sale is not today's (e.g. from a register photo)
@@ -1040,9 +1041,25 @@ export function shortLine(lang: Lang, s: Sale): Localized {
 
 /** Full confirmation: summary + the instruction line */
 // warnings (Stage 4): stock / unusual price / loss lines shown before the Save instruction
+// Several sales: the whole order in one line ("🧾 Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)")
+function orderLine(lang: Lang, sales: Sale[]): string {
+  if (sales.some((s) => s.total == null || s.amount_paid == null)) return "";
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const total = r2(sales.reduce((a, s) => a + s.total!, 0));
+  const paid = r2(sales.reduce((a, s) => a + s.amount_paid!, 0));
+  const due = r2(total - paid);
+  let money = `${rupees(total)} ${W.total[lang]}`;
+  if (due > 0) {
+    const dates = [...new Set(sales.filter((s) => (s.balance_due ?? 0) > 0 && s.due_date).map((s) => s.due_date!))];
+    const when = dates.length === 1 ? ` (${shortDate(lang, dates[0])})` : "";
+    money += `, ${paid === 0 ? W.nothingPaid[lang] : `${rupees(paid)} ${W.got[lang]}`}, ${rupees(due)} ${W.due[lang]}${when}`;
+  } else money += `, ${W.fullyPaid[lang]} ✅`;
+  return `\n\n🧾 ${W.order[lang]}: ${money}`;
+}
+
 export function confirmationText(lang: Lang, sales: Sale[], footer: Localized, warnings: Localized[] = []): Localized {
   const warn = warnings.length ? `\n\n${warnings.join("\n")}` : "";
   if (sales.length === 1) return `${W.sale[lang]}: ${saleLine(lang, sales[0])}${warn}\n\n${footer}` as Localized;
   const list = sales.map((s, i) => `${i + 1}. ${saleLine(lang, s)}`).join("\n\n");
-  return `${sales.length} ${W.sales[lang]}:\n\n${list}${warn}\n\n${footer}` as Localized;
+  return `${sales.length} ${W.sales[lang]}:\n\n${list}${orderLine(lang, sales)}${warn}\n\n${footer}` as Localized;
 }

@@ -1457,6 +1457,48 @@ const scenarios: Scenario[] = [
       (t, r2) => /10 Bottle/.test(t) && /₹2,000 total/.test(t) && !/Aapne 32/.test(t) && !!r2?.choices.some((x) => x.title === "✅ Save"));
   }],
 
+  // ---------------- 1 Dec: one payment for a whole order; a correction inside the message ----------------
+  ["REAL 1 Dec: 'Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk' = ONE order payment", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    T.items.push({ id: 7, business_id: 1, name: "T-shirts", category: "t-shirt", stock_qty: 0, aliases: [] }); T.variants.push({ id: 17, business_id: 1, item_id: 7, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say("Verma ji\n200 pen @70\n20 t shirt @200\n3000 paid baaki 30 dec tk");
+    c.expect("father's exact order", "no payment question again; 'Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)', for Save",
+      (t, r) => !/kitna payment mila/.test(t) && /200 Pen/.test(t) && /20 T-shirts/.test(t) && /Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki \(30 Dec\)/.test(t) && !/₹6,000|₹17,000|₹11,000 baaki \(30 Dec\)\n\n🧾/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
+    c.expect("Save", "2 sales; ₹3,000 paid in all (never twice), ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
+  }],
+  ["REAL 1 Dec: 3-line order, 'poora paid' on its own line -> every line fully paid, one confirmation", async (c) => {
+    await c.say("Gupta ji\n10 bottle @100\n5 keychain @50\n4 white mug @150\npoora paid");
+    c.expect("3 lines + 'poora paid'", "no payment question; Poora order: ₹1,850 total, poora mila; Save",
+      (t, r) => /Poora order: ₹1,850 total, poora mila/.test(t) && !/kitna payment mila|Dono sales|sales ka payment/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+  }],
+  ["REAL 1 Dec: 3-line order, one part payment -> order total + one baaki", async (c) => {
+    await c.say("Gupta ji\n10 bottle @100\n5 keychain @50\n4 white mug @150\n1000 mila baaki 15 tarikh");
+    c.expect("3 lines + '1000 mila'", "order ₹1,850 total, ₹1,000 mila, ₹850 baaki; no per-sale payment question",
+      (t, r) => /Poora order: ₹1,850 total, ₹1,000 mila, ₹850 baaki/.test(t) && !/kitna payment mila/.test(t) && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0);
+    c.expect("Save", "3 sales, ₹1,000 paid in all", () => T.sales.length === 3 && paid === 1000);
+  }],
+  ["REAL 1 Dec: 'Aman wali pen sale mein rate 35 tha' -> pick the sale -> '✏️ Update: 20 Pen @ ₹35 = ₹700'", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say("Aman ko 20 pen 600 poora paid");
+    await c.tap("✅ Save");
+    await c.say("Aman ko 10 pen 300 poora paid");
+    await c.tap("✅ Save");
+    await c.say("Aman wali pen sale mein rate 35 tha");
+    const r = c.stepReplies.at(-1);
+    const pick = r?.choices.find((x) => /20 Pen/.test(x.title));
+    if (pick) await c.tap(pick.title);
+    c.expect("'Aman wali pen sale mein rate 35 tha' -> chose the 20 Pen sale", "'✏️ Update: 20 Pen @ ₹35 = ₹700' with Save/Badlo; no Delete/Rehne do menu; no ₹30",
+      (t, r2) => /✏️ Update: 20 Pen @ ₹35 = ₹700/.test(t) && !!r2?.choices.some((x) => x.title === "✅ Save") && !r2?.choices.some((x) => /Delete|Rehne do/.test(x.title)) && !/₹30\b/.test(t));
+    await c.tap("✅ Save");
+    c.expect("Save", "the 20 Pen sale is now ₹35 = ₹700 (poora mila); the old one replaced; the 10 Pen sale untouched",
+      () => T.sales.some((x) => x.status === "active" && x.quantity === 20 && x.unit_price === 35 && x.total === 700 && x.balance_due === 0) &&
+        !T.sales.some((x) => x.status === "active" && x.quantity === 20 && x.unit_price === 30) && T.sales.some((x) => x.status === "active" && x.quantity === 10 && x.unit_price === 30));
+  }],
+
   ["Hindi full sentence, no payment note", async (c) => {
     await c.say("सिंह जी को 3 थर्मस बेचे 1200 रुपये, पूरा पेमेंट");
     c.expect("Hindi sale", "3 Thermos, ₹1,200, poora mila, no 'Note:'",

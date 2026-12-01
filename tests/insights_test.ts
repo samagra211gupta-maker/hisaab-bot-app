@@ -74,11 +74,13 @@ Deno.test("owner answers: every number computed from the data", async () => {
   await answer(u, "hinglish", OWNER, ask("customer_summary", "all_time", { customer: "Gupta" }), its);
   check(/Gupta ji, Ab tak/.test(last()) && /2 sale, ₹2,800 ka maal/.test(last()) && /Abhi baaki: ₹500/.test(last()) && /Munafa: ₹1,520/.test(last()), "customer: " + last());
   await answer(u, "hinglish", OWNER, ask("sales", "this_month", { item: "bottle" }), its);
-  check(/Bottle/.test(last()) && /Bikri ₹2,800 \(2 sale, 14 pcs\)/.test(last()), "sales of an item: " + last());
+  // In the first week of a month the sale "a week ago" is in last month (failed on 1 Dec)
+  const weekAgoSameMonth = daysAgo(7).slice(0, 7) === today().slice(0, 7);
+  check(/Bottle/.test(last()) && (weekAgoSameMonth ? /Bikri ₹2,800 \(2 sale, 14 pcs\)/ : /Bikri ₹2,000 \(1 sale, 10 pcs\)/).test(last()), "sales of an item: " + last());
   await answer(u, "hinglish", OWNER, ask("stock_value"), its);
   check(/₹23,600/.test(last()), "stock value 30×120 + 500×40: " + last());
   await answer(u, "hinglish", OWNER, ask("sales_by_person", "this_month", { person: "Dhruv" }), its);
-  check(/Dhruv: ₹2,800 \(2\)/.test(last()), "by person: " + last());
+  check((daysAgo(7).slice(0, 7) === today().slice(0, 7) ? /Dhruv: ₹2,800 \(2\)/ : /Dhruv: ₹2,000 \(1\)/).test(last()), "by person: " + last());
   await answer(u, "hinglish", OWNER, ask("unsupported"), its);
   check(/Yeh abhi nahi bata sakte/.test(last()) && /Yeh pooch sakte hain/.test(last()), "unsupported + suggestions: " + last());
   await answer(u, "english", OWNER, ask("profit", "today"), its);
@@ -112,7 +114,7 @@ Deno.test("'insights' list (owner): 9 questions + 'Apna sawaal'; a tap answers a
   await tapId(OWNER, "j:0:0:profit");
   check(/Aaj:/.test(last()) && /Is hafte/.test(last()) && /Munafa ₹2,000/.test(last()), "profit today + week: " + last());
   await tapId(OWNER, "j:0:0:top_customer");
-  check(/1\. Gupta ji: ₹2,000|1\. Gupta ji: ₹2,800/.test(last()), "top customer: " + last());
+  check(/1\. Gupta ji: ₹2,800|1\. (Gupta ji|Shivam bhaiya): ₹2,000/.test(last()), "top customer (a tie early in the month): " + last());
   await tapId(OWNER, "j:0:0:ask");
   check(/Apna sawaal likhiye ya bol kar/.test(last()), "ask your own hint");
   await say(OWNER, "sawaal");

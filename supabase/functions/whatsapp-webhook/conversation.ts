@@ -809,6 +809,7 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   }
 
   const note = others.length ? t(lang, "otherEntriesNote") : "";
+  orderPayment(sales, text, items, channelOf(user), user.role === "owner");
   await present(user, from, {
     entries: sales, original_text: text, replies: [], source_message_ids: [waId],
     open_numbers: unusedNumbers(text, sales, back).map((n) => ({ n, voice })),
@@ -817,6 +818,57 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   // The finished entry that was put aside: ask now, so it is never lost silently
   if (askAboutOld) await askAboutParked(user, from);
 }
+
+// ---------------------------------------------------------------------
+// ONE payment for a whole order (bug 1 Dec):
+//   "Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk"
+// The AI puts "3000 paid" on the first line only; then the other lines were asked again and the
+// ₹3,000 counted twice. When several sales (one customer) have their payment on a line of its OWN
+// (no item on it), the payment is for the whole order: split across the lines, first line first
+// (₹14,000 pen gets ₹3,000, ₹4,000 t-shirt gets ₹0): order ₹18,000, ₹3,000 mila, ₹15,000 baaki.
+// Never duplicated, never asked again. A payment larger than the order is left to the usual question.
+// ---------------------------------------------------------------------
+export function orderPayment(sales: RawEntry[], text: string, items: Item[], channel: string, isOwner: boolean): boolean {
+  if (sales.length < 2) return false;
+  const payers = sales.filter((e) => e.amount_paid != null || e.fully_paid != null || e.balance != null);
+  if (payers.length !== 1 || !payers[0].payment_stated) return false;
+  const payer = payers[0];
+  const customers = new Set(sales.map((e) => (e.customer_name ?? "").trim().toLowerCase()).filter(Boolean));
+  if (customers.size > 1) return false;
+  // The payment must be said on a line with no item on it ("3000 paid baaki 30 dec tk")
+  const words = sales.map((e) => (e.item_words ?? "").toLowerCase()).filter(Boolean);
+  const lines = text.split(/\n|,|;/).map((l) => l.trim()).filter(Boolean);
+  const own = (l: string) => !words.some((w) => l.toLowerCase().includes(w)) && !mentionsAnyItem(l, items);
+  const payLine = payer.amount_paid != null
+    ? lines.find((l) => numbersIn(l).has(payer.amount_paid!) && own(l))
+    : lines.find((l) => own(l) && hasPaymentWordsLine(l));
+  if (!payLine) return false;
+  const totals = sales.map((e) => checkSale({ ...e, amount_paid: null, fully_paid: null, balance: null, payment_stated: false }, items, channel, isOwner).sale.total);
+  if (totals.some((x) => x == null || x <= 0)) return false;
+  const order = totals.reduce((a, b) => a! + b!, 0)!;
+  const paid = payer.fully_paid === true && payer.amount_paid == null ? order
+    : payer.amount_paid ?? (payer.balance != null ? order - payer.balance : null);
+  if (paid == null || paid < 0 || paid > order) return false;
+  console.log(`One payment for the whole order: ₹${paid} of ₹${order}, split over ${sales.length} lines`);
+  const due = payer.due_date ?? null;
+  let left = paid;
+  sales.forEach((e, i) => {
+    const part = Math.min(totals[i]!, left);
+    left = Math.round((left - part) * 100) / 100;
+    e.amount_paid = part;
+    e.fully_paid = part >= totals[i]!;
+    e.balance = null;
+    e.payment_stated = true;
+    e.paid_for_total = totals[i];
+    e.full_word_conflict = false;
+    e.due_date = e.fully_paid ? null : due;
+    if (e.fully_paid) { e.due_day = null; e.due_month = null; e.due_in_days = null; }
+    else if (due) { e.due_day = payer.due_day ?? null; e.due_month = payer.due_month ?? null; e.due_in_days = payer.due_in_days ?? null; }
+    if (!e.customer_name && payer.customer_name) e.customer_name = payer.customer_name;
+  });
+  return true;
+}
+const hasPaymentWordsLine = (l: string) => /\b(paid|payment|poora|pura|full|mila|mile|mil gaya|cash|baaki|baki|udhaar|udhar)\b|पेमेंट|मिला|मिले|बाकी|उधार|पूरा/iu.test(l);
 
 // ONE prompt about every finished entry still set aside (last 30 minutes):
 //   one entry   -> "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]
@@ -936,9 +988,31 @@ async function changeSavedSale(user: User, from: string, text: string, waId: str
     return await listSales(user, lang, from, recent.rows, items, "fixNoMatch");
   }
   // Several sales, or sales of more than one customer ("Shivam": Shivam bhaiya / Shivam (2)): pick from a list
-  if (rows.length > 1) return await listSales(user, lang, from, rows, items, "fixPickMatches");
+  if (rows.length > 1) return await listSales(user, lang, from, rows, items, "fixPickMatches", intent === "correct_sale" ? fixRef(entries, text) : "");
   if (intent === "delete_sale") return await askDeleteSale(user, lang, from, rows[0], items);
   return await startEditSale(user, from, rows[0].id, replacing, entries.find((e) => e.entry_type === "sale") ?? null, text, waId);
+}
+
+// The correction carried in a "Kaunsi sale?" button: the changed values + the message ("rate 35 tha"),
+// as JSON. Empty when there is no change (then the Delete/Badlo menu is shown as before).
+const FIX_FIELDS = ["quantity", "unit_price", "total", "amount_paid", "fully_paid", "balance", "customer_name", "due_day", "due_month", "due_in_days", "due_date", "variant_words", "notes"] as const;
+export function fixRef(entries: RawEntry[], text: string): string {
+  const e = entries.find((x) => x.entry_type === "sale");
+  if (!e) return "";
+  const c: Record<string, unknown> = {};
+  for (const f of FIX_FIELDS) if (e[f] != null) c[f] = e[f];
+  if (!Object.keys(c).length) return "";
+  const ref = JSON.stringify({ c, t: text.replace(/\s+/g, " ").trim() });
+  return new TextEncoder().encode(ref).length <= 220 ? ref : "";
+}
+function readFixRef(ref: string): { change: RawEntry; text: string } | null {
+  try {
+    const o = JSON.parse(ref);
+    if (!o || typeof o.c !== "object" || typeof o.t !== "string") return null;
+    const change: Record<string, unknown> = { entry_type: "sale" };
+    for (const f of FIX_FIELDS) if (o.c[f] != null) change[f] = o.c[f];
+    return { change: change as unknown as RawEntry, text: o.t };
+  } catch { return null; }
 }
 
 // The numbers still to be asked about (older waiting rows kept them only in the question)
@@ -1270,6 +1344,12 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "d") {
     if (value === "edit") return await startEditSale(user, from, rowId, pending);
+    // Chosen from "Kaunsi sale?" with the correction already in the message: applied right away
+    if (value === "fix") {
+      const fix = readFixRef(id.split(":").slice(4).join(":"));
+      if (fix) return await startEditSale(user, from, rowId, pending, fix.change, fix.text, null);
+      return await handleFixChoice(user, lang, from, rowId, "pick", await loadItems(user) ?? []);
+    }
     return await handleFixChoice(user, lang, from, rowId, value, await loadItems(user) ?? []);
   }
 
@@ -1848,11 +1928,24 @@ async function startEditSale(user: User, from: string, saleId: number, pending: 
     const channel = channelOf(user);
     const r = reconcile([e], [checkSale(e, items, channel, user.role === "owner").sale], guarded);
     entries = r.entries; conflict = r.conflict;
+    // Only the rate / quantity / total changed ("rate 35 tha"): the payment stays as it was saved
+    // ("poora mila" stays poora; a part payment keeps its rupees, so only the baaki changes)
+    const c = change as unknown as Record<string, unknown>;
+    if (!conflict && entries.length === 1 && c.amount_paid == null && c.fully_paid == null && c.balance == null) {
+      const n = entries[0];
+      n.payment_stated = true; n.balance = null; n.paid_for_total = null;
+      n.fully_paid = e.fully_paid; n.amount_paid = e.fully_paid ? null : e.amount_paid;
+      if (e.fully_paid) n.due_date = null;
+    }
   }
+  // The correction was in the message: show what it becomes ("✏️ Update: 20 Pen @ ₹35 = ₹700") for Save
+  const after = change && !conflict ? checkSale(entries[0], items, channelOf(user), user.role === "owner").sale : null;
+  const applied = after && JSON.stringify(after) !== JSON.stringify(checkSale(e, items, channelOf(user), user.role === "owner").sale);
+  const head = applied ? t(lang, "changedLine", { line: shortLine(lang, after) }) : t(lang, "fixEditing", { line: shortLine(lang, s) });
   await present(user, from, {
     entries, original_text: `[saved sale ${saleId}]`, replies: text ? [text] : [], source_message_ids: waId ? [waId] : [], open_numbers: [],
     replaces_sale_id: saleId, conflict,
-  }, null, items, paras(prefix, t(lang, "fixEditing", { line: shortLine(lang, s) })));
+  }, null, items, paras(prefix, head));
   if (askAfter) await askAboutParked(user, from);
 }
 

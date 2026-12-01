@@ -633,10 +633,13 @@ export async function askDeleteSale(user: User, lang: Lang, from: string, row: S
   ], user, body, t(lang, "allCorrect"));
 }
 // Several matches (or none): a list to choose from
-export async function listSales(user: User, lang: Lang, from: string, rows: SaleRow[], items: Item[], key: MsgKey) {
+// fix: the correction already in the message ("rate 35 tha"), carried in the button so it is applied
+// right after the sale is chosen (bug 1 Dec: it was lost and the Delete/Badlo menu was shown)
+export async function listSales(user: User, lang: Lang, from: string, rows: SaleRow[], items: Item[], key: MsgKey, fix = "") {
   const choices = rows.map((s) => {
     const sale = rowSale(s, items);
-    return { id: `d:${s.id}:0:pick`, title: data(`${sale.quantity} ${sale.item_name} ${rupees(sale.total ?? 0)}`.slice(0, 24)) };
+    const action = fix && `d:${s.id}:0:fix:${fix}`.length <= 256 ? `fix:${fix}` : "pick";
+    return { id: `d:${s.id}:0:${action}`, title: data(`${sale.quantity} ${sale.item_name} ${rupees(sale.total ?? 0)}`.slice(0, 24)) };
   });
   const list = data(rows.map((s, i) => `${i + 1}. ${shortLine(lang, rowSale(s, items))}`).join("\n"));
   const body = lines(t(lang, key), list);
