@@ -132,6 +132,8 @@ const dFmt = (d) => d ? new Date(d + (d.length === 10 ? "T00:00:00" : "")).toLoc
 const $ = (id) => document.getElementById(id);
 let charts = {}, range = { p: "today" };
 
+// The demo opens on the last 30 days (3 weeks of fictional data), not just today
+function demoRange() { const t = istToday(); return { p: "custom", from: new Date(Date.parse(t + "T00:00:00Z") - 29 * 864e5).toISOString().slice(0, 10), to: t }; }
 function istToday() { return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); }
 function rangeFor(p) {
   const t = istToday(), d = new Date(t + "T00:00:00Z");
@@ -158,6 +160,7 @@ async function demoLogin(username, password) {
   if (!r.ok) { $("demoErr").textContent = r.status === 401 ? "Wrong demo username or password." : "Demo is not available right now."; return false; }
   localStorage.setItem("dash_session", (await r.json()).session);
   localStorage.setItem("dash_demo", "1");
+  range = demoRange();
   return true;
 }
 $("tryDemo").onclick = async () => { if (await demoLogin()) load(); };
@@ -238,7 +241,7 @@ function show(app) { $("app").classList.toggle("hidden", !app); $("login").class
 document.querySelectorAll(".chip[data-p]").forEach((b) => b.onclick = () => { range = { p: b.dataset.p }; load(); });
 $("apply").onclick = () => { if ($("from").value && $("to").value) { range = { p: "custom", from: $("from").value, to: $("to").value }; load(); } };
 $("logout").onclick = () => { localStorage.removeItem("dash_session"); localStorage.removeItem("dash_demo"); show(false); };
-(async () => { (await login()) ? load() : show(false); })();
+(async () => { if (await login()) { if (localStorage.getItem("dash_demo") && range.p === "today") range = demoRange(); load(); } else show(false); })();
 </script>
 </body>
 </html>
