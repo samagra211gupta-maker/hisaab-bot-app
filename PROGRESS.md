@@ -397,3 +397,9 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Spoken amounts: "teen hazaar paanch sau" is 3500 (was split into 3000 + 500), also "saadhe teen sau", "sawa sau".
 - Stock from a bill counts as known (migration 20261130000001). Data fix (backup 2026-11-30-before-stock-cleanup): old preset items removed, White Mug 902, A4 Dtf 14, Sublimation A4 34, T-shirts 100, Heat Press Machine Combo 1; 4 stuck waiting entries cancelled.
 - Full suite 330/331 (the 1 failure was the spoken-amount bug, fixed; voice scenarios rerun 12/12). Deployed.
+
+## Real-use fixes (1 Dec 2026)
+- One payment for a multi-line order ("Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk"): when the payment is on a line of its own (no item) and there is one customer, it is the WHOLE order's payment, split first line first; never duplicated or asked again. Multi-sale confirmations end with "🧾 Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)". A payment on an item's own line, two customers, or more than the order total: as before.
+- "baaki 30 dec" / "15 tarikh": that number is the due day, never ₹30 baaki.
+- "Aman wali pen sale mein rate 35 tha" -> pick the sale -> "✏️ Update: 20 Pen @ ₹35 = ₹700" with Save/Badlo (the correction rides in the list button). Only a rate/quantity change: payment kept as saved (poora stays poora; a part payment keeps its rupees).
+- Tests made date-safe (month start, "tees tarikh" = next 30th). Full suite 336/336 (7 date-only failures fixed in the tests and rerun). Deployed, no database change.
