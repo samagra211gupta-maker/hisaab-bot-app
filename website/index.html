@@ -203,7 +203,9 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 .lang button[disabled]{color:#9AA2B1;cursor:not-allowed}
 .lang button[disabled] sup{font-size:10px;font-weight:500;margin-left:3px}
 .nav-right{display:flex;align-items:center;gap:14px}
-@media (max-width:640px){.nav-right .btn{display:none}.lang button{padding:7px 9px}.lang button sup{display:none}}
+.btn-live{border-color:var(--ink);color:var(--ink)}
+.live-note{font-size:14px!important;margin-top:10px!important}.live-note a{color:inherit;font-weight:600}
+@media (max-width:640px){.nav-right .btn{display:none}.nav-right .btn-live{display:inline-flex;padding:8px 12px;font-size:14px}.lang button{padding:7px 9px}.lang button sup{display:none}}
 </style>
 <header class="top">
 <nav aria-label="Main" class="wrap nav">
@@ -216,6 +218,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 </ul>
 <div class="nav-right">
 <div aria-label="Language" class="lang" role="group"><button aria-pressed="true" data-lang="hl" type="button">Hinglish</button><button aria-pressed="false" data-lang="en" type="button">English</button><button aria-pressed="false" data-lang="hi" disabled="" title="Coming next" type="button">हिंदी<sup>next</sup></button></div>
+<a class="btn btn-live" data-t="cta.liveShort" href="/try/">▶ Live demo</a>
 <a class="btn btn-go" data-t="cta.signupShort" href="https://hisaab-signup-58d538.netlify.app">Sign up</a>
 </div>
 </nav>
@@ -229,9 +232,10 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 <p class="lede" data-t="hero.lede">Aap aur aapka staff bas voice note, photo ya message bhejiye. Entry apne aap ban jaati hai, aap ✅ Save dabaiye, aur stock, udhaar aur munafa khud update ho jaate hain.</p>
 <div class="ctas">
 <a class="btn btn-go" data-t="cta.signup" href="https://hisaab-signup-58d538.netlify.app">Apna business sign up kijiye</a>
-<a class="btn btn-ghost" data-t="cta.demo" href="#demo">Demo dekhiye</a>
+<a class="btn btn-ghost" data-t="cta.live" href="/try/">▶ Live demo: bot se baat kijiye</a>
 </div>
 <p class="fine" data-t="hero.fine">Koi app download nahi. Hinglish, English aur Hindi, teeno mein chalta hai.</p>
+<p class="fine live-note"><span data-t="hero.live">Live demo: <a href="/try/">bot ko browser mein try kijiye</a> ya <a href="https://printguru-dashboard-f5633d.netlify.app/#demo">dashboard demo</a> dekhiye (Demo Shop, koi login nahi). <a href="#demo">Video demo</a> bhi hai.</span><br><span data-t="hero.wa">WhatsApp access: apna number message kijiye, aapko add kar diya jayega (Meta verification tak test number).</span></p>
 </div>
 <div class="phone-wrap">
 <div aria-label="WhatsApp chat: a voice note about selling 12 mugs to Sharma ji becomes a sale entry, saved with one tap, and the stock updates." class="phone" data-t-aria="hero.phoneAria" role="img">
@@ -396,6 +400,8 @@ Sahi hai to ✅ Save dabaiye.</div></div>
 <p data-t="final.p">Sign up mein lagbhag do minute lagte hain. Phir WhatsApp par "hi" bhejiye, aur aapke business ke naam se swagat hoga.</p>
 <div class="ctas">
 <a class="btn btn-go" data-t="cta.signup" href="https://hisaab-signup-58d538.netlify.app">Apna business sign up kijiye</a>
+<a class="btn btn-ghost" data-t="cta.live" href="/try/">▶ Live demo: bot se baat kijiye</a>
+<a class="btn btn-ghost" data-t="cta.dashDemo" href="https://printguru-dashboard-f5633d.netlify.app/#demo">Dashboard demo</a>
 <a class="btn btn-ghost" data-t="cta.dash" href="https://printguru-dashboard-f5633d.netlify.app">Owner dashboard</a>
 </div>
 </div>
@@ -498,6 +504,11 @@ var T = { en: {
 "final.h2": "Close the register. Open WhatsApp.",
 "final.p": "Sign-up takes about two minutes. Then send \"hi\" on WhatsApp and the bot greets you by your business name.",
 "cta.dash": "Owner dashboard",
+"cta.dashDemo": "Dashboard demo",
+"cta.liveShort": "▶ Live demo",
+"cta.live": "▶ Live demo: chat with the bot",
+"hero.live": "Live demo: <a href=\"/try/\">try the bot in your browser</a> or open the <a href=\"https://printguru-dashboard-f5633d.netlify.app/#demo\">dashboard demo</a> (Demo Shop, no login). There's also a <a href=\"#demo\">video demo</a>.",
+"hero.wa": "WhatsApp access: message me your number to get added (test number until Meta verification).",
 "foot.l": "Hisaab Bot, made in Lucknow. First used at Print Guru.",
 "foot.r": "Built by Samagra Gupta",
 "pain.kicker": "Does this sound familiar?",
