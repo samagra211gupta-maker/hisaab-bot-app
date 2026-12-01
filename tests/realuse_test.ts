@@ -145,6 +145,25 @@ Deno.test("one payment for a whole order: split first line first; never when the
   check(!orderPayment(own, "10 bottle 2000 paid\n5 keychain 250", items, "owner_direct", true) && own[1].amount_paid == null, "payment on an item line");
   const two = [e("pen", 2, 50, { amount_paid: 50, payment_stated: true, customer_name: "Verma" }), e("pen", 3, 50, { customer_name: "Gupta" })];
   check(!orderPayment(two, "Verma 2 pen @50\nGupta 3 pen @50\n50 paid", items, "owner_direct", true), "two customers");
+  // Any separators, and however the AI spread it: on line 1 only, on BOTH lines, or line 2 marked "not fully paid"
+  for (const t of ["Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk", "Shukla ji/ 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk",
+    "Verma ji, 200 pen @70, 20 t shirt @200, 3000 paid, baaki 30 dec tk", "Verma ji ko 200 pen 70 ke aur 20 t shirt 200 ki, 3000 diye, baaki 30 dec"]) {
+    const ways = [
+      [e("pen", 200, 70, { amount_paid: 3000, fully_paid: false, payment_stated: true, due_date: "2026-12-30" }), e("t shirt", 20, 200, { fully_paid: false, payment_stated: true, due_date: "2026-12-30" })],
+      [e("pen", 200, 70, { amount_paid: 3000, balance: 3000, payment_stated: true }), e("t shirt", 20, 200, { amount_paid: 3000, payment_stated: true })],
+    ];
+    for (const w of ways) {
+      check(orderPayment(w, t, items, "owner_direct", true), "split: " + t);
+      check(w[0].amount_paid === 3000 && w[1].amount_paid === 0 && w[0].balance == null && w[1].fully_paid === false, t + " " + JSON.stringify(w));
+    }
+  }
+  // The first line fully covered: its due date is still copied to the lines left unpaid (bug found 1 Dec)
+  const g = [e("bottle", 10, 100, { amount_paid: 1000, fully_paid: false, payment_stated: true, due_date: "2026-12-15", due_day: 15, customer_name: "Gupta ji" }),
+    e("keychain", 5, 50, { customer_name: "Gupta ji" }), e("white mug", 4, 150, { customer_name: "Gupta ji" })];
+  check(orderPayment(g, "Gupta ji\n10 bottle @100\n5 keychain @50\n4 white mug @150\n1000 mila baaki 15 tarikh", items, "owner_direct", true), "Gupta split");
+  check(g[0].fully_paid === true && g[0].due_date == null && g[1].due_date === "2026-12-15" && g[2].due_date === "2026-12-15" && g[2].amount_paid === 0, JSON.stringify(g));
+  const twoAmounts = [e("bottle", 10, 200, { amount_paid: 1000, payment_stated: true }), e("keychain", 5, 50, { amount_paid: 100, payment_stated: true })];
+  check(!orderPayment(twoAmounts, "10 bottle 2000 mein 1000 mile, 5 keychain 250 mein 100 mile", items, "owner_direct", true), "two different amounts: per line");
   const over = [e("pen", 2, 50, { amount_paid: 900, payment_stated: true }), e("pen", 3, 50)];
   check(!orderPayment(over, "2 pen @50\n3 pen @50\n900 paid", items, "owner_direct", true), "more than the order: asked as before");
 });

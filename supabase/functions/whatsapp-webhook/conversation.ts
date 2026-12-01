@@ -37,7 +37,7 @@ import {
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
   type BillInfo, type BizInfo, checkSale, hasCorrectionWords, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
-  audioLooksEmpty, type BillRead, hideContacts, mentionsProductAndQuantity, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
+  audioLooksEmpty, type BillRead, hideContacts, mentionsProductAndQuantity, numberGroups, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
 import { aiUsage, GEMINI_STRONG_MODEL, GeminiBusyError, GeminiLimitError } from "./gemini.ts";
@@ -820,37 +820,58 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
 }
 
 // ---------------------------------------------------------------------
-// ONE payment for a whole order (bug 1 Dec):
-//   "Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk"
-// The AI puts "3000 paid" on the first line only; then the other lines were asked again and the
-// ₹3,000 counted twice. When several sales (one customer) have their payment on a line of its OWN
-// (no item on it), the payment is for the whole order: split across the lines, first line first
-// (₹14,000 pen gets ₹3,000, ₹4,000 t-shirt gets ₹0): order ₹18,000, ₹3,000 mila, ₹15,000 baaki.
-// Never duplicated, never asked again. A payment larger than the order is left to the usual question.
+// ONE payment for a whole order (bugs 1 Dec), decided by MEANING, whatever the separators:
+//   "Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk"   (lines, "/", commas)
+//   "Verma ji ko 200 pen 70 ke aur 20 t shirt 200 ki, 3000 diye, baaki 30 dec" (one sentence)
+// One customer + several sales + ONE payment amount (said once) = the whole order's payment.
+// The AI puts it on one line (or on every line, or marks the other lines "not fully paid"): the
+// code splits it across the lines, first line first (₹14,000 pen gets ₹3,000, ₹4,000 t-shirt ₹0):
+// order ₹18,000, ₹3,000 mila, ₹15,000 baaki. Never counted on every line, never asked again.
+// Left as before: two different amounts, two customers, a payment larger than the order, or the
+// amount said right with the payer line's own item ("10 bottle 2000 paid, 5 keychain 250": that line's).
+// "poora paid" with no amount: the whole order only when said apart from any item.
 // ---------------------------------------------------------------------
 export function orderPayment(sales: RawEntry[], text: string, items: Item[], channel: string, isOwner: boolean): boolean {
   if (sales.length < 2) return false;
-  const payers = sales.filter((e) => e.amount_paid != null || e.fully_paid != null || e.balance != null);
-  if (payers.length !== 1 || !payers[0].payment_stated) return false;
-  const payer = payers[0];
   const customers = new Set(sales.map((e) => (e.customer_name ?? "").trim().toLowerCase()).filter(Boolean));
   if (customers.size > 1) return false;
-  // The payment must be said on a line with no item on it ("3000 paid baaki 30 dec tk")
-  const words = sales.map((e) => (e.item_words ?? "").toLowerCase()).filter(Boolean);
-  const lines = text.split(/\n|,|;/).map((l) => l.trim()).filter(Boolean);
-  const own = (l: string) => !words.some((w) => l.toLowerCase().includes(w)) && !mentionsAnyItem(l, items);
-  const payLine = payer.amount_paid != null
-    ? lines.find((l) => numbersIn(l).has(payer.amount_paid!) && own(l))
-    : lines.find((l) => own(l) && hasPaymentWordsLine(l));
-  if (!payLine) return false;
+  const stated = sales.filter((e) => e.payment_stated);
+  if (!stated.length) return false;
   const totals = sales.map((e) => checkSale({ ...e, amount_paid: null, fully_paid: null, balance: null, payment_stated: false }, items, channel, isOwner).sale.total);
   if (totals.some((x) => x == null || x <= 0)) return false;
-  const order = totals.reduce((a, b) => a! + b!, 0)!;
-  const paid = payer.fully_paid === true && payer.amount_paid == null ? order
-    : payer.amount_paid ?? (payer.balance != null ? order - payer.balance : null);
+  const order = Math.round(totals.reduce((a, b) => a! + b!, 0)! * 100) / 100;
+
+  const amounts = [...new Set(sales.map((e) => e.amount_paid).filter((x): x is number => x != null))];
+  let paid: number | null = null;
+  if (amounts.length === 1) {
+    const p = amounts[0];
+    const payers = sales.map((e, i) => (e.amount_paid === p ? i : -1)).filter((i) => i >= 0);
+    // Said once (one payment), not anyone's quantity / rate, and not exactly one line's own total
+    if (timesSaid(p, text) !== 1) return false;
+    if (sales.some((e) => e.quantity === p || e.unit_price === p)) return false;
+    // "10 bottle 2000 paid, 5 keychain 250": said right with the payer's own item = that line's payment
+    if (payers.length === 1) {
+      const w = (sales[payers[0]].item_words ?? "").toLowerCase();
+      const at = pieces(text).find((l) => numbersIn(l).has(p));
+      if (w && at && at.toLowerCase().includes(w)) return false;
+    }
+    paid = p;
+  } else if (amounts.length === 0) {
+    // "poora paid" / "sab ka payment mil gaya": the whole order, only when said apart from any item
+    if (!stated.every((e) => e.fully_paid === true)) return false;
+    const words = sales.map((e) => (e.item_words ?? "").toLowerCase()).filter(Boolean);
+    const parts = pieces(text);
+    const apart = parts.some((l) => !words.some((w) => l.toLowerCase().includes(w)) && !mentionsAnyItem(l, items) && hasPaymentWordsLine(l));
+    if (!apart) return false;
+    paid = order;
+  } else return false;
   if (paid == null || paid < 0 || paid > order) return false;
+
   console.log(`One payment for the whole order: ₹${paid} of ₹${order}, split over ${sales.length} lines`);
-  const due = payer.due_date ?? null;
+  // Copied BEFORE the loop: the first line may be fully paid, and its own due date is cleared below
+  const s0 = stated.find((e) => e.due_date) ?? sales.find((e) => e.due_date) ?? stated[0];
+  const src = { due_date: s0.due_date ?? null, due_day: s0.due_day ?? null, due_month: s0.due_month ?? null, due_in_days: s0.due_in_days ?? null };
+  const name = sales.find((e) => e.customer_name)?.customer_name ?? null;
   let left = paid;
   sales.forEach((e, i) => {
     const part = Math.min(totals[i]!, left);
@@ -861,14 +882,20 @@ export function orderPayment(sales: RawEntry[], text: string, items: Item[], cha
     e.payment_stated = true;
     e.paid_for_total = totals[i];
     e.full_word_conflict = false;
-    e.due_date = e.fully_paid ? null : due;
-    if (e.fully_paid) { e.due_day = null; e.due_month = null; e.due_in_days = null; }
-    else if (due) { e.due_day = payer.due_day ?? null; e.due_month = payer.due_month ?? null; e.due_in_days = payer.due_in_days ?? null; }
-    if (!e.customer_name && payer.customer_name) e.customer_name = payer.customer_name;
+    e.advance = false;
+    if (e.fully_paid) { e.due_date = null; e.due_day = null; e.due_month = null; e.due_in_days = null; }
+    else Object.assign(e, src);
+    if (!e.customer_name && name) e.customer_name = name;
   });
   return true;
 }
-const hasPaymentWordsLine = (l: string) => /\b(paid|payment|poora|pura|full|mila|mile|mil gaya|cash|baaki|baki|udhaar|udhar)\b|पेमेंट|मिला|मिले|बाकी|उधार|पूरा/iu.test(l);
+const hasPaymentWordsLine = (l: string) => /\b(paid|payment|poora|pura|full|mila|mile|mil gaya|diye|diya|cash|baaki|baki|udhaar|udhar)\b|पेमेंट|मिला|मिले|दिए|बाकी|उधार|पूरा/iu.test(l);
+// The message cut at newlines, "/", commas, ";" and "aur"/"and" (dates like "30/12" stay whole)
+const pieces = (text: string) => text.split(/\n|,|;|(?<!\d)\/|\/(?!\d)|\s+(?:aur|and|और)\s+/iu).map((l) => l.trim()).filter(Boolean);
+// How many times a number is said ("3000", "3,000", "3k", "teen hazaar"; dates like "30/12" are not amounts)
+function timesSaid(n: number, text: string): number {
+  return numberGroups(text).filter((g) => g.values.includes(n)).length;
+}
 
 // ONE prompt about every finished entry still set aside (last 30 minutes):
 //   one entry   -> "Pichli entry (…) save nahi hui thi. Save karein?" [Haan, save] [Cancel]

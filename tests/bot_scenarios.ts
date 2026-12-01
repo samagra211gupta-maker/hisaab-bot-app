@@ -1476,6 +1476,50 @@ const scenarios: Scenario[] = [
     const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
     c.expect("Save", "2 sales; ₹3,000 paid in all (never twice), ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
   }],
+  ["REAL 1 Dec (b): one line with '/': 'Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk' = ONE order payment", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    T.items.push({ id: 7, business_id: 1, name: "T-shirts", category: "t-shirt", stock_qty: 0, aliases: [] }); T.variants.push({ id: 17, business_id: 1, item_id: 7, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say('Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk');
+    c.expect('Verma ji / 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk', "no payment question; 'Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)'; ₹3,000 on ONE line only; Save",
+      (t, r) => !/kitna payment mila|jod nahi raha|sales ka payment/.test(t) && /Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki \(30 Dec\)/.test(t) &&
+        (t.match(/₹3,000 mila/g) ?? []).length === 2 && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
+    c.expect("Save", "2 sales; ₹3,000 paid in all, ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
+  }],
+  ["REAL 1 Dec (b): 'Shukla ji/' one line: 'Shukla ji/ 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk' = ONE order payment", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    T.items.push({ id: 7, business_id: 1, name: "T-shirts", category: "t-shirt", stock_qty: 0, aliases: [] }); T.variants.push({ id: 17, business_id: 1, item_id: 7, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say('Shukla ji/ 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk');
+    c.expect('Shukla ji/ 200 pen @70 / 20 t shirt @200 / 3000 paid baaki 30 dec tk', "no payment question; 'Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)'; ₹3,000 on ONE line only; Save",
+      (t, r) => !/kitna payment mila|jod nahi raha|sales ka payment/.test(t) && /Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki \(30 Dec\)/.test(t) &&
+        (t.match(/₹3,000 mila/g) ?? []).length === 2 && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
+    c.expect("Save", "2 sales; ₹3,000 paid in all, ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
+  }],
+  ["REAL 1 Dec (b): commas: 'Verma ji, 200 pen @70, 20 t shirt @200, 3000 paid, baaki 30 dec tk' = ONE order payment", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    T.items.push({ id: 7, business_id: 1, name: "T-shirts", category: "t-shirt", stock_qty: 0, aliases: [] }); T.variants.push({ id: 17, business_id: 1, item_id: 7, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say('Verma ji, 200 pen @70, 20 t shirt @200, 3000 paid, baaki 30 dec tk');
+    c.expect('Verma ji, 200 pen @70, 20 t shirt @200, 3000 paid, baaki 30 dec tk', "no payment question; 'Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)'; ₹3,000 on ONE line only; Save",
+      (t, r) => !/kitna payment mila|jod nahi raha|sales ka payment/.test(t) && /Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki \(30 Dec\)/.test(t) &&
+        (t.match(/₹3,000 mila/g) ?? []).length === 2 && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
+    c.expect("Save", "2 sales; ₹3,000 paid in all, ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
+  }],
+  ["REAL 1 Dec (b): one sentence: 'Verma ji ko 200 pen 70 ke aur 20 t shirt 200 ki, 3000 diye, baaki 30 dec' = ONE order payment", async (c) => {
+    T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] }); T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    T.items.push({ id: 7, business_id: 1, name: "T-shirts", category: "t-shirt", stock_qty: 0, aliases: [] }); T.variants.push({ id: 17, business_id: 1, item_id: 7, name: "General", is_general: true, cost_price: null, stock_qty: 0, stock_set_at: null, active: true });
+    await c.say('Verma ji ko 200 pen 70 ke aur 20 t shirt 200 ki, 3000 diye, baaki 30 dec');
+    c.expect('Verma ji ko 200 pen 70 ke aur 20 t shirt 200 ki, 3000 diye, baaki 30 dec', "no payment question; 'Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki (30 Dec)'; ₹3,000 on ONE line only; Save",
+      (t, r) => !/kitna payment mila|jod nahi raha|sales ka payment/.test(t) && /Poora order: ₹18,000 total, ₹3,000 mila, ₹15,000 baaki \(30 Dec\)/.test(t) &&
+        (t.match(/₹3,000 mila/g) ?? []).length === 2 && !!r?.choices.some((x) => x.title === "✅ Save"));
+    await c.tap("✅ Save");
+    const paid = T.sales.reduce((a, x) => a + Number(x.amount_paid ?? 0), 0), due = T.sales.reduce((a, x) => a + Number(x.balance_due ?? 0), 0);
+    c.expect("Save", "2 sales; ₹3,000 paid in all, ₹15,000 due", () => T.sales.length === 2 && paid === 3000 && due === 15000);
+  }],
   ["REAL 1 Dec: 3-line order, 'poora paid' on its own line -> every line fully paid, one confirmation", async (c) => {
     await c.say("Gupta ji\n10 bottle @100\n5 keychain @50\n4 white mug @150\npoora paid");
     c.expect("3 lines + 'poora paid'", "no payment question; Poora order: ₹1,850 total, poora mila; Save",
