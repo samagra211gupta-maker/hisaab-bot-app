@@ -16,6 +16,13 @@
   .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; cursor:pointer; font-size:13px; color:var(--ink); text-decoration:none; white-space:nowrap; }
   .chip.on, .chip.brand { background:var(--brand); color:#fff; border-color:var(--brand); }
   select.chip { padding:5px 8px; }
+  .promo { background:#fff3c4; border-bottom:2px solid #e9b949; padding:10px 14px; text-align:center; }
+  .promo p { margin:0 auto 4px; max-width:760px; font-size:14.5px; line-height:1.4; } .promo p[lang=en] { font-size:13px; color:#4a4f5c; }
+  .promo a { color:inherit; font-weight:700; white-space:nowrap; }
+  .pbtns { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:6px; }
+  .pb { border:1.5px solid var(--ink); border-radius:999px; padding:6px 14px; font-size:14px; text-decoration:none; }
+  .pb.wa { background:#25d366; border-color:#25d366; color:#fff !important; }
+  @media (max-width:480px) { .promo p { font-size:13px; } .promo p[lang=en] { font-size:12px; } }
   .note { background:#fff8c5; border-bottom:1px solid #eedd8a; font-size:12.5px; padding:6px 12px; text-align:center; }
   main { flex:1; display:flex; flex-direction:column; max-width:760px; width:100%; margin:0 auto; min-height:0; }
   #log { flex:1; overflow-y:auto; padding:14px 12px; background:var(--chat); }
@@ -48,6 +55,11 @@
     <button class="chip" id="clear" title="Clear this chat">↺</button>
   </div>
 </header>
+<div class="promo" role="note">
+  <p>🚀 <b>Yeh sirf demo hai.</b> Asli product live hone ke liye taiyaar hai. Apne WhatsApp par Hisaab Bot setup karwane aur apne business mein use karne ke liye contact karein: <a href="tel:+919565966650">📞 9565966650</a></p>
+  <p lang="en">This is a demo, a glimpse of how the product works. The real product is ready to go live. To set it up on your WhatsApp and use it in your business, contact <a href="tel:+919565966650">📞 9565966650</a>.</p>
+  <div class="pbtns"><a class="pb wa" href="https://wa.me/919565966650" target="_blank" rel="noopener">💬 WhatsApp</a><a class="pb" href="tel:+919565966650">📞 Call 9565966650</a></div>
+</div>
 <div class="note">🧪 <b>Demo Shop</b> is a fictional gifting shop. Data is shared with other visitors and refreshed every night. On WhatsApp it works the same way, also with voice notes and bill photos.</div>
 <main>
   <div id="log" aria-live="polite"></div>
