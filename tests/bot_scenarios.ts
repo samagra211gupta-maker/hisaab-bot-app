@@ -169,7 +169,7 @@ const scenarios: Scenario[] = [
     await c.photo("register_3sales.jpg");
     c.expect("📷 handwritten register (3 lines, dates 28/11)", "'Maine padha' + all 3 sales, right amounts, no '28 kya hai'",
       all(has(/📷 Maine padha/), has(/3 sales/), has(/10 Bottle @ ₹200, Sharma ?ji/i), has(/5 Keychain @ ₹50/), has(/25 White Mug @ ₹200, Verma ?ji/i),
-        has(new RegExp(String.raw`₹2,000 mila, ₹3,000 baaki \(30 ${D30}\)`)), not(/kya hai/)));
+        has(/₹2,000 mila, ₹3,000 baaki \(30 Nov\)/), not(/kya hai/))); // the page is dated 28/11: "30 tarikh" = 30 Nov
   }],
   ["PHOTO register from yesterday", async (c) => {
     // The page says 27/11. Expected: the most recent 27 Nov on or before today, shown on the sale.
