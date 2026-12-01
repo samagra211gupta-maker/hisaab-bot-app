@@ -120,6 +120,10 @@ h2{font-size:clamp(30px,3.6vw,44px);line-height:1.1;font-weight:700;letter-spaci
 .facts span{color:var(--ink-soft);font-size:17px}
 @media (max-width:860px){.story-grid{grid-template-columns:1fr}}
 
+.bridge{margin-top:48px;display:flex;flex-wrap:wrap;align-items:center;gap:18px 24px;font-size:22px;font-weight:600}
+.about{display:grid;grid-template-columns:1fr 1.3fr;gap:48px;align-items:start}
+.about .sub+.sub{margin-top:14px}
+@media (max-width:860px){.about{grid-template-columns:1fr;gap:10px}}
 /* steps */
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:48px;counter-reset:s;border-top:2px solid var(--ink)}
 .steps li{list-style:none;padding:22px 22px 0 0;position:relative}
@@ -186,8 +190,6 @@ h2{font-size:clamp(30px,3.6vw,44px);line-height:1.1;font-weight:700;letter-spaci
 .final .btn-go:hover{background:#FDECEE}
 .final .btn-ghost{border-color:#fff;color:#fff}
 .final .btn-ghost:hover{background:#fff;color:var(--khata)}
-.ea-note{margin-top:12px;font-size:15px;color:var(--ink-soft)}
-.final .ea-note{color:#fff;opacity:.9}
 footer{padding:32px 0;font-size:15px;color:var(--ink-soft)}
 footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 </style>
@@ -201,8 +203,6 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 .lang button[disabled]{color:#9AA2B1;cursor:not-allowed}
 .lang button[disabled] sup{font-size:10px;font-weight:500;margin-left:3px}
 .nav-right{display:flex;align-items:center;gap:14px}
-.nav-note{font-size:12px;line-height:1.25;color:var(--ink-soft);max-width:180px;text-align:right}
-@media (max-width:1100px){.nav-note{display:none}}
 @media (max-width:640px){.nav-right .btn{display:none}.lang button{padding:7px 9px}.lang button sup{display:none}}
 </style>
 <header class="top">
@@ -216,7 +216,6 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 </ul>
 <div class="nav-right">
 <div aria-label="Language" class="lang" role="group"><button aria-pressed="true" data-lang="hl" type="button">Hinglish</button><button aria-pressed="false" data-lang="en" type="button">English</button><button aria-pressed="false" data-lang="hi" disabled="" title="Coming next" type="button">हिंदी<sup>next</sup></button></div>
-<span class="nav-note" data-t="cta.note">Early access: abhi invite-only, hum aapse contact karenge</span>
 <a class="btn btn-go" data-t="cta.signupShort" href="https://hisaab-signup-58d538.netlify.app">Sign up</a>
 </div>
 </nav>
@@ -232,7 +231,6 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 <a class="btn btn-go" data-t="cta.signup" href="https://hisaab-signup-58d538.netlify.app">Apna business sign up kijiye</a>
 <a class="btn btn-ghost" data-t="cta.demo" href="#demo">Demo dekhiye</a>
 </div>
-<p class="ea-note" data-t="cta.note">Early access: abhi invite-only, hum aapse contact karenge</p>
 <p class="fine" data-t="hero.fine">Koi app download nahi. Hinglish, English aur Hindi, teeno mein chalta hai.</p>
 </div>
 <div class="phone-wrap">
@@ -260,28 +258,40 @@ Sahi hai to ✅ Save dabaiye, galat ho to ✏️ Badlo.</span><span class="t">6:
 </div>
 </div>
 </section>
-<section class="band" id="story">
-<div class="wrap">
-<p class="kicker" data-t="story.kicker">Shuruaat kahan se hui</p>
-<h2 data-t="story.h2">Lucknow ki ek printing shop ka hisaab teen jagah bikhra tha.</h2>
-<p class="sub" data-t="story.sub">Print Guru printed mug, bottle, keychain aur thermos bechta hai. Ghar ke do log seedha sale karte hain aur accountant walk-in customer sambhalti hain. Pehle har sale kisi ki yaad mein, register mein ya kisi WhatsApp chat mein rehti thi.</p>
-<div class="story-grid">
-<div aria-label="A register page showing the old way" class="ledger" data-t="story.ledger">
-<p>29/11   25 mug, Sharma ji, 5000 <span class="who">(papa ne bataya)</span></p>
-<p>        2000 mila, baaki ?? <span class="x">kab tak?</span></p>
-<p>        10 bottle, Gupta ji <span class="who">(Dhruv, WhatsApp pe)</span></p>
-<p>        courier 500 <span class="x">kisne diya?</span></p>
-<p>        <span class="x">Kitna stock bacha hai??</span></p>
-</div>
-<ul class="facts">
-<li><b data-t="story.f1b">Har direct sale do baar likhi jaati thi.</b><span data-t="story.f1">Sale accountant ke personal WhatsApp par bheji jaati thi, aur woh use dobara type karti thi. Roz 2 se 3 aisi entries.</span></li>
-<li><b data-t="story.f2b">"Kitna stock bacha hai?" hafte mein do baar poochha jaata tha.</b><span data-t="story.f2">Stock aur reorder ke faisle yaad ke bharose hote the.</span></li>
-<li><b data-t="story.f3b">Owner ko sirf ek total dikhta tha.</b><span data-t="story.f3">Kaunsa product sabse zyada bika, kis mahine mein, aur kis item se kitna kamaya, yeh koi nahi bata sakta tha.</span></li>
-<li><b data-t="story.f4b">Billing apps team ke hisaab se nahi bane.</b><span data-t="story.f4">Jin owners se humne baat ki, unhone bataya ki billing apps mein staff ko sab kuch dikhta hai, cost price bhi.</span></li>
-</ul>
-</div>
-</div>
+
+<section class="band" id="pain">
+  <div class="wrap">
+    <p class="kicker" data-t="pain.kicker">Kya aapke saath bhi aisa hota hai?</p>
+    <h2 data-t="pain.h2">Dukaan chal rahi hai, par hisaab saaf nahi.</h2>
+    <div class="story-grid">
+      <div class="ledger" data-t="pain.ledger" aria-label="A messy register page">
+        <p>29/11 &nbsp; 25 mug, Sharma ji, 5000</p>
+        <p>&nbsp; &nbsp; &nbsp; &nbsp; 2000 mila, baaki ?? <span class="x">kab tak?</span></p>
+        <p>&nbsp; &nbsp; &nbsp; &nbsp; 10 bottle, Gupta ji <span class="who">(WhatsApp pe)</span></p>
+        <p>&nbsp; &nbsp; &nbsp; &nbsp; courier 500 <span class="x">kisne diya?</span></p>
+        <p>&nbsp; &nbsp; &nbsp; &nbsp; <span class="x">Kitna stock bacha hai??</span></p>
+      </div>
+      <ul class="facts">
+        <li><b data-t="pain.p1b">Shaam ko hisaab poochho, to jawaab teen jagah se aata hai.</b><span data-t="pain.p1">Kuch register mein, kuch Excel mein, kuch staff ke WhatsApp mein.</span></li>
+        <li><b data-t="pain.p2b">Udhaar kiska kitna, yaad rakhna padta hai.</b><span data-t="pain.p2">Payment ki date nikal jaati hai, aur paisa atka rehta hai.</span></li>
+        <li><b data-t="pain.p3b">Stock kitna bacha, phone karke poochhna padta hai.</b><span data-t="pain.p3">Maal khatam hone ke baad pata chalta hai.</span></li>
+        <li><b data-t="pain.p4b">Mahine ke end mein asli munafa pata nahi.</b><span data-t="pain.p4">Total bikri dikhti hai, par kis item se kitna kamaya, yeh nahi.</span></li>
+      </ul>
+    </div>
+    <p class="bridge"><span data-t="pain.bridge">Hisaab Bot yeh sab ek WhatsApp chat mein le aata hai.</span> <a class="btn btn-go" href="#demo" data-t="pain.cta">Dekhiye kaise</a></p>
+  </div>
 </section>
+
+<section class="band" id="demo">
+<div class="wrap">
+<p class="kicker" data-t="demo.kicker">Chal kar dekhiye</p>
+<h2 data-t="demo.h2">Poore din ka hisaab, lagbhag dedh minute mein.</h2>
+<p class="sub" data-t="demo.sub">Voice note se sale, register ki photo, galti sudhaar, payment, stock bill, raat 9 baje ka hisaab aur dashboard.</p>
+<div class="video" id="videoSlot"><video src="hisaab-bot-demo.mp4" poster="demo-poster.jpg" controls playsinline preload="metadata"></video></div>
+  </div>
+</section>
+
+
 <section class="band" id="how">
 <div class="wrap">
 <p class="kicker" data-t="how.kicker">Kaise kaam karta hai</p>
@@ -340,14 +350,7 @@ Sahi hai to ✅ Save dabaiye.</div></div>
 </div>
 </div>
 </section>
-<section class="band" id="demo">
-<div class="wrap">
-<p class="kicker" data-t="demo.kicker">Chal kar dekhiye</p>
-<h2 data-t="demo.h2">Poore din ka hisaab, lagbhag ek minute mein.</h2>
-<p class="sub" data-t="demo.sub">Voice note se sale, register ki photo, galti sudhaar, payment, stock bill, raat 9 baje ka hisaab aur dashboard.</p>
-<div class="video" id="videoSlot"><video src="hisaab-bot-demo.mp4" poster="demo-poster.jpg" controls playsinline preload="metadata"></video></div>
-  </div>
-</section>
+
 <section class="band" id="trust">
 <div class="wrap">
 <p class="kicker" data-t="trust.kicker">Paise ke maamle mein bharosemand</p>
@@ -360,6 +363,19 @@ Sahi hai to ✅ Save dabaiye.</div></div>
 </ul>
 </div>
 </section>
+<section class="band" id="about">
+  <div class="wrap about">
+    <div>
+      <p class="kicker" data-t="about.kicker">Hamari kahani</p>
+      <h2 data-t="about.h2">Lucknow ki ek printing dukaan se shuru.</h2>
+    </div>
+    <div>
+      <p class="sub" data-t="about.p1">Print Guru printed mug, bottle, keychain aur thermos bechta hai. Wahan har direct sale do baar likhi jaati thi: pehle accountant ke WhatsApp par, phir woh use dobara type karti thi. Stock yaad ke bharose chalta tha, aur owner ko sirf ek total dikhta tha.</p>
+      <p class="sub" data-t="about.p2">Hisaab Bot wahin ki zaroorat se bana, aur sabse pehle wahin use ho raha hai.</p>
+    </div>
+  </div>
+</section>
+
 <section class="band" id="faq">
 <div class="wrap">
 <p class="kicker" data-t="faq.kicker">Sawaal</p>
@@ -377,12 +393,11 @@ Sahi hai to ✅ Save dabaiye.</div></div>
 <section class="final">
 <div class="wrap">
 <h2 data-t="final.h2">Register band. WhatsApp chalu.</h2>
-<p data-t="final.p">Early access mein sign up kijiye. Hum aapse contact karke setup mein madad karenge, phir WhatsApp par 'hi' bhejiye.</p>
+<p data-t="final.p">Sign up mein lagbhag do minute lagte hain. Phir WhatsApp par "hi" bhejiye, aur aapke business ke naam se swagat hoga.</p>
 <div class="ctas">
 <a class="btn btn-go" data-t="cta.signup" href="https://hisaab-signup-58d538.netlify.app">Apna business sign up kijiye</a>
 <a class="btn btn-ghost" data-t="cta.dash" href="https://printguru-dashboard-f5633d.netlify.app">Owner dashboard</a>
 </div>
-<p class="ea-note" data-t="cta.note">Early access: abhi invite-only, hum aapse contact karenge</p>
 </div>
 </section>
 </main>
@@ -398,7 +413,6 @@ var T = { en: {
 "nav.demo": "Demo",
 "nav.faq": "FAQ",
 "cta.signupShort": "Sign up",
-"cta.note": "Early access: invite-only for now, we'll contact you",
 "hero.h1": "Your shop's register, on WhatsApp.",
 "hero.scrawl": "Say it. Check it. Save it.",
 "hero.lede": "You and your staff send a voice note, a photo or a quick message. Hisaab Bot writes the entry, you tap Save, and your stock, credit (udhaar) and profit update on their own.",
@@ -412,18 +426,6 @@ var T = { en: {
 "chat.saved": "✅ Saved!\n12 White Mug, Sharma ji: ₹800 due\n📦 White Mug left: 588",
 "chat.input": "Message",
 "hero.tag": "<s>Send it to the accountant</s><br/>Tell the bot ✓",
-"story.kicker": "Where this started",
-"story.h2": "A printing shop in Lucknow kept its books in three places.",
-"story.sub": "Print Guru sells printed mugs, bottles, keychains and thermos flasks. Two family members sell directly and an accountant handles walk-in customers. Before Hisaab Bot, every sale lived in someone's head, in a register or in a WhatsApp chat.",
-"story.ledger": "\n<p>29/11   25 mugs, Sharma ji, 5000 <span class=\"who\">(Papa told me)</span></p>\n<p>        2000 paid, rest ?? <span class=\"x\">by when?</span></p>\n<p>        10 bottles, Gupta ji <span class=\"who\">(Dhruv, on WhatsApp)</span></p>\n<p>        courier 500 <span class=\"x\">who paid?</span></p>\n<p>        <span class=\"x\">How much stock is left??</span></p>\n",
-"story.f1b": "Every direct sale was written down twice.",
-"story.f1": "Sales were sent to the accountant's personal WhatsApp, and she typed them in again: 2 to 3 relayed entries every day.",
-"story.f2b": "\"How much stock is left?\" came up twice a week.",
-"story.f2": "Stock and reorder decisions were made from memory.",
-"story.f3b": "The owners only saw one total.",
-"story.f3": "Nobody could say which product sold best, in which month, or how much each item earned.",
-"story.f4b": "Billing apps didn't fit the team.",
-"story.f4": "Owners we spoke to said that in billing apps, staff could see everything, including cost prices.",
 "how.kicker": "How it works",
 "how.h2": "Four steps, all inside one WhatsApp chat.",
 "how.s1h": "Send",
@@ -467,7 +469,7 @@ var T = { en: {
 "priv.s2": "Sees stock, the dues list and the shop's total sales",
 "priv.s3": "Never sees cost, profit, expense totals, sales by person, customer ledgers or the dashboard",
 "demo.kicker": "See it work",
-"demo.h2": "A full day of accounts in about a minute.",
+"demo.h2": "A full day of accounts in about a minute and a half.",
 "demo.sub": "A voice note sale, a register photo, a correction, a payment, a stock bill, the 9 PM summary and the dashboard.",
 "demo.soon": "Demo video coming soon",
 "trust.kicker": "Built to be trusted with money",
@@ -494,10 +496,27 @@ var T = { en: {
 "faq.q6": "Who can see the dashboard?",
 "faq.a6": "Only owners. Send \"dashboard\" to the bot and you get a one-time login link that works for 15 minutes.",
 "final.h2": "Close the register. Open WhatsApp.",
-"final.p": "Sign up for early access. We'll contact you to help with setup, then just send 'hi' on WhatsApp.",
+"final.p": "Sign-up takes about two minutes. Then send \"hi\" on WhatsApp and the bot greets you by your business name.",
 "cta.dash": "Owner dashboard",
 "foot.l": "Hisaab Bot, made in Lucknow. First used at Print Guru.",
-"foot.r": "Built by Samagra Gupta"
+"foot.r": "Built by Samagra Gupta",
+"pain.kicker": "Does this sound familiar?",
+"pain.h2": "Your shop is running, but your accounts aren't clear.",
+"pain.ledger": "\n        <p>29/11 &nbsp; 25 mugs, Sharma ji, 5000</p>\n        <p>&nbsp; &nbsp; &nbsp; &nbsp; 2000 paid, rest ?? <span class=\"x\">by when?</span></p>\n        <p>&nbsp; &nbsp; &nbsp; &nbsp; 10 bottles, Gupta ji <span class=\"who\">(on WhatsApp)</span></p>\n        <p>&nbsp; &nbsp; &nbsp; &nbsp; courier 500 <span class=\"x\">who paid?</span></p>\n        <p>&nbsp; &nbsp; &nbsp; &nbsp; <span class=\"x\">How much stock is left??</span></p>\n      ",
+"pain.p1b": "Ask for the day's numbers and the answer comes from three places.",
+"pain.p1": "Some in the register, some in Excel, some in your staff's WhatsApp.",
+"pain.p2b": "You have to remember who owes you what.",
+"pain.p2": "Due dates slip by, and your money stays stuck.",
+"pain.p3b": "To know how much stock is left, someone has to make a call.",
+"pain.p3": "You find out an item is finished only after it's gone.",
+"pain.p4b": "At month end, you don't know your real profit.",
+"pain.p4": "You see total sales, but not how much each item earned.",
+"pain.bridge": "Hisaab Bot brings all of this into one WhatsApp chat.",
+"pain.cta": "See how",
+"about.kicker": "Our story",
+"about.h2": "It started in a printing shop in Lucknow.",
+"about.p1": "Print Guru sells printed mugs, bottles, keychains and thermos flasks. Every direct sale there was written down twice: first on the accountant's WhatsApp, then typed in again by her. Stock ran on memory, and the owner only ever saw one total.",
+"about.p2": "Hisaab Bot was built for that shop's needs, and it's being used there first."
 }, hi: {} };
 (function(){
   var nodes=[].slice.call(document.querySelectorAll('[data-t]'));
