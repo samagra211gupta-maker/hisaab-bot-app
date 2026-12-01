@@ -412,3 +412,6 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - **Website:** ▶ Live demo in nav (also on mobile), hero and final section; dashboard demo link; "WhatsApp access: message me your number…" note. Pushed to the public website repo.
 - **Git history:** bundle `backups/git-history-before-rewrite-2026-12-01.bundle` (has the old history, local only). All branches rewritten: father's and Dhruv's numbers → 9000000101 / 9000000102 (any formatting). Rescan: no real numbers, keys, tokens, JWTs, .env files.
 - Tests: `tests/demo_test.ts` (dashboard demo isolation, try-bot same logic + no WhatsApp + limits), SQL test for reset_demo_shop.
+- **Public repo:** https://github.com/samagra211gupta-maker/hisaab-bot-app (public, 19 branches, default main; remote name `github`). Rescanned after push: no real numbers.
+- **⚠️ Gemini prepaid credits depleted (402) ~09:25 IST during the final full suite:** 126/466 (rest = credits message). whatsapp-webhook NOT redeployed (unchanged live). Re-run the full suite after the top-up, then deploy whatsapp-webhook (only to keep code in sync; not needed for the demos).
+- Links + reviewer notes: SUBMISSION_LINKS.md.
