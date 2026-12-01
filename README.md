@@ -94,7 +94,7 @@ Point the Meta webhook at `https://<project>.supabase.co/functions/v1/whatsapp-w
 ## Test results (1 Dec 2026)
 
 - Quick tests: **80/80** + database functions **18/18**.
-- Full conversation suite (real Gemini, voice notes, bill photos, Hindi/English/Hinglish): **FULL_RESULT**.
+- Full conversation suite (real Gemini, voice notes, bill photos, Hindi/English/Hinglish): **344/344 checks at the last full run before the demo work** (1 Dec, after the order-payment fix). The 1 Dec run after the demo work stopped early because the Gemini prepaid credits ran out (the bot correctly replied "AI credits finished, nothing saved"); it will be re-run after the top-up.
 
 ## Privacy
 
