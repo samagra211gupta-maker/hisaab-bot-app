@@ -13,6 +13,14 @@
 import { Chat, geminiCallsByModel, report, requireKey, setFakeGemini } from "./harness.ts";
 import { T } from "./fake_db.ts";
 
+// "tees tarikh" = the next 30th: 30 Nov in November, 30 Dec from 1 Dec (tests failed on 1 Dec with a fixed "30 Nov")
+const D30 = (() => {
+  const [y, m, d] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).split("-").map(Number);
+  let mm = d > 30 ? m + 1 : m;
+  if (((mm - 1) % 12) + 1 === 2) mm++; // February has no 30th
+  return new Date(Date.UTC(y, mm - 1, 15)).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+})();
+
 requireKey();
 const started = Date.now();
 const only = Deno.args.find((a) => !a.startsWith("--"))?.toLowerCase();
@@ -97,7 +105,7 @@ const scenarios: Scenario[] = [
   ["VOICE PRD example (Hindi)", async (c) => {
     await c.voiceNote("prd.ogg");
     c.expect("🎤 PRD sentence", "25 White Mug, Sharma ji, ₹2,000 mila, ₹3,000 baaki (30 Nov)",
-      all(has(/25 White Mug/), has(/Sharma|शर्मा/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(/30 Nov/)));
+      all(has(/25 White Mug/), has(/Sharma|शर्मा/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(new RegExp(String.raw`30 ${D30}`))));
   }],
   ["VOICE 'dhai sau'", async (c) => {
     await c.voiceNote("dhai_sau.ogg");
@@ -161,7 +169,7 @@ const scenarios: Scenario[] = [
     await c.photo("register_3sales.jpg");
     c.expect("📷 handwritten register (3 lines, dates 28/11)", "'Maine padha' + all 3 sales, right amounts, no '28 kya hai'",
       all(has(/📷 Maine padha/), has(/3 sales/), has(/10 Bottle @ ₹200, Sharma ?ji/i), has(/5 Keychain @ ₹50/), has(/25 White Mug @ ₹200, Verma ?ji/i),
-        has(/₹2,000 mila, ₹3,000 baaki \(30 Nov\)/), not(/kya hai/)));
+        has(new RegExp(String.raw`₹2,000 mila, ₹3,000 baaki \(30 ${D30}\)`)), not(/kya hai/)));
   }],
   ["PHOTO register from yesterday", async (c) => {
     // The page says 27/11. Expected: the most recent 27 Nov on or before today, shown on the sale.
@@ -218,14 +226,14 @@ const scenarios: Scenario[] = [
       { words: "tees hazaar", value: 30000 }, { words: "tees", value: 30 }, { words: "do hazaar", value: 2000 }, { words: "tees", value: 30 },
     ]);
     c.expect("🎤 note 2 ('tees hazaar galti se...')", "correction answers the question: 25 White Mug, ₹2,000 mila, ₹3,000 baaki (30 Nov), no 30000 question",
-      all(has(/25 White Mug/), has(/₹2,000 mila/), has(/₹3,000 baaki \(30 Nov\)/), not(/30000/), has(/Save/)));
+      all(has(/25 White Mug/), has(/₹2,000 mila/), has(new RegExp(String.raw`₹3,000 baaki \(30 ${D30}\)`)), not(/30000/), has(/Save/)));
   }],
   ["FOUNDER 'pachbees' with no digits from Gemini", async (c) => {
     await c.voiceSaid("Sharma ji ko pachbees white mug paanch hazaar mein do hazaar mile baaki tees tarikh tak", []);
     c.expect("🎤 'pachbees', Gemini gave no number list", "asks 'Kitne White Mug beche?', never shows '? White Mug'",
       all(has(/Kitne White Mug/), not(/\? White Mug/)));
     await c.say("25");
-    c.expect("'25'", "25 White Mug, ₹3,000 baaki (30 Nov)", all(has(/25 White Mug/), has(/₹3,000 baaki \(30 Nov\)/)));
+    c.expect("'25'", "25 White Mug, ₹3,000 baaki (30 Nov)", all(has(/25 White Mug/), has(new RegExp(String.raw`₹3,000 baaki \(30 ${D30}\)`))));
   }],
   ["FOUNDER real audio: note 1 then correction note 2", async (c) => {
     await c.voiceNote("founder_note1.ogg");
@@ -235,7 +243,7 @@ const scenarios: Scenario[] = [
       all(has(/25 White Mug/), not(/\? White Mug/), has(/30000 bhi bola tha/)));
     await c.voiceNote("founder_note2.ogg");
     c.expect("🎤 note 2 (real audio)", "₹2,000 mila, ₹3,000 baaki (30 Nov), no 30000 question",
-      all(has(/25 White Mug/), has(/₹2,000 mila/), has(/₹3,000 baaki \(30 Nov\)/), not(/30000 (bhi )?(bola|likha)/)));
+      all(has(/25 White Mug/), has(/₹2,000 mila/), has(new RegExp(String.raw`₹3,000 baaki \(30 ${D30}\)`)), not(/30000 (bhi )?(bola|likha)/)));
   }],
   ["SELF-CORRECTION inside one typed message", async (c) => {
     await c.say("10 bottle do hazaar, nahi nahi dhai hazaar, poora paid");
@@ -690,7 +698,7 @@ const scenarios: Scenario[] = [
   ["UNDERSTAND founder's long Gupta ji sentence", async (c) => {
     await c.say("गुप्ता जी को 10 बॉटल बेची मैंने 200 रुपये के हिसाब से और 2,000 रुपये बिल में उन्होंने सिर्फ 1,000 रुपये मुझे अभी दिए हैं. 1,000 रुपये बाकी 30 तारीख को देंगे");
     c.expect("the long Hindi sentence", "10 Bottle @ ₹200, Gupta ji, ₹1,000 mila, ₹1,000 baaki (30 Nov)",
-      all(has(/10 Bottle @ ₹200/), has(/गुप्ता|Gupta/), has(/₹1,000 mila/), has(/₹1,000 baaki \(30 Nov\)/)));
+      all(has(/10 Bottle @ ₹200/), has(/गुप्ता|Gupta/), has(/₹1,000 mila/), has(new RegExp(String.raw`₹1,000 baaki \(30 ${D30}\)`))));
   }],
   ["UNDERSTAND stock question; payment understood", async (c) => {
     await c.say("stock: bottle 200");
@@ -1156,7 +1164,7 @@ const scenarios: Scenario[] = [
     c.setUser({ language: "english" });
     await c.say("25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh");
     c.expect("PRD example (Hinglish input)", "English reply: ₹2,000 received, ₹3,000 due (30 Nov)",
-      all(has(/25 White Mug/), has(/₹2,000 received/), has(/₹3,000 due \(30 Nov\)/), has(/✅ Save/)));
+      all(has(/25 White Mug/), has(/₹2,000 received/), has(new RegExp(String.raw`₹3,000 due \(30 ${D30}\)`)), has(/✅ Save/)));
   }],
 
   ["LANG 'language' re-shows the waiting entry", async (c) => {
@@ -1387,7 +1395,7 @@ const scenarios: Scenario[] = [
   ["Part payment + customer + due date (PRD)", async (c) => {
     await c.say("25 white mug Sharma ji ko 5000, 2000 mila, baaki 30 tarikh");
     c.expect("PRD example", "25 White Mug, Sharma ji, ₹3,000 baaki (30 Nov)",
-      all(has(/25 White Mug/), has(/Sharma/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(/30 Nov/)));
+      all(has(/25 White Mug/), has(/Sharma/i), has(/₹2,000 mila/), has(/₹3,000 baaki/), has(new RegExp(String.raw`30 ${D30}`))));
   }],
 
   // ---------------- First real day (30 Nov): the exact messages ----------------
