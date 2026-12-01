@@ -30,7 +30,8 @@ export function forBusiness(businessId: number) {
     from(table: string) {
       const q = supabase.from(table);
       return {
-        select: (cols: string = "*") => q.select(cols as "*").eq("business_id", businessId),
+        // deno-lint-ignore no-explicit-any
+        select: (cols: string = "*", opts?: any) => q.select(cols as "*", opts).eq("business_id", businessId),
         // business_id can never be changed by an update
         update: (v: Row) => q.update(stamp(v)).eq("business_id", businessId),
         delete: () => q.delete().eq("business_id", businessId),
@@ -132,4 +133,62 @@ export async function allBusinessesOverview(days = 14) {
     supabase.from("ai_usage").select("business_id, day, model, calls, input_tokens, output_tokens").gte("day", sinceDay),
   ]);
   return { biz: biz ?? [], users: users ?? [], entries: entries ?? [], msgs: msgs ?? [], lastMsgs: lastMsgs ?? [], ai: ai ?? [], days };
+}
+
+// ---------------------------------------------------------------------
+// Demo Shop (businesses.is_demo, fictional data, reset every night): the dashboard's "Try demo"
+// and the web "Try the bot" chat. These only ever find the ONE business marked is_demo, never
+// Print Guru or any real business.
+// ---------------------------------------------------------------------
+const USER_COLS = "id, business_id, name, role, language, language_chosen, held_message, default_channel, pack_ask, welcome_pending, is_founder";
+export async function demoBusiness(): Promise<Business | null> {
+  const { data } = await supabase.from("businesses").select("id, name, short_description, whatsapp_phone_number_id, active")
+    .eq("is_demo", true).eq("name", "Demo Shop").maybeSingle();
+  return data && data.id !== 1 ? (data as Business) : null;
+}
+// A read-only dashboard session for the Demo Shop's owner (1 day)
+export async function demoDashboardSession(sessionHash: string): Promise<{ name: string; business: string } | null> {
+  const b = await demoBusiness();
+  if (!b) return null;
+  const db = forBusiness(b.id);
+  const { data: u } = await db.from("users").select("id, name").eq("phone", "demo:owner").eq("role", "owner").maybeSingle();
+  if (!u) return null;
+  const { error } = await db.from("dashboard_sessions").insert({ user_id: u.id, session_hash: sessionHash, expires_at: new Date(Date.now() + 86400000).toISOString() });
+  return error ? null : { name: u.name, business: b.name };
+}
+// The web chat visitor (one per browser): an owner of the Demo Shop with a fake "phone" web:<hash>.
+// created = false if they already existed. Returns null when the day's new-visitor cap is reached.
+export async function demoVisitor(b: Business, phone: string, lang: string, maxNewPerDay: number) {
+  const db = forBusiness(b.id);
+  const { data: found } = await db.from("users").select(USER_COLS).eq("phone", phone).maybeSingle();
+  if (found) {
+    if (found.language !== lang) await db.from("users").update({ language: lang }).eq("id", found.id);
+    return { user: { ...found, language: lang }, created: false };
+  }
+  const { count } = await db.from("users").select("id", { count: "exact", head: true }).like("phone", "web:%");
+  if ((count ?? 0) >= maxNewPerDay) return null;
+  const { data: made, error } = await db.from("users")
+    .insert({ name: "Visitor", phone, role: "owner", default_channel: "owner_direct", language: lang, language_chosen: true })
+    .select(USER_COLS).single();
+  if (error || !made) {
+    const { data: again } = await db.from("users").select(USER_COLS).eq("phone", phone).maybeSingle(); // two tabs at once
+    return again ? { user: again, created: false } : null;
+  }
+  return { user: made, created: true };
+}
+// Today's numbers for the web chat's limits
+export async function demoUsageToday(businessId: number, userId: number, day: string) {
+  const db = forBusiness(businessId);
+  const since = new Date(Date.parse(`${day}T00:00:00+05:30`)).toISOString();
+  const [{ count: mine }, { count: all }, { data: ai }] = await Promise.all([
+    db.from("messages_log").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("direction", "in").gte("created_at", since),
+    db.from("messages_log").select("id", { count: "exact", head: true }).eq("direction", "in").gte("created_at", since),
+    db.from("ai_usage").select("calls").eq("day", day),
+  ]);
+  return { mine: mine ?? 0, all: all ?? 0, aiCalls: ((ai ?? []) as { calls: number }[]).reduce((a, r) => a + r.calls, 0) };
+}
+// One more web chat message from this (hashed) network today; returns today's count
+export async function demoHit(ipHash: string): Promise<number> {
+  const { data } = await supabase.rpc("demo_hit", { p_ip_hash: ipHash });
+  return Number(data ?? 0);
 }

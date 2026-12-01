@@ -40,6 +40,11 @@
   .muted { color:var(--muted); } .good { color:var(--good); } .bad { color:var(--bad); }
   #login { max-width:420px; margin:12vh auto; text-align:center; } #login .panel { padding:28px; }
   .hidden { display:none !important; }
+  .demoBox { border-top:1px solid var(--line); margin-top:18px; padding-top:18px; }
+  .btn { background:var(--brand); color:#fff; border:0; border-radius:10px; padding:11px 22px; font-size:15px; font-weight:600; cursor:pointer; }
+  #demoForm input { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; width:110px; }
+  .demoBar { background:#fff8c5; border-bottom:1px solid #eedd8a; text-align:center; font-size:13px; padding:7px 10px; }
+  .demoBar a { color:var(--brand); margin-left:6px; }
   footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; }
   .alert { border-color:#f3c7c7; background:#fffafa; } .alert h2 { color: var(--bad); }
   .note { color:var(--muted); font-size:12.5px; margin:-4px 0 8px; }
@@ -55,9 +60,20 @@
 <div id="login" class="hidden"><div class="panel">
   <h2 style="font-size:20px">🔒 Owner dashboard</h2>
   <p class="muted" id="loginMsg">Send <b>dashboard</b> to the business WhatsApp bot. It replies with a login link (valid 15 minutes, one use). Open it on this device.</p>
+  <div class="demoBox">
+    <button class="btn" id="tryDemo">▶ Try demo</button>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 14px">Opens <b>Demo Shop</b>: a fictional shop, read-only, no WhatsApp needed.</p>
+    <form id="demoForm" autocomplete="off">
+      <div class="muted" style="font-size:12px;margin-bottom:6px">or sign in with the demo login (username <b>demo</b>, password <b>demo123</b>)</div>
+      <input id="du" placeholder="username" aria-label="Demo username"> <input id="dp" type="password" placeholder="password" aria-label="Demo password">
+      <button class="chip" type="submit">Sign in</button>
+      <div class="bad" id="demoErr" style="font-size:12.5px;margin-top:6px"></div>
+    </form>
+  </div>
 </div></div>
 
 <div id="app" class="hidden">
+<div class="demoBar hidden" id="demoBar">🧪 <b>Demo Shop</b>: fictional data, read-only, refreshed every night. <a href="#" id="demoExit">Exit demo</a></div>
 <header>
   <h1 id="biz">Dashboard<small id="sub">Read-only · owners only</small></h1>
   <div class="filters">
@@ -129,11 +145,24 @@ async function login() {
   if (m) {
     history.replaceState(null, "", location.pathname); // the token is used once; never keep it in the address
     const r = await fetch(API + "/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: m[1] }) });
-    if (r.ok) localStorage.setItem("dash_session", (await r.json()).session);
+    if (r.ok) { localStorage.setItem("dash_session", (await r.json()).session); localStorage.removeItem("dash_demo"); }
     else $("loginMsg").innerHTML = "This login link has expired or was already used. Send <b>dashboard</b> to the bot again.";
   }
+  if (/demo/.test(location.hash)) { history.replaceState(null, "", location.pathname); await demoLogin(); }
   return localStorage.getItem("dash_session");
 }
+// Demo Shop (fictional, read-only): the button, or username demo / password demo123
+async function demoLogin(username, password) {
+  const body = username == null ? {} : { username, password };
+  const r = await fetch(API + "/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) { $("demoErr").textContent = r.status === 401 ? "Wrong demo username or password." : "Demo is not available right now."; return false; }
+  localStorage.setItem("dash_session", (await r.json()).session);
+  localStorage.setItem("dash_demo", "1");
+  return true;
+}
+$("tryDemo").onclick = async () => { if (await demoLogin()) load(); };
+$("demoForm").onsubmit = async (e) => { e.preventDefault(); if (await demoLogin($("du").value, $("dp").value)) load(); };
+$("demoExit").onclick = (e) => { e.preventDefault(); localStorage.removeItem("dash_session"); localStorage.removeItem("dash_demo"); show(false); };
 
 async function load() {
   const s = localStorage.getItem("dash_session");
@@ -144,6 +173,7 @@ async function load() {
   if (r.status === 401) { localStorage.removeItem("dash_session"); return show(false); }
   const d = await r.json();
   show(true);
+  $("demoBar").classList.toggle("hidden", !localStorage.getItem("dash_demo"));
   $("biz").childNodes[0].nodeValue = d.business || "Dashboard";
   $("sub").textContent = `${d.owner} · ${from === to ? dFmt(from) : dFmt(from) + " – " + dFmt(to)} · read-only`;
   const c = d.cards;
@@ -207,7 +237,7 @@ function show(app) { $("app").classList.toggle("hidden", !app); $("login").class
 
 document.querySelectorAll(".chip[data-p]").forEach((b) => b.onclick = () => { range = { p: b.dataset.p }; load(); });
 $("apply").onclick = () => { if ($("from").value && $("to").value) { range = { p: "custom", from: $("from").value, to: $("to").value }; load(); } };
-$("logout").onclick = () => { localStorage.removeItem("dash_session"); show(false); };
+$("logout").onclick = () => { localStorage.removeItem("dash_session"); localStorage.removeItem("dash_demo"); show(false); };
 (async () => { (await login()) ? load() : show(false); })();
 </script>
 </body>

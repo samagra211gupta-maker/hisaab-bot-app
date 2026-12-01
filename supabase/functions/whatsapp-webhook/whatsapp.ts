@@ -7,7 +7,26 @@
 // never left without a reply.
 // =====================================================================
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { forBusiness } from "./tenant.ts";
+
+// ---------- The web "Try the bot" chat (Demo Shop only, supabase/functions/try-bot) ----------
+// While a web chat message is handled, replies are COLLECTED here instead of being sent to WhatsApp:
+// the same bot logic runs, but nothing ever goes to Meta. Outside a web chat this is empty and
+// sending works exactly as before.
+export type WebReply = { kind: "text" | "buttons" | "list"; body: string; buttons?: { id: string; title: string }[]; button?: string };
+export const webChat = new AsyncLocalStorage<WebReply[]>();
+// deno-lint-ignore no-explicit-any
+function toWebReply(payload: Record<string, any>): WebReply {
+  if (payload.type === "text") return { kind: "text", body: String(payload.text?.body ?? "") };
+  const it = payload.interactive ?? {};
+  if (it.type === "button") {
+    // deno-lint-ignore no-explicit-any
+    return { kind: "buttons", body: String(it.body?.text ?? ""), buttons: (it.action?.buttons ?? []).map((b: any) => ({ id: b.reply.id, title: b.reply.title })) };
+  }
+  // deno-lint-ignore no-explicit-any
+  return { kind: "list", body: String(it.body?.text ?? ""), button: it.action?.button, buttons: (it.action?.sections?.[0]?.rows ?? []).map((r: any) => ({ id: r.id, title: r.title })) };
+}
 
 // Who a message is sent to (for the log): the user and their business. null = not a registered user.
 export type Recipient = { id: number; business_id: number } | null;
@@ -33,6 +52,16 @@ const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "
 // Low-level send: returns true if WhatsApp accepted the message
 // deno-lint-ignore no-explicit-any
 async function send(to: string, payload: Record<string, any>, logBody: string, who: Recipient, log: boolean, logType: string): Promise<boolean> {
+  const outbox = webChat.getStore();
+  if (outbox) { // web chat: collect the reply, never call WhatsApp
+    outbox.push(toWebReply(payload));
+    if (log && who) {
+      await forBusiness(who.business_id).from("messages_log").insert({
+        user_id: who.id, from_phone: to, direction: "out", wa_message_id: `web-out-${crypto.randomUUID()}`, type: logType, body: logBody,
+      });
+    }
+    return true;
+  }
   const res = await fetch(`${GRAPH_API}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
@@ -104,6 +133,7 @@ export async function sendList(to: string, body: Localized, buttonLabel: Localiz
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB is far more than any voice note
 // maxBytes: a bigger limit for PDFs; a file over it gives { tooBig: true } (only when maxBytes is given)
 export async function downloadMedia(mediaId: string, maxBytes?: number): Promise<{ bytes: Uint8Array; mime: string; tooBig?: boolean } | null> {
+  if (webChat.getStore()) return null; // the web chat sends text and taps only
   const auth = { Authorization: `Bearer ${WHATSAPP_TOKEN}` };
   const metaRes = await fetch(`${GRAPH_API}/${mediaId}`, { headers: auth });
   const meta = await metaRes.json().catch(() => ({}));

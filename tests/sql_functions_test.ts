@@ -12,7 +12,7 @@ async function freshDb(seedBeforeStage4 = false) {
   await db.exec(`create role service_role; create role authenticated; create role anon;
     create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;`);
   for (const f of [...Deno.readDirSync(`${root}supabase/migrations`)].map((x) => x.name).sort()) {
-    if (f.includes("_owner_schedule")) continue; // pg_cron jobs only (not available in the test database)
+    if (f.includes("_schedule")) continue; // pg_cron jobs only (not available in the test database)
     // Live data as it is today (before Stage 4): an item with stock and cost on the item itself
     if (seedBeforeStage4 && f.startsWith("20261129000004")) await db.exec(`update items set stock_qty = 37, cost_price = 80 where name = 'Bottle'`);
     await db.exec(Deno.readTextFileSync(`${root}supabase/migrations/${f}`));
@@ -298,4 +298,34 @@ Deno.test("log_ai_usage: adds up calls and tokens per business per day per model
   await db.query(`select log_ai_usage(2, 'm', 7, 1)`);
   eq(await one(db, `select calls, input_tokens::int i, output_tokens::int o from ai_usage where business_id = 1`), { calls: 2, i: 150, o: 25 }, "business 1");
   eq(await one(db, `select calls from ai_usage where business_id = 2`), { calls: 1 }, "business 2 separate");
+});
+
+Deno.test("reset_demo_shop: a separate inactive Demo Shop with fictional data; Print Guru untouched; reset again = same", async () => {
+  const db = await freshDb();
+  const before = JSON.stringify((await db.query(`select (select count(*) from users where business_id = 1) u, (select count(*) from items where business_id = 1) i, (select coalesce(sum(stock_qty),0) from variants where business_id = 1) s`)).rows);
+  const r1 = (await one(db, `select reset_demo_shop() r`)).r;
+  const b = r1.business_id;
+  if (b === 1) throw new Error("demo must not be business 1");
+  eq(await one(db, `select name, active, is_demo from businesses where id = $1`, [b]), { name: "Demo Shop", active: false, is_demo: true }, "demo business");
+  const c = await one(db, `select (select count(*)::int from sales where business_id = $1) sales,
+    (select count(distinct customer_name)::int from receivables where business_id = $1 and status in ('pending','partial')) owing,
+    (select count(*)::int from receivables where business_id = $1 and status in ('pending','partial') and due_date < ist_today()) overdue,
+    (select count(*)::int from payments where business_id = $1) payments,
+    (select count(distinct category)::int from expenses where business_id = $1) cats,
+    (select count(*)::int from purchases where business_id = $1) bills,
+    (select count(distinct lead_source)::int from sales where business_id = $1) sources,
+    (select count(*)::int from variants where business_id = $1 and stock_qty < 0) negative,
+    (select count(*)::int from variants where business_id = $1 and stock_qty < 20) low,
+    (select count(*)::int from users where business_id = $1 and phone !~ '^(demo|web):') realphones`, [b]);
+  if (c.sales < 55 || c.sales > 65) throw new Error(`sales ${c.sales}`);
+  if (c.owing < 3 || c.overdue < 1 || c.payments < 1 || c.cats < 4 || c.bills < 2 || c.sources < 5) throw new Error(JSON.stringify(c));
+  eq([c.negative, c.realphones], [0, 0], "no negative stock, no real phones");
+  if (c.low < 1 || c.low > 2) throw new Error(`low stock items: ${c.low} ${JSON.stringify(r1.stock)}`);
+  // A visitor's entry is wiped by the next reset, and the business id stays the same
+  await db.query(`insert into users(business_id, name, phone, role, language_chosen) values ($1, 'Visitor', 'web:abc', 'owner', true)`, [b]);
+  const r2 = (await one(db, `select reset_demo_shop() r`)).r;
+  eq(r2.business_id, b, "same demo business");
+  eq(r2.stock, r1.stock, "same stock after reset");
+  eq((await one(db, `select count(*)::int n from users where phone = 'web:abc'`)).n, 0, "visitor removed");
+  eq(JSON.stringify((await db.query(`select (select count(*) from users where business_id = 1) u, (select count(*) from items where business_id = 1) i, (select coalesce(sum(stock_qty),0) from variants where business_id = 1) s`)).rows), before, "Print Guru untouched");
 });

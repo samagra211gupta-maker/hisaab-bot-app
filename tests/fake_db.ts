@@ -60,10 +60,11 @@ export function resetDb() {
 resetDb();
 
 function builder(table: string) {
-  let op = "select", vals: any = null, single = false, maybe = false, ascending = true, lim = Infinity;
+  let op = "select", vals: any = null, single = false, maybe = false, ascending = true, lim = Infinity, counting = false;
   const filters: [string, string, any][] = [];
   const b: any = {
-    select: () => b,
+    select: (_cols?: string, opts?: { count?: string }) => { if (opts?.count) counting = true; return b; },
+    like: (k: string, v: string) => { filters.push(["like", k, v]); return b; },
     order: (_col: string, opts?: { ascending?: boolean }) => { ascending = opts?.ascending ?? true; return b; },
     insert: (v: any) => { op = "insert"; vals = v; return b; },
     update: (v: any) => { op = "update"; vals = v; return b; },
@@ -82,7 +83,8 @@ function builder(table: string) {
       const rows = (T[table] ??= []);
       const match = (r: any) => filters.every(([f, k, v]) =>
         f === "eq" ? (v === null ? r[k] == null : r[k] === v) : f === "lt" ? String(r[k] ?? "") < String(v)
-          : f === "gte" ? String(r[k] ?? "") >= String(v) : f === "lte" ? String(r[k] ?? "") <= String(v) : v.includes(r[k]));
+          : f === "gte" ? String(r[k] ?? "") >= String(v) : f === "lte" ? String(r[k] ?? "") <= String(v)
+          : f === "like" ? new RegExp("^" + String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$").test(String(r[k] ?? "")) : v.includes(r[k]));
       let out: any[];
       if (op === "insert") {
         // Column defaults, like the real database
@@ -104,6 +106,7 @@ function builder(table: string) {
       } else {
         out = rows.filter(match).sort((a, b) => (ascending ? a.id - b.id : b.id - a.id)).slice(0, lim);
       }
+      if (counting) return { data: null, count: out.length, error: null };
       const data = single || maybe ? (out[0] ? structuredClone(out[0]) : null) : structuredClone(out);
       return { data, error: null };
     }).then(res, rej),
@@ -279,6 +282,10 @@ const RPC: Record<string, (a: any) => any> = {
     });
     return { items: out };
   },
+};
+RPC.demo_hit = (a: any) => {
+  const row = (T.demo_hits ??= []).find((r: any) => r.ip_hash === a.p_ip_hash) ?? (T.demo_hits.push({ ip_hash: a.p_ip_hash, hits: 0 }), T.demo_hits.at(-1));
+  return ++row.hits;
 };
 async function rpc(fn: string, args: any) {
   await Promise.resolve();

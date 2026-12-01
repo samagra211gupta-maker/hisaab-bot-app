@@ -2,13 +2,15 @@
 // dashboard-api: the data behind the owner's web dashboard (read-only JSON).
 //
 //   POST /dashboard-api/login  {token}   one-time token from the bot's link -> a session (7 days)
+//   POST /dashboard-api/demo   {} or {username: "demo", password: "demo123"}  -> a READ-ONLY session
+//        for the fictional Demo Shop (is_demo) only, 1 day. Never Print Guru or any real business.
 //   GET  /dashboard-api/data?from=YYYY-MM-DD&to=YYYY-MM-DD   (Authorization: Bearer <session>)
 //
 // Only OWNERS: every request checks the session AND that the user is still an active owner.
 // Only that business's data: every query goes through forBusiness (tenant.ts).
 // Nothing here can change data.
 // =====================================================================
-import { businessName, findDashboardSession, forBusiness, isFounder, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
+import { businessName, demoDashboardSession, findDashboardSession, forBusiness, isFounder, useDashboardToken } from "../whatsapp-webhook/tenant.ts";
 import { computeReport } from "../whatsapp-webhook/report.ts";
 import { customerLedger } from "../whatsapp-webhook/ledger.ts";
 import { adminData } from "../whatsapp-webhook/founder.ts";
@@ -26,6 +28,8 @@ export async function sha256(s: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// Public demo login (shown on the login page and in the README): opens only the fictional Demo Shop
+export const DEMO_USER = "demo", DEMO_PASSWORD = "demo123";
 
 export async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -39,6 +43,18 @@ export async function handle(req: Request): Promise<Response> {
     const ok = await useDashboardToken(await sha256(token), await sha256(session));
     if (!ok) return json({ error: "link_expired" }, 401);
     return json({ session, name: ok.name, business: ok.business });
+  }
+
+  // "Try demo" / demo username + password: the Demo Shop only (the page holds no other data)
+  if (req.method === "POST" && path === "demo") {
+    const b = await req.json().catch(() => ({}));
+    if ((b.username != null || b.password != null) && !(String(b.username).trim().toLowerCase() === DEMO_USER && String(b.password) === DEMO_PASSWORD)) {
+      return json({ error: "wrong_password" }, 401);
+    }
+    const session = crypto.randomUUID() + crypto.randomUUID();
+    const ok = await demoDashboardSession(await sha256(session));
+    if (!ok) return json({ error: "demo_closed" }, 503);
+    return json({ session, name: ok.name, business: ok.business, demo: true });
   }
 
   // Founder only: every business (the admin page)
