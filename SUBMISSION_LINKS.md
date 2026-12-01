@@ -22,7 +22,8 @@ Try Hisaab Bot: no WhatsApp needed
                        (login if asked: demo / demo123)
 💻 Code:               github.com/samagra211gupta-maker/hisaab-bot-app
 Demo Shop = a fictional shop, refreshed every night.
-WhatsApp access: message me your number to get added (test number until Meta verification).
+This is a demo. The real product is ready to go live: to set it up on your WhatsApp,
+contact 📞 9565966650 (WhatsApp: wa.me/919565966650).
 ```
 
 ## 3. Reviewer instructions (2 minutes)
