@@ -32,7 +32,16 @@ export interface Variant {
   sold_count?: number; // how often it was sold (most-sold first in the "Kaunsi?" question)
 }
 // The business the message is for (its name and what it sells go into the AI instructions)
-export interface BizInfo { name: string; description: string | null; demo?: boolean }
+export interface BizInfo { name: string; description: string | null; demo?: boolean; gst_registered?: boolean | null }
+
+// What the photo reader saw on a bill (supplier from the header), kept by WhatsApp message id so the
+// stock flow can use it: the photo reader looks at the picture, the text after it may lose the logo
+const photoBills = new Map<string, BillRead>();
+export function rememberPhotoBill(waId: string, bill: BillRead) {
+  photoBills.set(waId, bill);
+  if (photoBills.size > 50) photoBills.delete(photoBills.keys().next().value!);
+}
+export const photoBillFor = (waId: string) => photoBills.get(waId) ?? null;
 const DEFAULT_DESCRIPTION = "a small trading business in India";
 const about = (b: BizInfo) => `${b.name}, ${b.description || DEFAULT_DESCRIPTION}`;
 
@@ -169,18 +178,41 @@ const TARGET_SCHEMA = {
   propertyOrdering: ["customer_words", "item_words", "variant_words", "quantity", "amount", "question_kind", "period"],
 };
 // stock_received: the supplier bill's header (only as written)
-export interface BillInfo { supplier_name: string | null; bill_total: number | null; bill_day: number | null; bill_month: number | null }
+export interface BillCharge { words: string; amount: number | null }
+export interface BillTax { name: string; rate_percent: number | null; amount: number | null }
+export interface BillInfo {
+  supplier_name: string | null; bill_total: number | null; bill_day: number | null; bill_month: number | null;
+  // the bill's NON-goods lines (2026-12-13): before, these were dropped
+  charges?: BillCharge[]; taxes?: BillTax[]; discount?: number | null; round_off?: number | null;
+}
 const BILL_SCHEMA = {
   type: "OBJECT",
   description: "stock_received only: the supplier bill's header, as written; else all null",
   properties: {
-    supplier_name: nullableString("The supplier / seller name on the bill"),
+    supplier_name: nullableString("The business that ISSUED the bill (name in the header / logo / next to the first GSTIN at the top). NEVER the 'M/s', 'Billed to', 'Party', 'Buyer', 'Shipped to' name, and never our own business"),
     bill_total: { type: "NUMBER", nullable: true, description: "The bill's grand total, only if written" },
     bill_day: { type: "INTEGER", nullable: true, description: "Day of the bill date, only if written" },
     bill_month: { type: "INTEGER", nullable: true, description: "Month of the bill date, only if written" },
+    charges: {
+      type: "ARRAY", description: "Charge lines that are NOT goods: courier, transport, freight, cartage, packing, loading, delivery, hamali",
+      items: { type: "OBJECT", properties: {
+        words: { type: "STRING", description: "the line as written, e.g. \"Courier Charge\"" },
+        amount: { type: "NUMBER", nullable: true, description: "the line's amount as written" },
+      }, required: ["words", "amount"] },
+    },
+    taxes: {
+      type: "ARRAY", description: "Tax lines: CGST, SGST, IGST, GST (one per tax; not the 'Total Tax' sum if the parts are listed)",
+      items: { type: "OBJECT", properties: {
+        name: { type: "STRING", description: "CGST / SGST / IGST / GST" },
+        rate_percent: { type: "NUMBER", nullable: true, description: "the rate as written, e.g. 2.5" },
+        amount: { type: "NUMBER", nullable: true, description: "the tax amount as written" },
+      }, required: ["name", "rate_percent", "amount"] },
+    },
+    discount: { type: "NUMBER", nullable: true, description: "A discount on the whole bill, as written (positive number)" },
+    round_off: { type: "NUMBER", nullable: true, description: "Round off as written (negative if it is subtracted)" },
   },
   required: ["supplier_name", "bill_total", "bill_day", "bill_month"],
-  propertyOrdering: ["supplier_name", "bill_total", "bill_day", "bill_month"],
+  propertyOrdering: ["supplier_name", "bill_total", "bill_day", "bill_month", "charges", "taxes", "discount", "round_off"],
 };
 const buildSchema = (items: Item[]) => ({
   type: "OBJECT",
@@ -285,6 +317,13 @@ intent (what the sender WANTS, one per message):
   bill") lists goods BOUGHT to sell. One entry per bill line with entry_type "stock_received": item_words as
   written ("Water Bottle", "Ball Pen"), variant_words, quantity, unit_price = cost per unit if written, total =
   the line amount if written. Fill bill (supplier name, grand total, date) only as written.
+  Entries are ONLY for goods lines. Every other line of the bill goes into bill, never into entries:
+  courier / transport / freight / packing / loading charges -> bill.charges; CGST / SGST / IGST / GST ->
+  bill.taxes; discount -> bill.discount; round off -> bill.round_off.
+  bill.supplier_name = the business that ISSUED the bill: the name in the header / logo / letterhead at the
+  top (often next to the first GSTIN). The name after "M/s", "Billed to", "Party", "Buyer", "Shipped to" or
+  "To" is the BUYER (that is us), never the supplier. Our own business name is never the supplier. If the
+  issuer is not clear, leave supplier_name null.
 - expense: money SPENT by the business, including things it buys to USE, not to sell: packing (tape, box,
   cartons, bubble wrap, ribbon, gum), ink, paper, banners, rent, salary, electricity, courier, auto/petrol/
   transport, repairs, tea. "500 ka cello tape", "cartons 750", "auto 120", "flex banner 900" are expenses.
@@ -516,6 +555,8 @@ export async function extractEntries(
   // Older-style answers: a sale entry without an intent is a sale
   if (intent === "other" && entries.some((e) => e.entry_type === "sale")) intent = "sale";
   const bill: BillInfo = { supplier_name: null, bill_total: null, bill_day: null, bill_month: null, ...(json?.bill ?? {}) };
+  if (!Array.isArray(bill.charges)) bill.charges = [];
+  if (!Array.isArray(bill.taxes)) bill.taxes = [];
   return { intent, target: { ...EMPTY_TARGET, ...(json?.target ?? {}) }, bill, entries, takenBack: numberList(json?.taken_back), raw: json };
 }
 
@@ -956,7 +997,7 @@ const PHOTO_SCHEMA = {
     clear: { type: "BOOLEAN", description: "false if there is no readable business text" },
     text: { type: "STRING", description: "the text exactly as written, line by line" },
     is_bill: { type: "BOOLEAN", description: "true for a printed or written bill / invoice / cash memo with item lines" },
-    supplier: { type: "STRING", nullable: true, description: "bill only: the seller's business name, as written" },
+    supplier: { type: "STRING", nullable: true, description: "bill only: the business that ISSUED the bill (header / logo / letterhead at the top), as written; never the 'M/s' / 'Billed to' / 'Party' / 'Buyer' name" },
     bill_no: { type: "STRING", nullable: true, description: "bill only: the bill / invoice number, as written" },
     bill_date: { type: "STRING", nullable: true, description: "bill only: the bill date, as written" },
     bill_lines: {
@@ -1004,7 +1045,11 @@ Copy EXACTLY what is written, line by line, in reading order:
 - A PDF may have several pages: copy every page in order.
 - If it is a bill / invoice / cash memo with item lines: is_bill = true, and ALSO fill supplier (the
   seller's name), bill_no, bill_date and bill_lines (qty with unit, item description, rate), all copied
-  as written. Otherwise is_bill = false and leave those out.`;
+  as written. Otherwise is_bill = false and leave those out.
+- supplier = the business that ISSUED the bill: the name in the header / logo / letterhead at the top.
+  The name after "M/s", "Billed to", "Party", "Buyer" or "Shipped to" is the buyer, never the supplier.
+  ${biz.name} is the buyer, never the supplier. If the issuer is not clear, leave supplier out.
+- Copy the logo / header name as the FIRST line of text, even if it is only a few letters (e.g. "KDS").`;
   const { json } = await generateJson(prompt, [
     { inline_data: { mime_type: mime.split(";")[0].trim() || "image/jpeg", data: toBase64(image) } },
     { text: "Copy the writing in this photo or document." },

@@ -11,13 +11,25 @@
 //  3. Save = one database transaction (receive_stock): purchase + lines, stock up,
 //     and (owner only) the cost price updated from the bill.
 // Only numbers written in the message are used. Staff never see or change costs.
+//
+// 2026-12-13: every line of the bill counts, not only the goods:
+//  - each line is a stock item, a charge (courier, transport, freight, packing, loading), a tax
+//    (CGST/SGST/IGST), a discount or a round-off (billLine() checks the words IN CODE too)
+//  - charges become expenses linked to the bill ("🚚 Courier ₹400 → kharcha")
+//  - GST: businesses.gst_registered (asked once): yes = cost before GST, no = cost includes GST
+//  - owed to the supplier = the full bill total; the summary shows
+//    "Items ₹14,000 + Courier ₹400 = ₹14,400 ✓" (a warning only if it still doesn't add up)
+//  - supplier = whoever ISSUED the bill (header/logo), never the "M/s" / "Billed to" buyer or our own
+//    name; unclear -> "Yeh bill kis supplier ka hai?"
+//  - a new cost very different from the old one (₹100 -> ₹45) is pointed out: [Purana cost rakho]
 // Buttons: g:<row>:<line>:item:<itemId> | pick | new | skip | var:<variantId> | save | cancel
+//          | gst:yes | gst:no | nosupplier | keepcost
 // =====================================================================
 
 import { maybeNudge } from "./insights.ts";
-import { forBusiness } from "./tenant.ts";
+import { forBusiness, setGstRegistered } from "./tenant.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
-import { type BillInfo, type Item, matchItem, matchVariant, numbersIn, type RawEntry, resolveSaleDate, round2, todayIST } from "./extract.ts";
+import { type BillInfo, type Item, matchItem, matchVariant, numbersIn, photoBillFor, type RawEntry, resolveSaleDate, round2, todayIST } from "./extract.ts";
 import { data, type Lang, lines, type Localized, rupees, shortDate, t } from "./messages.ts";
 import { addItem, titleCase } from "./records.ts";
 import type { User } from "./conversation.ts";
@@ -31,10 +43,88 @@ interface Line {
   status: "ok" | "guess" | "unknown" | "variant" | "skip";
   guess_item_id?: number;
 }
+interface Charge { words: string; label: string; amount: number; category: string }
+interface Tax { name: string; amount: number }
 interface PurchaseState {
   purchase: true; lines: Line[]; supplier_name: string | null; bill_total: number | null; bill_date: string | null;
   source_message_id: string; dropped: string[];
+  // 2026-12-13 (older waiting rows have none of these: treated as empty)
+  charges?: Charge[]; taxes?: Tax[]; discount?: number | null; round_off?: number | null;
+  gst?: boolean | null;          // GST registered? (from the business, or the owner's answer)
+  supplier_ask?: boolean;        // waiting for "Yeh bill kis supplier ka hai?"
+  keep_cost?: boolean;           // the owner tapped "Purana cost rakho" (big cost changes stay as they were)
 }
+
+// ---------- What kind of bill line is it? (in code, whatever the AI said) ----------
+export type LineKind = "item" | "charge" | "tax" | "discount" | "round_off";
+const CHARGE_RE = /\b(courier|curier|currier|transport|transportation|freight|frieght|cartage|packing|packaging|loading|unloading|delivery|shipping|postage|forwarding|hamali|bhada|bhaada|kiraya|bilty)\b|कूरियर|ट्रांसपोर्ट|भाड़ा|पैकिंग/iu;
+const TAX_RE = /^\s*(c\.?\s*gst|s\.?\s*gst|i\.?\s*gst|u\.?\s*gst|gst|tax|total tax|vat|cess)\b|जीएसटी/iu;
+const DISCOUNT_RE = /\b(discount|disc|less|chhoot|chhut|chut)\b|छूट/iu;
+const ROUND_RE = /round\s*-?\s*(off|ing|ed)|\br\/o\b/iu;
+export function billLine(words: string): LineKind {
+  if (ROUND_RE.test(words)) return "round_off";
+  if (TAX_RE.test(words)) return "tax";
+  if (DISCOUNT_RE.test(words)) return "discount";
+  if (CHARGE_RE.test(words)) return "charge";
+  return "item";
+}
+// The expense category and a short label for a charge ("Courier Charge" -> courier_transport, "Courier")
+export function chargeOf(words: string): { category: string; label: string } {
+  const m = words.match(CHARGE_RE);
+  const w = (m?.[1] ?? m?.[0] ?? words).toLowerCase();
+  const packing = /packing|packaging|पैकिंग/u.test(w);
+  const label = /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
+  return { category: packing ? "packing" : "courier_transport", label };
+}
+
+// ---------- The supplier: whoever ISSUED the bill, never the buyer ----------
+const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const BUYER_LABEL = /^\s*(m\s*\/\s*s\.?|messrs\.?|billed?\s*to|bill\s*to|buyer'?s?|party|shipped\s*to|ship\s*to|consignee|customer|sold\s*to|to)\b\s*[:.\-]?/i;
+/** true if this name is the BUYER on the bill (after "M/s", "Billed to", "Party"...) or our own business */
+export function isBuyerName(name: string, text: string, ownName: string): boolean {
+  const n = norm(name);
+  if (!n) return true;
+  const own = norm(ownName);
+  if (own && (n === own || n.includes(own) || own.includes(n))) return true;
+  const rows = text.split(/\n/);
+  for (let i = 0; i < rows.length; i++) {
+    if (!norm(rows[i]).includes(n)) continue;
+    if (BUYER_LABEL.test(rows[i])) return true;                                 // "M/s Surya Art"
+    if (i > 0 && BUYER_LABEL.test(rows[i - 1]) && norm(rows[i - 1].replace(BUYER_LABEL, "")) === "") return true; // "Billed to :" then the name
+  }
+  return false;
+}
+export function pickSupplier(candidates: (string | null | undefined)[], text: string, ownName: string): string | null {
+  for (const c of candidates) if (c && c.trim() && !isBuyerName(c, text, ownName)) return c.trim();
+  return null;
+}
+
+// ---------- Money on the bill ----------
+const sumOf = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0));
+function money(s: PurchaseState) {
+  const ok = s.lines.filter((l) => l.status === "ok" || l.status === "guess" || l.status === "unknown" || l.status === "variant");
+  const items = sumOf(ok.filter((l) => l.unit_cost != null).map((l) => l.quantity * (l.unit_cost ?? 0)));
+  const allPriced = ok.length > 0 && ok.every((l) => l.unit_cost != null);
+  const charges = sumOf((s.charges ?? []).map((c) => c.amount));
+  const tax = sumOf((s.taxes ?? []).map((x) => x.amount));
+  const discount = s.discount ?? 0, roundOff = s.round_off ?? 0;
+  const computed = round2(items + charges + tax - discount + roundOff);
+  return { items, allPriced, charges, tax, discount, roundOff, computed };
+}
+/** What we owe the supplier: the bill total as written, else what the lines add up to */
+export function owedOf(s: PurchaseState): number | null {
+  const m = money(s);
+  return s.bill_total ?? (m.allPriced && m.computed > 0 ? m.computed : null);
+}
+/** An item's cost: before GST if the business claims input credit, else with its share of the GST */
+export function costOf(s: PurchaseState, l: Line): number | null {
+  if (l.unit_cost == null) return null;
+  const m = money(s);
+  if (s.gst !== false || m.tax <= 0 || m.items <= 0) return l.unit_cost;
+  return round2(l.unit_cost * (m.items + m.tax) / m.items);
+}
+// "₹100 -> ₹45": more than 1.5x or less than 2/3 of the old cost
+const bigChange = (oldCost: number, newCost: number) => oldCost > 0 && (newCost > oldCost * 1.5 || newCost < oldCost / 1.5);
 interface Row { id: number; status: string; entry_type: string; extracted_json: PurchaseState; created_at?: string }
 
 // ---------- Start: from the understood message ----------
@@ -44,22 +134,67 @@ export async function startPurchase(user: User, lang: Lang, from: string, text: 
   const stated = (n: number | null | undefined) => (n != null && said.has(n) ? n : null); // only numbers written
   const lines0: Line[] = [];
   const dropped: string[] = [];
+  const charges: Charge[] = [];
+  const taxes: (Tax & { rate: number | null })[] = [];
+  let discount: number | null = stated(bill.discount);
+  let roundOff: number | null = bill.round_off != null && (said.has(bill.round_off) || said.has(-bill.round_off)) ? bill.round_off : null;
+  const addCharge = (words: string, amount: number | null) => {
+    if (amount == null || amount <= 0) { dropped.push(words); return; }
+    if (charges.some((c) => c.amount === amount && chargeOf(c.words).category === chargeOf(words).category)) return; // listed twice
+    charges.push({ words, amount, ...chargeOf(words) });
+  };
+  const addTax = (name: string, amount: number | null, rate: number | null) => {
+    if (amount == null && rate == null) return;
+    taxes.push({ name: name.trim().toUpperCase(), amount: amount ?? 0, rate });
+  };
+  // The AI's sorting first: charges, taxes
+  for (const c of bill.charges ?? []) addCharge(String(c.words ?? "Charge"), stated(c.amount));
+  for (const x of bill.taxes ?? []) addTax(String(x.name ?? "GST"), stated(x.amount), stated(x.rate_percent));
   for (const e of entries) {
     if (!e.item_words) continue;
     const qty = stated(e.quantity);
-    if (!qty || qty <= 0) { dropped.push(e.item_words); continue; }
     const lineTotal = stated(e.total);
-    const unit = stated(e.unit_price) ?? (lineTotal != null ? round2(lineTotal / qty) : null);
+    const unit = stated(e.unit_price) ?? (lineTotal != null && qty ? round2(lineTotal / qty) : null);
+    // A goods line by the AI that is really a charge / tax / discount / round-off: moved, never stock
+    const kind = billLine(e.item_words);
+    const amount = lineTotal ?? (unit != null ? round2(unit * (qty ?? 1)) : null);
+    if (kind === "charge") { addCharge(e.item_words, amount); continue; }
+    if (kind === "tax") { if (!taxes.some((x) => x.amount === amount)) addTax(e.item_words, amount, null); continue; }
+    if (kind === "discount") { discount ??= amount; continue; }
+    if (kind === "round_off") { roundOff ??= amount; continue; }
+    if (!qty || qty <= 0) { dropped.push(e.item_words); continue; }
     lines0.push(resolve({ words: e.item_words, variant_words: e.variant_words ?? null, quantity: qty, unit_cost: unit, item_id: null, variant_id: null, status: "ok" }, e, items));
   }
   if (!lines0.length) return await sendText(from, lines(prefix || ("" as Localized), t(lang, "purchaseNothing")), user);
-  // One line without its own cost: the bill total is that line's amount ("100 bottle aaye 8000 ka bill")
   const billTotal = stated(bill.bill_total);
-  if (lines0.length === 1 && lines0[0].unit_cost == null && billTotal != null) lines0[0].unit_cost = round2(billTotal / lines0[0].quantity);
+  // A tax with only its rate written ("CGST 2.5%"): its amount from the goods lines
+  const itemsSum = round2(lines0.reduce((a, l) => a + (l.unit_cost != null ? l.quantity * l.unit_cost : 0), 0));
+  for (const x of taxes) if (!x.amount && x.rate && itemsSum > 0) x.amount = round2(itemsSum * x.rate / 100);
+  // "Total Tax" listed next to its parts: counted once
+  let taxList = taxes.filter((x) => x.amount > 0);
+  if (taxList.length > 1) {
+    // (only a "GST" / "Total Tax" line can be the sum: CGST and SGST are usually EQUAL, never drop one of them)
+    const partName = /^(c|s|i|u)\.?\s*gst/i;
+    const whole = taxList.find((x) => !partName.test(x.name) && Math.abs(x.amount - sumOf(taxList.filter((y) => y !== x).map((y) => y.amount))) <= 1);
+    if (whole) taxList = taxList.filter((x) => x !== whole);
+  }
+  // One line without its own cost: the rest of the bill total is that line's amount ("100 bottle aaye 8000 ka bill")
+  if (lines0.length === 1 && lines0[0].unit_cost == null && billTotal != null) {
+    const rest = billTotal - sumOf(charges.map((c) => c.amount)) - sumOf(taxList.map((x) => x.amount)) + (discount ?? 0) - (roundOff ?? 0);
+    lines0[0].unit_cost = round2((rest > 0 ? rest : billTotal) / lines0[0].quantity);
+  }
   const billDate = bill.bill_day ? resolveSaleDate({ sale_day: bill.bill_day, sale_month: bill.bill_month } as RawEntry, todayIST().date).sale_date ?? null : null;
+  // The supplier: the photo reader's header name, then the AI's; never the buyer / our own name
+  const photo = photoBillFor(waId);
+  const ownName = user.biz?.name ?? "";
+  const supplier = pickSupplier([photo?.supplier, bill.supplier_name], text, ownName);
+  const rejected = [photo?.supplier, bill.supplier_name].some((c) => c && c.trim()) && !supplier;
   const state: PurchaseState = {
-    purchase: true, lines: lines0, supplier_name: bill.supplier_name, bill_total: billTotal, bill_date: billDate,
+    purchase: true, lines: lines0, supplier_name: supplier, bill_total: billTotal, bill_date: billDate,
     source_message_id: waId, dropped,
+    charges, taxes: taxList.map(({ name, amount }) => ({ name, amount })), discount: discount && discount > 0 ? discount : null,
+    round_off: roundOff || null, gst: user.biz?.gst_registered ?? null,
+    ...(!supplier && (!!photo || rejected) ? { supplier_ask: true } : {}), // (false = "Naam nahi pata" tapped)
   };
   const { data: row, error } = await db(user).from("pending_entries")
     .insert({ user_id: user.id, entry_type: "purchase", extracted_json: state, status: "awaiting" }).select("id").single();
@@ -123,11 +258,53 @@ async function nextStep(user: User, lang: Lang, from: string, rowId: number, s: 
     await db(user).from("pending_entries").update({ status: "expired" }).eq("id", rowId).eq("status", "awaiting");
     return await sendText(from, t(lang, "purchaseNothing"), user);
   }
+  // "Yeh bill kis supplier ka hai?" (typed answer: handleSupplierReply)
+  if (s.supplier_ask) {
+    const body = t(lang, "billSupplierAsk");
+    return await sendButtons(from, body, [{ id: g(0, "nosupplier"), title: t(lang, "btnNoSupplier") }], user, body, t(lang, "allCorrect"));
+  }
+  // GST on the bill and the owner hasn't said yet whether the business claims input credit: asked once
+  const m = money(s);
+  if (m.tax > 0 && s.gst == null && isOwner(user)) {
+    const body = t(lang, "gstAsk", { tax: rupees(m.tax) });
+    return await sendButtons(from, body, [
+      { id: g(0, "gst:yes"), title: t(lang, "btnGstYes") },
+      { id: g(0, "gst:no"), title: t(lang, "btnGstNo") },
+    ], user, body, t(lang, "allCorrect"));
+  }
   const body = summary(user, lang, s, items);
+  const big = isOwner(user) && !s.keep_cost && bigChanges(s, items).length > 0;
   return await sendButtons(from, body, [
     { id: g(0, "save"), title: t(lang, "btnSave") },
+    ...(big ? [{ id: g(0, "keepcost"), title: t(lang, "btnKeepOldCost") }] : []),
     { id: g(0, "cancel"), title: t(lang, "btnCancel") },
   ], user, body, t(lang, "allCorrect"));
+}
+
+// Lines whose new cost is very different from the old one (₹100 -> ₹45)
+function bigChanges(s: PurchaseState, items: Item[]): Line[] {
+  return s.lines.filter((l) => {
+    if (l.status !== "ok") return false;
+    const old = items.find((x) => x.id === l.item_id)?.variants?.find((x) => x.id === l.variant_id)?.cost_price;
+    const now = costOf(s, l);
+    return old != null && now != null && bigChange(Number(old), now);
+  });
+}
+
+/** A typed answer to "Yeh bill kis supplier ka hai?". Returns true when handled. */
+export async function handleSupplierReply(user: User, lang: Lang, from: string, text: string, loadItems: () => Promise<Item[] | null>): Promise<boolean> {
+  const name = text.trim();
+  if (!name || name.length > 60 || /\d{4,}/.test(name)) return false; // not a name: handled as a normal message
+  const { data: rows } = await db(user).from("pending_entries").select("id, status, entry_type, extracted_json, created_at")
+    .eq("user_id", user.id).eq("status", "awaiting").eq("entry_type", "purchase").order("id", { ascending: false }).limit(1);
+  const row = (rows?.[0] ?? null) as Row | null;
+  if (!row?.extracted_json?.supplier_ask) return false;
+  if (Date.now() - new Date(row.created_at ?? 0).getTime() > 24 * 60 * 60 * 1000) return false;
+  const s = row.extracted_json;
+  s.supplier_name = name.replace(/^(supplier|party|naam)\s*[:\-]?\s*/i, "").trim() || name;
+  s.supplier_ask = false;
+  await nextStep(user, lang, from, row.id, s, await loadItems() ?? []);
+  return true;
 }
 
 function nameOf(items: Item[], l: Line): string {
@@ -137,22 +314,47 @@ function nameOf(items: Item[], l: Line): string {
   return item ? (vs.length > 1 && v ? `${item.name} ${v.name}` : item.name) : l.words;
 }
 // "📦 Stock aaya (Sharma Traders, 28 Nov): +100 Bottle (₹80) …" (costs only for owners)
-function summary(user: User, lang: Lang, s: PurchaseState, items: Item[]): Localized {
+export function summary(user: User, lang: Lang, s: PurchaseState, items: Item[]): Localized {
   const owner = isOwner(user);
+  const big = new Set(bigChanges(s, items));
   const rows = s.lines.filter((l) => l.status === "ok").map((l) => {
     const v = items.find((x) => x.id === l.item_id)?.variants?.find((x) => x.id === l.variant_id);
     let line = `+${l.quantity} ${nameOf(items, l)}`;
-    if (owner && l.unit_cost != null) {
-      line += ` (${rupees(l.unit_cost)})`;
-      if (v?.cost_price != null && Number(v.cost_price) !== l.unit_cost) line += ` ${t(lang, "costChange", { old: rupees(Number(v.cost_price)), new: rupees(l.unit_cost) })}`;
+    const cost = costOf(s, l);
+    if (owner && cost != null) {
+      line += ` (${rupees(cost)})`;
+      if (v?.cost_price != null && Number(v.cost_price) !== cost) {
+        const p = { old: rupees(Number(v.cost_price)), new: rupees(cost) };
+        line += ` ${big.has(l) ? (s.keep_cost ? t(lang, "costKept", p) : t(lang, "costBigChange", p)) : t(lang, "costChange", p)}`;
+      }
     }
     return line;
   });
-  const sum = s.lines.filter((l) => l.status === "ok" && l.unit_cost != null).reduce((a, l) => a + l.quantity * (l.unit_cost ?? 0), 0);
+  const m = money(s);
   const head = [s.supplier_name, s.bill_date ? shortDate(lang, s.bill_date) : null].filter(Boolean).join(", ");
   const extra: string[] = [];
-  if (owner && s.bill_total != null) extra.push(t(lang, "purchaseTotal", { total: rupees(s.bill_total) }));
-  if (owner && s.bill_total != null && sum > 0 && Math.abs(sum - s.bill_total) > 1) extra.push(t(lang, "purchaseTotalMismatch", { sum: rupees(sum), total: rupees(s.bill_total) }));
+  // Charges -> expenses (everyone can see expenses)
+  for (const c of s.charges ?? []) extra.push(t(lang, "billChargeLine", { label: data(c.label), amount: rupees(c.amount) }));
+  if (owner) {
+    const hasExtras = m.charges > 0 || m.tax > 0 || m.discount > 0 || m.roundOff !== 0;
+    const total = owedOf(s);
+    const adds = total != null && m.allPriced && Math.abs(m.computed - total) <= 1;
+    if (hasExtras && m.allPriced && total != null) {
+      // "Items ₹14,000 + Courier ₹400 = ₹14,400 ✓"
+      const parts = [`${t(lang, "billItems")} ${rupees(m.items)}`];
+      for (const c of s.charges ?? []) parts.push(`+ ${c.label} ${rupees(c.amount)}`);
+      if (m.tax > 0) parts.push(`+ GST ${rupees(m.tax)}`);
+      if (m.discount > 0) parts.push(`− ${t(lang, "billDiscount")} ${rupees(m.discount)}`);
+      if (m.roundOff !== 0) parts.push(`${m.roundOff > 0 ? "+" : "−"} ${t(lang, "billRoundOff")} ${rupees(Math.abs(m.roundOff))}`);
+      extra.push(`${parts.join(" ")} = ${rupees(total)}${adds ? " ✓" : ""}`);
+    } else if (s.bill_total != null) {
+      extra.push(t(lang, "purchaseTotal", { total: rupees(s.bill_total) }) + (adds ? " ✓" : ""));
+    }
+    if (m.tax > 0) extra.push(t(lang, s.gst === false ? "billGstInCost" : "billGstCredit", { tax: rupees(m.tax) }));
+    if (s.bill_total != null && m.items > 0 && !adds) extra.push(t(lang, "purchaseTotalMismatch", { sum: rupees(m.computed), total: rupees(s.bill_total) }));
+    if (big.size && !s.keep_cost) extra.push(t(lang, "costBigAsk"));
+  }
+  if (!s.supplier_name && s.supplier_ask === false && owner) extra.push(t(lang, "billNoSupplier"));
   const skipped = s.lines.filter((l) => l.status === "skip").map((l) => l.words);
   if (skipped.length || s.dropped.length) extra.push(t(lang, "purchaseSkipped", { list: data([...skipped, ...s.dropped].join(", ")) }));
   return t(lang, "purchaseAsk", { head: data(head ? ` (${head})` : ""), list: data(rows.join("\n")), extra: data(extra.join("\n")) });
@@ -170,6 +372,20 @@ export async function handlePurchaseChoice(user: User, lang: Lang, from: string,
     return await sendText(from, t(lang, "setupCancelled"), user);
   }
   if (value === "save") return await savePurchase(user, lang, from, row, items);
+  if (value === "nosupplier") { s.supplier_ask = false; return await nextStep(user, lang, from, rowId, s, items); }
+  if (value === "gst:yes" || value === "gst:no") {
+    if (!isOwner(user)) return await sendText(from, t(lang, "ownerOnly"), user);
+    s.gst = value === "gst:yes";
+    await setGstRegistered(user.business_id, s.gst);
+    if (user.biz) user.biz.gst_registered = s.gst;
+    await sendText(from, t(lang, s.gst ? "gstSavedYes" : "gstSavedNo"), user);
+    return await nextStep(user, lang, from, rowId, s, items);
+  }
+  if (value === "keepcost") {
+    if (!isOwner(user)) return await sendText(from, t(lang, "ownerOnly"), user);
+    s.keep_cost = true;
+    return await nextStep(user, lang, from, rowId, s, items);
+  }
   const l = s.lines[lineIdx];
   if (!l) return await sendText(from, t(lang, "sorry"), user);
   if (value === "skip") l.status = "skip";
@@ -196,19 +412,32 @@ async function savePurchase(user: User, lang: Lang, from: string, row: Row, item
   const s = row.extracted_json;
   const ok = s.lines.filter((l) => l.status === "ok" && l.item_id && l.variant_id);
   if (ok.length !== s.lines.filter((l) => l.status !== "skip").length) return await nextStep(user, lang, from, row.id, s, items);
+  if (s.supplier_ask) return await nextStep(user, lang, from, row.id, s, items);
+  const keep = new Set(s.keep_cost ? bigChanges(s, items) : []);
+  const m = money(s);
   const { data: res, error } = await db(user).rpc("receive_stock", {
     p_pending_id: row.id, p_user_id: user.id,
     p_purchase: {
-      supplier_name: s.supplier_name, bill_date: s.bill_date, total: s.bill_total, source_message_id: s.source_message_id,
+      supplier_name: s.supplier_name, bill_date: s.bill_date, source_message_id: s.source_message_id,
+      total: owedOf(s), // what we owe the supplier: the FULL bill (items + charges + GST - discount ± round-off)
       update_costs: isOwner(user), // only the owner's bills change cost prices
-      lines: ok.map((l) => ({ item_id: l.item_id, variant_id: l.variant_id, quantity: l.quantity, unit_cost: l.unit_cost })),
+      lines: ok.map((l) => ({ item_id: l.item_id, variant_id: l.variant_id, quantity: l.quantity, unit_cost: costOf(s, l), keep_cost: keep.has(l) })),
+      charges: (s.charges ?? []).map((c) => ({ amount: c.amount, category: c.category, notes: c.words })),
+      breakdown: {
+        items: m.items, charges: (s.charges ?? []).map((c) => ({ words: c.words, amount: c.amount, category: c.category })),
+        taxes: s.taxes ?? [], tax: m.tax, gst_input_credit: m.tax > 0 ? s.gst !== false : null,
+        discount: m.discount || null, round_off: m.roundOff || null, bill_total: s.bill_total,
+      },
     },
   });
   if (error) { console.error("receive_stock failed:", error); return await sendText(from, t(lang, "pendingSaveFailed"), user); }
   if (!res) return await sendText(from, t(lang, "alreadySaved"), user);
   const after = new Map<number, number>();
   for (const r of res.lines ?? []) after.set(r.variant_id, r.stock_after);
-  const list = ok.map((l) => `+${l.quantity} ${nameOf(items, l)} → ${after.get(l.variant_id!)}`).join("\n");
+  const list = [
+    ...ok.map((l) => `+${l.quantity} ${nameOf(items, l)} → ${after.get(l.variant_id!)}`),
+    ...(s.charges ?? []).map((c) => t(lang, "billChargeSaved", { label: data(c.label), amount: rupees(c.amount) })),
+  ].join("\n");
   await sendText(from, t(lang, "purchaseSaved", { list: data(list) }), user);
   await maybeNudge(user, lang, from);
   return;

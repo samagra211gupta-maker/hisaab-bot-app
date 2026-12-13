@@ -212,6 +212,28 @@ Deno.test("receive_stock: stock from a bill counts as known (no 'stock set nahi 
   eq([v2.stock_qty, String(v2.stock_set_at)], [105, String(v1.stock_set_at)], "second bill: added, time kept");
 });
 
+Deno.test("receive_stock (13 Dec): bill charges -> expenses linked to the bill; keep_cost; breakdown; owner reset still works", async () => {
+  const db = await freshDb();
+  const b = await bottle(db);
+  const bill = JSON.stringify({ supplier_name: "KDS", bill_date: "2026-12-05", total: 14400, source_message_id: "w", update_costs: true,
+    breakdown: { items: 14000, tax: 0 },
+    lines: [{ item_id: b.item_id, variant_id: b.id, quantity: 500, unit_cost: 15, keep_cost: true }],
+    charges: [{ amount: 400, category: "courier_transport", notes: "Courier Charge" }, { amount: 50, category: "packing", notes: "Packing" }] });
+  const r = (await one(db, `select receive_stock(1, $1, 1, $2::jsonb) as r`, [await pending(db), bill])).r;
+  eq(r.expense_ids.length, 2, "two expenses");
+  eq((await db.query<any>(`select amount::int, category, date::text, notes, purchase_id = $1 as linked from expenses order by id`, [r.purchase_id])).rows,
+    [{ amount: 400, category: "courier_transport", date: "2026-12-05", notes: "Courier Charge", linked: true },
+     { amount: 50, category: "other", date: "2026-12-05", notes: "Packing", linked: true }], "courier + packing (no 'packing' category -> other)");
+  eq(await one(db, `select total::int, breakdown->>'items' as items from purchases`), { total: 14400, items: "14000" }, "owed = full bill, breakdown kept");
+  eq(Number((await one(db, `select cost_price from variants where id = $1`, [b.id])).cost_price), 120, "keep_cost: cost unchanged");
+  eq((await one(db, `select change_qty from stock_movements where type = 'received'`)).change_qty, 500, "stock added");
+  // The owner's reset deletes bills AND their charge expenses (the link does not block it)
+  const owner = await one(db, `select id from users where business_id = 1 and role = 'owner' and active limit 1`);
+  eq(owner != null, true, "an owner to reset with");
+  await one(db, `select reset_business(1, $1, 'test') as r`, [owner.id]);
+  eq((await one(db, `select (select count(*) from purchases where business_id = 1)::int p, (select count(*) from expenses where business_id = 1)::int e`)), { p: 0, e: 0 }, "reset: all gone");
+});
+
 Deno.test("receive_payment: oldest due first, partial then paid, a payments row per part; double tap does nothing", async () => {
   const db = await freshDb();
   const b = await bottle(db);

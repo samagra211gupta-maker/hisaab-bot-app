@@ -425,3 +425,13 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 ## 1 Dec 2026: Try page redesign + demo dashboard branding
 - /try/ rebuilt (look only; same API, limits, offline fallback): left guide with 3 stories (sale + Save nudge, udhaar, hisaab + insights), contact card; right a WhatsApp-style phone (ticks, timestamps, typing dots, reply buttons, example chips with fade edges). One slim top strip per language. Mobile: full-screen chat + "How to try" sheet.
 - Dashboard: Hisaab Bot brand (Hind font, HB mark, dark demo strip with contact, green line chart) ONLY when in demo mode (body.demo). Real businesses' dashboards look exactly as before.
+
+## 13 Dec 2026: supplier bills use every line (charges, GST, discount, round-off) + right supplier
+- Bug: only goods lines were used. Prakash PC/131 showed "Lines ka jod ₹40,500, bill total ₹42,525" (GST ignored); KDS showed ₹14,000 vs ₹14,400 (courier dropped) and took the buyer "M/s Surya Art" as supplier.
+- Now (purchase.ts): each line is sorted (in code, whatever the AI says) into stock item / charge / tax / discount / round-off. Charges -> expenses linked to the bill ("🚚 Courier ₹400 → kharcha"). Owed to supplier = full bill total. Summary: "Items ₹14,000 + Courier ₹400 = ₹14,400 ✓"; warning only if it still doesn't add up.
+- GST: businesses.gst_registered (Print Guru = yes; others asked once on their first GST bill). Yes = cost before GST; No = GST spread into the item cost.
+- Supplier = the bill's issuer (photo reader's header name first); never the "M/s / Billed to / Party / Buyer" name or our own; unclear -> "Yeh bill kis supplier ka hai?" (typed answer or [Naam nahi pata]).
+- Cost very different (>1.5x or <2/3, e.g. ₹100 -> ₹45): ⚠️ shown + [Purana cost rakho] (stock still added, cost unchanged).
+- Migration 20261213000001_bill_charges_gst.sql (additive): businesses.gst_registered, purchases.breakdown, expenses.purchase_id (on delete set null), receive_stock with charges / keep_cost / breakdown. Backup first: backups/2026-12-13_before-bill-charges-gst (restore test ALL PASSED).
+- Tests: tests/bill_test.ts (both real bills + plain bill, scripted AI), SQL test for receive_stock; quick tests 100/100 + 21/21. Live AI check through the web demo (Demo Shop, nothing saved): KDS bill, Prakash bill, plain bill all correct. Full suite not run (as asked).
+- Not changed: the two bills saved on 13 Dec morning before the fix (#47 "Surya Art" = KDS, courier not in expenses; #48 Yash). Waiting for the owner's OK.

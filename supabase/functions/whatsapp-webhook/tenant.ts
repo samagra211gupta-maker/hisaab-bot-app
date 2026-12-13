@@ -12,7 +12,7 @@
 
 import { supabase } from "./db.ts";
 
-export interface Business { id: number; name: string; short_description: string | null; whatsapp_phone_number_id: string | null; active: boolean }
+export interface Business { id: number; name: string; short_description: string | null; whatsapp_phone_number_id: string | null; active: boolean; gst_registered?: boolean | null }
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -58,7 +58,7 @@ export async function findUserByPhone(phone: string, phoneNumberId: string | nul
     .eq("phone", phone).eq("active", true).maybeSingle();
   if (error || !user) return { user: null, business: null, error };
   const { data: business, error: bErr } = await supabase.from("businesses")
-    .select("id, name, short_description, whatsapp_phone_number_id, active")
+    .select("id, name, short_description, whatsapp_phone_number_id, active, gst_registered")
     .eq("id", user.business_id).maybeSingle();
   if (bErr) return { user: null, business: null, error: bErr };
   const ok = business?.active && (!business.whatsapp_phone_number_id || business.whatsapp_phone_number_id === phoneNumberId);
@@ -95,6 +95,13 @@ export async function findDashboardSession(sessionHash: string): Promise<{ busin
   const { data: s } = await supabase.from("dashboard_sessions").select("business_id, user_id, expires_at").eq("session_hash", sessionHash).maybeSingle();
   if (!s || Date.parse(s.expires_at) < Date.now()) return null;
   return { business_id: s.business_id, user_id: s.user_id };
+}
+
+// "GST registered (claims input credit)?": the owner's answer, asked once on the first bill with GST
+export async function setGstRegistered(businessId: number, value: boolean) {
+  const { error } = await supabase.from("businesses").update({ gst_registered: value }).eq("id", businessId).eq("is_demo", false);
+  if (error) console.error("Could not save gst_registered:", error);
+  return !error;
 }
 
 // The business's own name (the businesses table has no business_id column to filter on)

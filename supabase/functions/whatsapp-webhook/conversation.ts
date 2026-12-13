@@ -23,7 +23,7 @@ import { expandDozens } from "./numbers.ts";
 import { askEntryType, asksNewItemOnly, cancelWords, type EntryKind, looksLikeItemList } from "./entrytype.ts";
 import { applyPacks, packSetting, savePackSize, setPackByOwner, unitLabel } from "./packs.ts";
 import { createDashboardToken, forBusiness } from "./tenant.ts";
-import { handlePurchaseChoice, startPurchase } from "./purchase.ts";
+import { handlePurchaseChoice, handleSupplierReply, startPurchase } from "./purchase.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
@@ -37,7 +37,7 @@ import {
 } from "./records.ts";
 import { type Choice, downloadMedia, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import {
-  type BillInfo, type BizInfo, checkSale, hasCorrectionWords, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
+  type BillInfo, type BizInfo, checkSale, rememberPhotoBill, hasCorrectionWords, correctEntries, type Extraction, type Intent, itemForWords, matchVariant, type Target, type Variant, dropTakenBack, extractEntries, guardCorrection, isNumberUsed, keepStatedNumbers,
   audioLooksEmpty, type BillRead, hideContacts, mentionsProductAndQuantity, numberGroups, numbersIn, readPhoto, readSpokenNumbers, takenBackNumbers, transcribeAudio, unusedNumbers,
   type Item, type QuestionKind, type RawEntry, type Sale,
 } from "./extract.ts";
@@ -305,6 +305,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   if (cancel && !(pending?.extracted_json.parked_ask != null && !cancel.all) && await cancelWaiting(user, cancel.all, pending)) {
     return await sendText(from, t(lang, "cancelDone"), user);
   }
+  // "Yeh bill kis supplier ka hai?" answered by typing the name
+  if (await handleSupplierReply(user, lang, from, text, () => loadItems(user))) return;
   // "Naya item jodo" (no name yet): say how to add one
   if (asksNewItemOnly(text)) return await sendText(from, t(lang, user.role === "owner" ? "newItemAsk" : "ownerOnly"), user);
 
@@ -595,6 +597,7 @@ async function readPhotoMessage(user: User, from: string, msg: any): Promise<str
     return null;
   }
   if (result.clear && result.bill) {
+    rememberPhotoBill(msg.id, result.bill); // the supplier from the header, for the stock flow
     await sendText(from, billSummary(lang, result.bill), user);
   } else if (result.clear) {
     const clean = hideContacts(result.text);

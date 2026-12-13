@@ -12,7 +12,7 @@
 // Business #1 = Print Guru (as after the multi-business migration)
 const STARTING_BUSINESSES = [
   { id: 1, name: "Print Guru", short_description: "a small trading business in India selling printed mugs, magic mugs, bottles, keychains and thermos",
-    whatsapp_phone_number_id: null, active: true },
+    whatsapp_phone_number_id: null, active: true, is_demo: false, gst_registered: true },
 ];
 const STARTING_ITEMS = [
   { id: 1, business_id: 1, name: "White Mug", category: "mug", stock_qty: 0 },
@@ -208,7 +208,7 @@ const RPC: Record<string, (a: any) => any> = {
     for (const l of p.lines) variantOf(b, l.variant_id, l.item_id); // all-or-nothing
     pe.status = "confirmed";
     const purchase = { id: nextId++, business_id: b, supplier_name: p.supplier_name || null, bill_date: p.bill_date ?? today(), total: p.total ?? null,
-      pending_entry_id: a.p_pending_id, source_message_id: p.source_message_id, created_by: a.p_user_id };
+      pending_entry_id: a.p_pending_id, source_message_id: p.source_message_id, created_by: a.p_user_id, breakdown: p.breakdown ?? null };
     T.purchases.push(purchase);
     const out = p.lines.map((l: any) => {
       const v = variantOf(b, l.variant_id, l.item_id);
@@ -217,10 +217,19 @@ const RPC: Record<string, (a: any) => any> = {
       T.stock_movements.push({ id: nextId++, business_id: b, item_id: l.item_id, variant_id: l.variant_id, change_qty: l.quantity, type: "received", user_id: a.p_user_id });
       v.stock_qty += l.quantity;
       v.stock_set_at ??= new Date().toISOString(); // stock from a bill is a known count
-      if (p.update_costs && l.unit_cost != null) v.cost_price = l.unit_cost;
+      if (p.update_costs && l.unit_cost != null && !l.keep_cost) v.cost_price = l.unit_cost;
       return { variant_id: l.variant_id, stock_after: v.stock_qty, old_cost: old, new_cost: l.unit_cost };
     });
-    return { purchase_id: purchase.id, lines: out };
+    // The bill's charges: expenses linked to the bill (category must exist, else 'other')
+    const cats = new Set(T.expense_categories.filter((c) => c.business_id === b).map((c) => c.name));
+    const ids = (p.charges ?? []).map((c: any) => {
+      if (!(c.amount > 0)) throw new Error("charge amount must be positive");
+      const e = { id: nextId++, business_id: b, date: p.bill_date ?? today(), amount: c.amount, category: cats.has(c.category) ? c.category : "other",
+        paid_by_user_id: a.p_user_id, notes: c.notes ?? null, source_message_id: p.source_message_id, purchase_id: purchase.id };
+      T.expenses.push(e);
+      return e.id;
+    });
+    return { purchase_id: purchase.id, lines: out, expense_ids: ids };
   },
   save_expense(a) {
     const b = a.p_business_id;

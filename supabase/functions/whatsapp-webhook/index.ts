@@ -177,7 +177,7 @@ async function handleMessage(msg: any, phoneNumberId: string) {
   }
 
   // Everything from here on belongs to this user's business
-  const user = { ...found, biz: { name: business.name, description: business.short_description } };
+  const user = { ...found, biz: { name: business.name, description: business.short_description, gst_registered: business.gst_registered ?? null } };
   const db = forBusiness(user.business_id);
 
   // 1. Save the original message. wa_message_id is unique, so if Meta sends
