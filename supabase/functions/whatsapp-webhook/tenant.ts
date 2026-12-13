@@ -142,6 +142,26 @@ export async function allBusinessesOverview(days = 14) {
   return { biz: biz ?? [], users: users ?? [], entries: entries ?? [], msgs: msgs ?? [], lastMsgs: lastMsgs ?? [], ai: ai ?? [], days };
 }
 
+// Learning loop (founder only): signals + saved / dropped entries of every business since a day
+export async function learningOverview(sinceIso: string) {
+  const [{ data: signals }, { data: entries }] = await Promise.all([
+    supabase.from("learning_signals").select("id, business_id, kind, entry_type, original, details, pending_entry_id, created_at")
+      .gte("created_at", sinceIso).order("id").limit(5000),
+    supabase.from("pending_entries").select("id, business_id, entry_type, status, created_at, extracted_json->previous_id")
+      .gte("created_at", sinceIso).order("id").limit(20000),
+  ]);
+  return { signals: signals ?? [], entries: entries ?? [] };
+}
+export async function saveLearningReport(day: string, report: unknown, model: string | null) {
+  const { error } = await supabase.from("learning_reports").upsert({ day, report, model, created_at: new Date().toISOString() }, { onConflict: "day" });
+  if (error) console.error("learning report not saved:", error.message);
+  return !error;
+}
+export async function latestLearningReports(n = 7) {
+  const { data } = await supabase.from("learning_reports").select("day, report, model, created_at").order("day", { ascending: false }).limit(n);
+  return data ?? [];
+}
+
 // ---------------------------------------------------------------------
 // Demo Shop (businesses.is_demo, fictional data, reset every night): the dashboard's "Try demo"
 // and the web "Try the bot" chat. These only ever find the ONE business marked is_demo, never

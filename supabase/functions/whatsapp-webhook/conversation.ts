@@ -24,6 +24,7 @@ import { askEntryType, asksNewItemOnly, cancelWords, type EntryKind, looksLikeIt
 import { applyPacks, packSetting, savePackSize, setPackByOwner, unitLabel } from "./packs.ts";
 import { createDashboardToken, forBusiness } from "./tenant.ts";
 import { handlePurchaseChoice, handleSupplierReply, startPurchase } from "./purchase.ts";
+import { logSignal } from "./learning.ts";
 import { duesList, handlePaymentAmount, handlePaymentChoice, startPayment } from "./payments.ts";
 import { handleExpenseChoice, startExpense } from "./expenses.ts";
 import { reportText } from "./report.ts";
@@ -305,6 +306,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
   if (cancel && !(pending?.extracted_json.parked_ask != null && !cancel.all) && await cancelWaiting(user, cancel.all, pending)) {
     return await sendText(from, t(lang, "cancelDone"), user);
   }
+  // "galti ho gayi" / "galat entry": noted for the learning report (the message is handled as usual)
+  if (GALTI_RE.test(text)) await logSignal(user, "correction", { message_id: msg.id, original: text, pending_entry_id: pending?.id ?? null });
   // "Yeh bill kis supplier ka hai?" answered by typing the name
   if (await handleSupplierReply(user, lang, from, text, () => loadItems(user))) return;
   // "Naya item jodo" (no name yet): say how to add one
@@ -366,6 +369,8 @@ async function handleMessageNow(user: User, from: string, msg: any): Promise<unk
 
 // Cancel the newest waiting entry (any kind: sale, stock, expense, payment); all: every waiting entry
 // and every entry set aside. Returns how many were cancelled (0: nothing was waiting).
+const GALTI_RE = /\b(galti|galati|galat|mistake|wrong)\b|गलती|गलत/iu;
+
 async function cancelWaiting(user: User, all: boolean, pending: PendingRow | null): Promise<number> {
   const { data: rows } = await db(user).from("pending_entries").select("id")
     .eq("user_id", user.id).eq("status", "awaiting").order("id", { ascending: false });
@@ -383,6 +388,7 @@ async function cancelWaiting(user: User, all: boolean, pending: PendingRow | nul
     }
   }
   console.log(`Cancel words: ${n} waiting entr${n === 1 ? "y" : "ies"} cancelled${all ? " (all)" : ""}`);
+  if (n > 0) await logSignal(user, "cancel", { pending_entry_id: ids[0] ?? null, original: pending?.extracted_json?.original_text ?? null, details: { count: n, all } });
   return n;
 }
 
@@ -735,6 +741,7 @@ async function startNewEntry(user: User, from: string, text: string, waId: strin
   }
   // Delete / correct a SAVED sale, in plain words: find it, then confirm (never silently)
   if (intent === "delete_sale" || intent === "correct_sale") {
+    await logSignal(user, "correction", { entry_type: "sale", message_id: waId, original: text, reading: { intent, target, entries } });
     if (replacing && intent === "delete_sale") prefix = paras(prefix, still);
     return await changeSavedSale(user, from, text, waId, intent, target, entries, said, items, prefix, intent === "correct_sale" ? replacing : null);
   }
@@ -991,6 +998,7 @@ async function understand(user: User, text: string, waId: string, items: Item[],
         console.error("Stronger model failed:", err);
       }
       await db(user).from("ai_calls").update({ outcome }).eq("id", callId);
+      await logSignal(user, "ai_retry", { message_id: waId, original: text, reading: cheap?.raw ?? null, details: { why, outcome, model: GEMINI_STRONG_MODEL } });
     } else {
       console.log(`Cheap answer ${why}, but the stronger-model cap (${STRONG_DAILY_CAP}/day) is reached`);
     }
@@ -1381,7 +1389,10 @@ async function handleChoice(user: User, from: string, id: string, pending: Pendi
   if (kind === "y") return await handlePaymentChoice(user, lang, from, rowId, id.split(":").slice(3).join(":"));
   if (kind === "g") return await handlePurchaseChoice(user, lang, from, rowId, Number(idxStr), id.split(":").slice(3).join(":"), await loadItems(user) ?? []);
   if (kind === "d") {
-    if (value === "edit") return await startEditSale(user, from, rowId, pending);
+    if (value === "edit") {
+      await logSignal(user, "correction", { entry_type: "sale", details: { saved_sale_id: rowId, via: "button" } });
+      return await startEditSale(user, from, rowId, pending);
+    }
     // Chosen from "Kaunsi sale?" with the correction already in the message: applied right away
     if (value === "fix") {
       const fix = readFixRef(id.split(":").slice(4).join(":"));
@@ -1992,6 +2003,7 @@ async function askEdit(user: User, from: string, pending: PendingRow) {
   const lang = langOf(user);
   const state = pending.extracted_json;
   const multi = state.sales.length > 1;
+  await logSignal(user, "edit", { entry_type: "sale", original: state.original_text, reading: state.sales, pending_entry_id: pending.id });
   await updateState(user, pending.id, { ...state, asked: { kind: "edit", index: multi ? -1 : 0 }, editing: true, shown: t(lang, "editBody") });
   const rows: Choice[] = multi
     ? [...state.sales.map((s, i) => ({ id: `b:${pending.id}:${i}:pick`, title: t(lang, "saleRow", { n: i + 1, item: s.item_name ?? "" }) })),

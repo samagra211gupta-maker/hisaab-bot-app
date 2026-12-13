@@ -205,9 +205,78 @@ Deno.test("plain bill '100 bottle aaye 8000 ka bill': as before (no charges, no 
   check(T.purchases.at(-1)!.total === 8000 && T.expenses.length === 0, "saved, no expense");
 });
 
-Deno.test("still doesn't add up: the warning stays", async () => {
+Deno.test("doesn't add up: ASKED, never guessed ('Farak = kharcha' / 'Jod sahi' / Cancel); logged as a learning signal", async () => {
   resetDb(); sent.length = 0;
   aiAnswer = answer({ bill_total: 9000 }, [{ item_words: "bottle", item_candidates: ["Bottle"], quantity: 100, unit_price: 80 }]);
   await say(OWNER, "100 bottle 80 ke, bill 9000");
-  check(last().body.includes("⚠️ Lines ka jod ₹8,000, bill total ₹9,000"), last().body);
+  check(last().body.startsWith("⚠️ Bill ki lines ka jod ₹8,000 aata hai, par bill total ₹9,000 likha hai (farak ₹1,000).") &&
+    last().titles.join("|") === "Farak = kharcha|Jod ₹8,000 sahi|❌ Cancel", "asked: " + last().titles.join("|"));
+  check(T.learning_signals.some((x) => x.kind === "total_mismatch" && x.details.diff === 1000), "mismatch logged");
+  await tap(OWNER, "Farak = kharcha");
+  check(last().body.includes("Items ₹8,000 + Farak ₹1,000 = ₹9,000 ✓") && !last().body.includes("⚠️"), last().body);
+  // The other answer: the lines are right, the total was read wrong
+  resetDb(); sent.length = 0;
+  await say(OWNER, "100 bottle 80 ke, bill 9000");
+  await tap(OWNER, "Jod ₹8,000 sahi");
+  check(last().body.includes("Bill total: ₹8,000 ✓"), last().body);
+  await tap(OWNER, "✅ Save");
+  check(T.purchases.at(-1)!.total === 8000 && T.expenses.length === 0, "owed = the lines");
+});
+
+Deno.test("staff: a total that doesn't add up is logged, not asked (staff never see money)", async () => {
+  resetDb(); sent.length = 0;
+  T.users.push({ id: 3, business_id: 1, name: "Dhruv", role: "sales_stock", phone: DHRUV, active: true, language: "hinglish", language_chosen: true, held_message: null });
+  aiAnswer = answer({ bill_total: 9000 }, [{ item_words: "bottle", item_candidates: ["Bottle"], quantity: 100, unit_price: 80 }]);
+  await say(DHRUV, "100 bottle 80 ke, bill 9000");
+  check(last().body.startsWith("📦 Stock aaya:") && !last().body.includes("₹"), last().body);
+  check(T.learning_signals.some((x) => x.kind === "total_mismatch"), "logged");
+});
+
+Deno.test("unknown line 'Misc 200': asked once (Item / Kharcha / Tax / Discount / Ignore); the owner's answer is REMEMBERED", async () => {
+  resetDb(); sent.length = 0;
+  aiAnswer = answer({ bill_total: 8200, other_lines: [{ words: "Misc", amount: 200 }] }, [{ item_words: "bottle", item_candidates: ["Bottle"], quantity: 100, unit_price: 80 }]);
+  await say(OWNER, "100 bottle 80 ke\nMisc 200\nTotal 8200");
+  check(last().body === 'Bill ki line "Misc" ₹200: yeh kya hai?' && last().titles.join("|") === "📦 Item (stock)|🚚 Kharcha|🧾 Tax / GST|🏷️ Discount|🚫 Ignore karo", "asked: " + last().titles.join("|"));
+  check(T.learning_signals.some((x) => x.kind === "unknown_line"), "logged");
+  await tap(OWNER, "🚚 Kharcha");
+  check(last().body.includes("🚚 Misc ₹200 → kharcha") && last().body.includes("Items ₹8,000 + Misc ₹200 = ₹8,200 ✓"), last().body);
+  await tap(OWNER, "✅ Save");
+  check(T.expenses.some((e) => e.amount === 200 && e.category === "other" && e.notes === "Misc"), "saved as an expense");
+  // Next bill: not asked again (even when the AI calls it a goods line)
+  sent.length = 0;
+  aiAnswer = answer({ bill_total: 4200 }, [{ item_words: "bottle", item_candidates: ["Bottle"], quantity: 50, unit_price: 80 }, { item_words: "Misc", total: 200 }]);
+  await say(OWNER, "50 bottle 80 ke\nMisc 200\nTotal 4200");
+  check(!sent.some((x) => x.body.includes("yeh kya hai")) && last().body.includes("🚚 Misc ₹200 → kharcha"), "remembered: " + last().body);
+});
+
+Deno.test("owner puts 'Gel Writer' under Pen once: next bill matches it by itself (per-business memory)", async () => {
+  resetDb(); sent.length = 0;
+  T.items.push({ id: 6, business_id: 1, name: "Pen", category: "pen", stock_qty: 0, aliases: [] });
+  T.variants.push({ id: 16, business_id: 1, item_id: 6, name: "General", is_general: true, cost_price: 13, stock_qty: 0, stock_set_at: null, active: true });
+  aiAnswer = answer({ bill_total: 6500 }, [{ item_words: "Gel Writer", item_candidates: [], quantity: 500, unit_price: 13 }]);
+  await say(OWNER, "Gel Writer 500 13 6,500");
+  check(last().body.includes('"Gel Writer" list mein nahi hai'), last().body);
+  await tap(OWNER, "Doosra item");
+  await tap(OWNER, "Pen");
+  check(last().body.includes("+500 Pen (₹13)"), last().body);
+  check(T.items.find((i) => i.id === 6)!.aliases.includes("Gel Writer"), "alias saved");
+  await tap(OWNER, "✅ Save");
+  sent.length = 0;
+  await say(OWNER, "Gel Writer 500 13 6,500");
+  check(sent.length === 1 && last().body.includes("+500 Pen (₹13)"), "matched by itself: " + sent.map((x) => x.body).join(" | "));
+});
+
+Deno.test("learning signals: ✏️ Badlo, 'cancel', 'galti ho gayi' are logged with the original message", async () => {
+  resetDb(); sent.length = 0;
+  aiAnswer = { intent: "sale", target: { customer_words: null, item_words: null, variant_words: null, quantity: null, amount: null, question_kind: null, period: null },
+    bill: { supplier_name: null, bill_total: null, bill_day: null, bill_month: null }, taken_back: [],
+    entries: [{ entry_type: "sale", item_words: "bottle", item_candidates: ["Bottle"], variant_words: null, quantity: 10, unit_price: null, total: 2000, amount_paid: 2000, fully_paid: true,
+      customer_name: null, due_day: null, due_month: null, due_in_days: null, sale_day: null, sale_month: null, expense_category: null, notes: null }] };
+  await say(OWNER, "10 bottle 2000 poora paid");
+  await tap(OWNER, last().titles.find((x) => /Badlo|Change/.test(x))!);
+  check(T.learning_signals.some((x) => x.kind === "edit" && x.original === "10 bottle 2000 poora paid" && x.pending_entry_id), "edit logged");
+  await say(OWNER, "cancel");
+  check(T.learning_signals.some((x) => x.kind === "cancel"), "cancel logged");
+  await say(OWNER, "galti ho gayi");
+  check(T.learning_signals.some((x) => x.kind === "correction" && x.original === "galti ho gayi"), "correction logged");
 });

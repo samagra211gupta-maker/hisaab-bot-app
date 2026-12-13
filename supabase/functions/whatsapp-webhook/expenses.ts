@@ -11,6 +11,7 @@
 
 import { maybeNudge } from "./insights.ts";
 import { askEntryType } from "./entrytype.ts";
+import { logSignal } from "./learning.ts";
 import { forBusiness } from "./tenant.ts";
 import { sendButtons, sendText } from "./whatsapp.ts";
 import { numbersIn, type RawEntry, todayIST } from "./extract.ts";
@@ -98,6 +99,7 @@ export async function handleExpenseChoice(user: User, lang: Lang, from: string, 
   const ask = s.pendingCats.find((c) => !s.newCats.includes(c) && s.lines.some((l) => l.category === c));
   if (value === "cancel") {
     await db(user).from("pending_entries").update({ status: "expired" }).eq("id", rowId).eq("status", "awaiting");
+    await logSignal(user, "cancel", { entry_type: "expense", pending_entry_id: rowId, reading: row.extracted_json });
     return await sendText(from, t(lang, "setupCancelled"), user);
   }
   if (value === "newcat" && ask) {

@@ -65,7 +65,21 @@ async function load() {
           <td class="num">${b.entries}</td><td class="num">${b.activeDays}/${d.days}</td><td class="num">${b.messagesIn}</td>
           <td>${when(b.lastActivity)}</td><td class="num">${b.aiCalls}<div style="font-size:11px;color:#6b7385">free ${b.aiFree ?? 0} · paid ${b.aiPaid ?? b.aiCalls}</div></td><td class="num">${inr(b.aiCostInr)}</td>
           <td>${when(b.created)}<br><small style="color:#5d6672">${esc(b.via)}</small></td></tr>`;
-      }).join("")}</tbody></table></div>`;
+      }).join("")}</tbody></table></div>
+    <h2 style="font-size:16px;margin:22px 0 8px">✅ Saved on the first try, per week</h2>
+    <p style="margin:0 0 8px;color:#5d6672;font-size:13px">Saved entries that needed no ✏️ edit, correction, unknown bill line or total question. Measured from 13 Dec 2026 (when the learning signals started).</p>
+    <div class="panel scroll"><table>
+      <thead><tr><th>Business</th>${(d.weeks ?? []).map((w) => `<th class="num">Week of ${new Date(w).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</th>`).join("")}<th>Needed help (${d.days}d)</th></tr></thead>
+      <tbody>${d.businesses.map((b) => `<tr><td><b>${esc(b.name)}</b></td>${(b.firstTry ?? []).map((w) => `<td class="num">${w.saved ? `<b>${w.pct}%</b><div style="font-size:11px;color:#6b7385">${w.firstTry}/${w.saved}</div>` : "–"}</td>`).join("")}
+        <td style="font-size:12.5px">${Object.entries(b.signals ?? {}).map(([k, n]) => `${esc(k.replace("_", " "))} ${n}`).join(" · ") || "–"}</td></tr>`).join("")}</tbody></table></div>
+    <h2 style="font-size:16px;margin:22px 0 8px">🧠 Nightly learning report</h2>
+    <p style="margin:0 0 8px;color:#5d6672;font-size:13px">Where the bot needed help each day, grouped by the cheap AI with a suggested fix. Suggestions only: nothing is changed automatically. To keep a case as a test: <code>deno run -A scripts/signal_to_test.ts &lt;signal id&gt;</code>.</p>
+    ${(d.learningReports ?? []).length ? d.learningReports.map((r) => `<div class="panel" style="margin-bottom:10px">
+      <b>${new Date(r.day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</b> <small style="color:#6b7385">${r.model ? "AI: " + esc(r.model) : "no AI suggestions"}</small>
+      ${(r.report ?? []).length ? `<table style="margin-top:6px"><thead><tr><th>Business</th><th>What</th><th class="num">Count</th><th>Examples</th><th>Suggested fix</th></tr></thead><tbody>${r.report.map((g) => `<tr>
+        <td>${esc(g.business)}</td><td><b>${esc(g.category)}</b><br><small style="color:#6b7385">${esc(g.kind)}</small></td><td class="num">${g.count}</td>
+        <td style="font-size:12.5px">${(g.examples ?? []).map((e) => "• " + esc(e)).join("<br>")}</td><td style="font-size:12.5px">${esc(g.suggested_fix || "–")}</td></tr>`).join("")}</tbody></table>` : `<div style="color:#6b7385;margin-top:4px">Nothing needed help that day 🎉</div>`}
+    </div>`).join("") : `<div class="panel" style="color:#6b7385">No report yet: the first one is made tonight at 10:30 PM IST.</div>`}`;
 }
 $("days").onchange = load;
 load();

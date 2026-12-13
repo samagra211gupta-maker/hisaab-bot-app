@@ -53,6 +53,8 @@
   .alert { border-color:#f3c7c7; background:#fffafa; } .alert h2 { color: var(--bad); }
   .note { color:var(--muted); font-size:12.5px; margin:-4px 0 8px; }
   a.cust { color: var(--brand); text-decoration:none; cursor:pointer; border-bottom:1px dotted var(--brand); }
+  a.sup { color: var(--brand); cursor:pointer; border-bottom:1px dotted var(--brand); }
+  tr.tot td { border-top:2px solid var(--line); }
   tr.notset td { color: var(--muted); font-style: italic; }
   .modal { position:fixed; inset:0; background:rgba(15,20,30,.45); display:flex; align-items:flex-start; justify-content:center; padding:5vh 12px; z-index:20; }
   .modal .panel { width:min(720px, 100%); max-height:88vh; overflow:auto; }
@@ -113,6 +115,7 @@
     <div class="card"><div class="k">Pending dues</div><div class="v" id="cDues">–</div><div class="s" id="cDuesS"></div></div>
     <div class="card"><div class="k">Stock value</div><div class="v" id="cStockVal">–</div><div class="s" id="cStockValS">maal ki keemat (cost par)</div></div>
     <div class="card"><div class="k">Purchases</div><div class="v" id="cPurch">–</div><div class="s">stock bought (supplier bills)</div></div>
+    <div class="card"><div class="k">GST input credit</div><div class="v" id="cGst">–</div><div class="s">GST on supplier bills, this period</div></div>
   </div>
   <div class="grid">
     <div class="panel"><h2>Daily sales · last 30 days</h2><div class="chart"><canvas id="chDaily"></canvas></div></div>
@@ -131,9 +134,11 @@
     <div class="panel"><h2>Sales by lead source</h2><div class="chart"><canvas id="chSrc"></canvas></div></div>
     <div class="panel"><h2>Lead sources</h2><div class="scroll"><table id="tSrc"></table></div></div>
   </div>
-  <div class="grid2">
-    <div class="panel"><h2>Dues by customer <span class="muted" style="font-weight:400">(oldest first)</span></h2><div class="scroll"><table id="tDues"></table></div></div>
-    <div class="panel"><h2>Recent purchases</h2><div class="scroll"><table id="tPur"></table></div></div>
+  <div class="panel" style="margin-bottom:16px"><h2>Dues by customer <span class="muted" style="font-weight:400">(oldest first)</span></h2><div class="scroll"><table id="tDues"></table></div></div>
+  <div class="panel" style="margin-bottom:16px" id="pPur">
+    <h2>🧾 Purchases <span class="muted" style="font-weight:400">(supplier bills, line by line)</span> <span id="purFilter"></span></h2>
+    <div class="scroll"><table id="tPurL"></table></div>
+    <p class="note" id="purNote" style="margin:8px 0 0"></p>
   </div>
   <div class="panel danger hidden" id="pDanger">
     <h2>⚠️ Danger zone</h2>
@@ -230,6 +235,7 @@ async function load() {
   $("cStockVal").textContent = inr(c.stockValue);
   $("cStockValS").textContent = "maal ki keemat (cost par)" + (c.stockValueMissingCost ? ` · ${c.stockValueMissingCost} without cost` : "");
   $("cPurch").textContent = inr(c.purchases);
+  $("cGst").textContent = inr(c.gstCredit ?? 0);
   $("cDues").textContent = inr(c.pendingDues); $("cDuesS").textContent = `${c.pendingCustomers} customer${c.pendingCustomers === 1 ? "" : "s"} · new ${inr(c.newDues)}`;
   chart("chDaily", "line", d.daily.map((x) => dFmt(x.date)), d.daily.map((x) => x.total), { fill: true, tension: .3 });
   chart("chTop", "bar", d.topItems.map((x) => x.name), d.topItems.map((x) => x.qty), { indexAxis: "y", label: "Qty" });
@@ -245,7 +251,7 @@ async function load() {
   table("tProfit", ["Item", "Qty", "Sales", "Cost", "Profit", "Margin"], d.profitByItem.map((x) => ({ cells: [esc(x.item), x.qty, inr(x.sales), x.profit == null ? '<span class="muted">–</span>' : inr(x.cost), x.profit == null ? '<span class="muted">no cost</span>' : `<b class="${x.profit >= 0 ? "good" : "bad"}">${inr(x.profit)}</b>`, x.margin == null ? "–" : x.margin + "%"] })), [1, 2, 3, 4, 5], "No sales in this period");
   table("tSrc", ["Source", "Sales", "Profit", "Customers"], d.sources.map((x) => ({ cls: x.notSet ? "notset" : "", cells: [esc(x.source), inr(x.sales), x.profit == null ? "–" : inr(x.profit), x.customers] })), [1, 2, 3], "No sales in this period");
   chart("chSrc", "bar", d.sources.map((x) => x.source), d.sources.map((x) => x.sales), { label: "₹", colors: d.sources.map((x, i) => x.notSet ? "#c4c9d2" : ["#1f6feb", "#2da44e", "#bf8700", "#cf222e", "#8250df", "#0a7ea4", "#bc4c00"][i % 7]) });
-  table("tPur", ["Date", "Supplier", "Total"], d.purchases.map((x) => ({ cells: [dFmt(x.date), esc(x.supplier ?? "–"), inr(x.total)] })), [2], "No purchases yet");
+  lastData = d; renderPurchases();
   $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
 
@@ -275,6 +281,34 @@ document.addEventListener("click", async (e) => {
 $("ledgerClose").onclick = () => $("ledger").classList.add("hidden");
 $("ledger").onclick = (e) => { if (e.target.id === "ledger") $("ledger").classList.add("hidden"); };
 
+// Purchases: one row per bill line; click a supplier to see only that supplier's bills
+let lastData = null, purSupplier = null;
+function renderPurchases() {
+  const d = lastData; if (!d) return;
+  const all = d.purchaseRows ?? [];
+  const rows = purSupplier ? all.filter((x) => (x.supplier ?? "–") === purSupplier) : all;
+  const T = rows.reduce((a, x) => ({ amount: a.amount + x.amount, gst: a.gst + (x.gst ?? 0), total: a.total + x.total }), { amount: 0, gst: 0, total: 0 });
+  const pct = (r) => r == null ? "" : ` <span class="muted">(${String(r).replace(/\.0+$/, "")}%)</span>`;
+  const body = rows.map((x) => ({ cells: [
+    dFmt(x.date),
+    `<a class="sup" data-s="${esc(x.supplier ?? "–")}">${esc(x.supplier ?? "–")}</a>`,
+    esc(x.item) + (x.kind === "charge" ? ' <span class="muted">(charge)</span>' : "") + (x.note?.startsWith("old_bill:") ? `<div class="muted" style="font-size:12px">saved before GST tracking · bill total ${inr(Number(x.note.slice(9)))}</div>` : ""),
+    x.qty != null ? `${x.qty} × ${inr(x.rate)}` : "—",
+    inr(x.amount),
+    x.gst != null ? inr(x.gst) + pct(x.gstRate) + (x.gstSplit ? "*" : "") : "—",
+    inr(x.total),
+  ] }));
+  if (rows.length) body.push({ cls: "tot", cells: ["<b>Total</b>", "", "", "", `<b>${inr(T.amount)}</b>`, `<b>${inr(T.gst)}</b>`, `<b>${inr(T.total)}</b>`] });
+  table("tPurL", ["Date", "Supplier", "Item", "Qty × Rate", "Amount (before GST)", "GST", "Total (incl. GST)"], body, [3, 4, 5, 6], "No supplier bills in these dates");
+  $("purFilter").innerHTML = purSupplier ? `<span class="chip on" id="purAll" style="font-size:12px;margin-left:6px">${esc(purSupplier)} ✕</span>` : "";
+  if ($("purAll")) $("purAll").onclick = () => { purSupplier = null; renderPurchases(); };
+  const notes = [];
+  if (rows.some((x) => x.gstSplit)) notes.push("* GST is written per bill, not per line: split across the bill's item lines by amount.");
+  if (rows.some((x) => x.note?.startsWith("old_bill:"))) notes.push("Bills saved before 13 Dec 2026 have no GST breakdown, so their GST shows as —.");
+  notes.push("Item cost for profit stays as before (before GST for GST-registered shops).");
+  $("purNote").textContent = notes.join(" ");
+  document.querySelectorAll("#tPurL a.sup").forEach((a) => a.onclick = () => { purSupplier = a.dataset.s; renderPurchases(); });
+}
 function table(id, head, rows, numCols = [], empty = "–") {
   const th = head.map((h, i) => `<th class="${numCols.includes(i) ? "num" : ""}">${h}</th>`).join("");
   const body = rows.length ? rows.map((r) => `<tr class="${r.cls ?? ""}">${r.cells.map((c, i) => `<td class="${numCols.includes(i) ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")

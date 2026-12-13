@@ -234,6 +234,25 @@ Deno.test("receive_stock (13 Dec): bill charges -> expenses linked to the bill; 
   eq((await one(db, `select (select count(*) from purchases where business_id = 1)::int p, (select count(*) from expenses where business_id = 1)::int e`)), { p: 0, e: 0 }, "reset: all gone");
 });
 
+Deno.test("reset_demo_shop (13 Dec): GST bills with CGST+SGST, courier/transport as expenses linked to the bill; Demo Shop GST registered", async () => {
+  const db = await freshDb();
+  await db.query(`select reset_demo_shop()`);
+  const b = (await one(db, `select id, gst_registered from businesses where is_demo`));
+  eq(b.gst_registered, true, "demo is GST registered");
+  const bills = (await db.query<any>(`select supplier_name, total::numeric as total, (breakdown->>'items')::numeric as items, (breakdown->>'tax')::numeric as tax,
+     jsonb_array_length(breakdown->'taxes') as ntax from purchases where business_id = $1 order by bill_date`, [b.id])).rows;
+  eq(bills.length, 3, "3 bills");
+  for (const x of bills) {
+    eq(Number(x.ntax), 2, `${x.supplier_name}: CGST + SGST`);
+    const charge = Number((await one(db, `select coalesce(sum(e.amount), 0) as c from expenses e join purchases p on p.id = e.purchase_id where p.business_id = $1 and p.supplier_name = $2`, [b.id, x.supplier_name])).c);
+    eq(Math.abs(Number(x.items) + Number(x.tax) + charge - Number(x.total)) < 0.01, true, `${x.supplier_name}: items + GST + charges = total`);
+  }
+  eq((await one(db, `select count(*)::int n from expenses where business_id = $1 and purchase_id is not null`, [b.id])).n, 2, "two bill charges");
+  // A second reset works (the linked expenses don't block it) and gives the same bills
+  await db.query(`select reset_demo_shop()`);
+  eq((await one(db, `select count(*)::int n from purchases p join businesses b on b.id = p.business_id where b.is_demo`)).n, 3, "reset twice");
+});
+
 Deno.test("receive_payment: oldest due first, partial then paid, a payments row per part; double tap does nothing", async () => {
   const db = await freshDb();
   const b = await bottle(db);

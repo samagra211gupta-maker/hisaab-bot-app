@@ -9,6 +9,7 @@
 //   staff see only sales and stock.
 // =====================================================================
 
+import { gstCreditOf } from "./purchases_view.ts";
 import { forBusiness } from "./tenant.ts";
 import { todayIST } from "./extract.ts";
 import { data, type Lang, type Localized, rupees, shortDate, t } from "./messages.ts";
@@ -41,6 +42,7 @@ export interface ReportData {
   stockValue: number;            // owner-only: stock × cost price (cost known, stock above 0)
   stockValueMissingCost: number; // items in stock without a cost price (not counted)
   purchases: number;             // owner-only: money spent on stock (supplier bills) in the period
+  gstCredit: number;             // owner-only: GST on the period's supplier bills (input credit, GST-registered)
   expensesByCategory: { category: string; amount: number }[];
 }
 
@@ -57,7 +59,7 @@ export async function computeReport(businessId: number, from: string, to: string
     b.from("pending_entries").select("id, status, entry_type, extracted_json, created_at").eq("status", "expired"),
   ]);
   const [{ data: purch }, { data: purchLines }] = await Promise.all([
-    b.from("purchases").select("id, total, bill_date").gte("bill_date", from).lte("bill_date", to),
+    b.from("purchases").select("id, total, bill_date, breakdown").gte("bill_date", from).lte("bill_date", to),
     b.from("purchase_items").select("purchase_id, line_total"),
   ]);
   const S = (sales ?? []) as Row[];
@@ -125,6 +127,7 @@ export async function computeReport(businessId: number, from: string, to: string
     lowStock,
     unsaved: { count: unsavedRows.length, lines },
     stockValue, stockValueMissingCost: inStock.filter((v) => v.cost_price == null).length, purchases,
+    gstCredit: gstCreditOf((purch ?? []) as Row[]),
     daily, expensesByCategory: [...byCat.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount),
   };
 }
@@ -141,6 +144,7 @@ export async function reportText(user: User, lang: Lang, period: Period): Promis
     L.push(t(lang, "repCollected", { total: rupees(r.collected), sales: rupees(r.sales.collected), dues: rupees(r.duesPaid) }));
     L.push(t(lang, "repExpenses", { total: rupees(r.expenses) }));
     L.push(t(lang, "repPurchases", { total: rupees(r.purchases) }));
+    if (r.gstCredit > 0) L.push(t(lang, "repGstCredit", { total: rupees(r.gstCredit) }));
     L.push(t(lang, "repNetCash", { total: rupees(r.netCash) }));
     L.push(t(lang, "repDues", { new: rupees(r.newDues), pending: rupees(r.pendingDues), n: r.pendingCustomers }));
     if (r.grossProfit != null) L.push(t(lang, "repProfit", { gross: rupees(Math.round(r.grossProfit)), net: rupees(Math.round(r.netProfit ?? 0)) }) + (r.costMissing ? ` ${t(lang, "repCostMissing", { n: r.costMissing })}` : ""));

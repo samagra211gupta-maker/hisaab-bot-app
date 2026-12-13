@@ -1,0 +1,84 @@
+{
+ "name": "Prakash Creations PC/131 (PDF): GST counted, cost before GST, ₹100 -> ₹45 pointed out",
+ "source": "real bill, Print Guru, 13 Dec 2026 (bot showed 'Lines ka jod ₹40,500, bill total ₹42,525')",
+ "as": "owner",
+ "gst_registered": true,
+ "costs": {
+  "White Mug": 100
+ },
+ "text": "GSTIN : 09AAAAA0000A1Z5 Original Copy\n TAX INVOICE\n PRAKASH CREATIONS\nInvoice No. : PC/131\nDated : 11-06-2026\nBilled to : Shipped to :\nPRINT GURU PRINT GURU\nS.N. Description of Goods HSN/SAC Qty. Unit Price CGST CGST SGST SGST Amount\n 1. MUG 6911 900.00 Pcs. 45.00 2.50 % 1,012.50 2.50 % 1,012.50 42,525.00\n Grand Total 900.00 Pcs. 42,525.00\nTax Rate Taxable Amt. CGST Amt. SGST Amt. Total Tax\n5% 40,500.00 1,012.50 1,012.50 2,025.00",
+ "photo_supplier": "PRAKASH CREATIONS",
+ "ai": {
+  "intent": "stock_received",
+  "target": {
+   "customer_words": null,
+   "item_words": null,
+   "variant_words": null,
+   "quantity": null,
+   "amount": null,
+   "question_kind": null,
+   "period": null
+  },
+  "bill": {
+   "supplier_name": "PRAKASH CREATIONS",
+   "bill_total": 42525,
+   "bill_day": 11,
+   "bill_month": 6,
+   "taxes": [
+    {
+     "name": "CGST",
+     "rate_percent": 2.5,
+     "amount": 1012.5
+    },
+    {
+     "name": "SGST",
+     "rate_percent": 2.5,
+     "amount": 1012.5
+    },
+    {
+     "name": "Total Tax",
+     "rate_percent": null,
+     "amount": 2025
+    }
+   ]
+  },
+  "taken_back": [],
+  "entries": [
+   {
+    "entry_type": "stock_received",
+    "item_words": "MUG",
+    "item_candidates": [],
+    "variant_words": null,
+    "quantity": 900,
+    "unit_price": 45,
+    "total": 42525,
+    "amount_paid": null,
+    "fully_paid": null,
+    "customer_name": null,
+    "due_day": null,
+    "due_month": null,
+    "due_in_days": null,
+    "sale_day": null,
+    "sale_month": null,
+    "expense_category": null,
+    "notes": null
+   }
+  ]
+ },
+ "taps": [
+  "Doosra item",
+  "White Mug"
+ ],
+ "expect": {
+  "contains": [
+   "📦 Stock aaya (PRAKASH CREATIONS, 11 Jun):",
+   "+900 White Mug (₹45) ⚠️ (cost ₹100 → ₹45, bahut alag)",
+   "Items ₹40,500 + GST ₹2,025 = ₹42,525 ✓",
+   "🧾 GST ₹2,025: input credit"
+  ],
+  "not_contains": [
+   "Lines ka jod",
+   "Bill ki lines ka jod"
+  ]
+ }
+}

@@ -184,6 +184,7 @@ export interface BillInfo {
   supplier_name: string | null; bill_total: number | null; bill_day: number | null; bill_month: number | null;
   // the bill's NON-goods lines (2026-12-13): before, these were dropped
   charges?: BillCharge[]; taxes?: BillTax[]; discount?: number | null; round_off?: number | null;
+  other_lines?: BillCharge[]; // lines the AI can't tell are goods / charge / tax / discount: the user is asked
 }
 const BILL_SCHEMA = {
   type: "OBJECT",
@@ -208,11 +209,18 @@ const BILL_SCHEMA = {
         amount: { type: "NUMBER", nullable: true, description: "the tax amount as written" },
       }, required: ["name", "rate_percent", "amount"] },
     },
+    other_lines: {
+      type: "ARRAY", description: "Bill lines you can NOT tell are goods, a charge, a tax or a discount (e.g. 'Hamali 200', 'Misc 150'). Never guess: put them here",
+      items: { type: "OBJECT", properties: {
+        words: { type: "STRING", description: "the line as written" },
+        amount: { type: "NUMBER", nullable: true, description: "the line's amount as written" },
+      }, required: ["words", "amount"] },
+    },
     discount: { type: "NUMBER", nullable: true, description: "A discount on the whole bill, as written (positive number)" },
     round_off: { type: "NUMBER", nullable: true, description: "Round off as written (negative if it is subtracted)" },
   },
   required: ["supplier_name", "bill_total", "bill_day", "bill_month"],
-  propertyOrdering: ["supplier_name", "bill_total", "bill_day", "bill_month", "charges", "taxes", "discount", "round_off"],
+  propertyOrdering: ["supplier_name", "bill_total", "bill_day", "bill_month", "charges", "taxes", "other_lines", "discount", "round_off"],
 };
 const buildSchema = (items: Item[]) => ({
   type: "OBJECT",
@@ -319,7 +327,8 @@ intent (what the sender WANTS, one per message):
   the line amount if written. Fill bill (supplier name, grand total, date) only as written.
   Entries are ONLY for goods lines. Every other line of the bill goes into bill, never into entries:
   courier / transport / freight / packing / loading charges -> bill.charges; CGST / SGST / IGST / GST ->
-  bill.taxes; discount -> bill.discount; round off -> bill.round_off.
+  bill.taxes; discount -> bill.discount; round off -> bill.round_off. A line you can't tell (no quantity,
+  unclear words like "Hamali 200", "Misc 150") -> bill.other_lines: never guess what it is.
   bill.supplier_name = the business that ISSUED the bill: the name in the header / logo / letterhead at the
   top (often next to the first GSTIN). The name after "M/s", "Billed to", "Party", "Buyer", "Shipped to" or
   "To" is the BUYER (that is us), never the supplier. Our own business name is never the supplier. If the
@@ -557,6 +566,7 @@ export async function extractEntries(
   const bill: BillInfo = { supplier_name: null, bill_total: null, bill_day: null, bill_month: null, ...(json?.bill ?? {}) };
   if (!Array.isArray(bill.charges)) bill.charges = [];
   if (!Array.isArray(bill.taxes)) bill.taxes = [];
+  if (!Array.isArray(bill.other_lines)) bill.other_lines = [];
   return { intent, target: { ...EMPTY_TARGET, ...(json?.target ?? {}) }, bill, entries, takenBack: numberList(json?.taken_back), raw: json };
 }
 

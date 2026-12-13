@@ -11,6 +11,7 @@
 // =====================================================================
 
 import { maybeNudge } from "./insights.ts";
+import { logSignal } from "./learning.ts";
 import { forBusiness } from "./tenant.ts";
 import { type Choice, sendButtons, sendList, sendText } from "./whatsapp.ts";
 import { soundKey } from "./extract.ts";
@@ -139,6 +140,7 @@ export async function handlePaymentChoice(user: User, lang: Lang, from: string, 
   const all = await openDues(user);
   if (value === "cancel") {
     await db(user).from("pending_entries").update({ status: "expired" }).eq("id", rowId).eq("status", "awaiting");
+    await logSignal(user, "cancel", { entry_type: "payment", pending_entry_id: rowId, reading: row.extracted_json });
     return await sendText(from, t(lang, "setupCancelled"), user);
   }
   if (value === "pick") { s.customer = null; s.typed = null; return await next(user, lang, from, rowId, s, all); }

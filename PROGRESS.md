@@ -435,3 +435,14 @@ Note: PRD section 6 lists multi-business as "later". The founder moved it forwar
 - Migration 20261213000001_bill_charges_gst.sql (additive): businesses.gst_registered, purchases.breakdown, expenses.purchase_id (on delete set null), receive_stock with charges / keep_cost / breakdown. Backup first: backups/2026-12-13_before-bill-charges-gst (restore test ALL PASSED).
 - Tests: tests/bill_test.ts (both real bills + plain bill, scripted AI), SQL test for receive_stock; quick tests 100/100 + 21/21. Live AI check through the web demo (Demo Shop, nothing saved): KDS bill, Prakash bill, plain bill all correct. Full suite not run (as asked).
 - Not changed: the two bills saved on 13 Dec morning before the fix (#47 "Surya Art" = KDS, courier not in expenses; #48 Yash). Waiting for the owner's OK.
+
+## 13 Dec 2026 (2): data cleanup, universal bill reading, learning loop, GST on the dashboard
+- DONE live (backup backups/2026-12-13_before-cleanup, restore test ALL PASSED; rehearsed on a restored copy first; script supabase/later/cleanup_2026-12-13_print_guru.sql, refuses to run twice):
+  bill #47 -> KDS + ₹400 courier expense linked; duplicate Yash bill #4 undone once (-100 T-shirts, -1 Heat Press) and removed;
+  founder's 1 Dec test entries (05:49-06:09 IST): sales 26 27 28 30 31 32 deleted via delete_sale (stock back, dues cancelled), payment #4, expenses #4 #5, test Pen bill #5 (stock -1000) removed.
+- BUILT, NOT DEPLOYED (waiting for "deploy"): migrations 20261213000002_learning_loop, 000003_demo_gst_bills, 000004_learning_schedule; functions whatsapp-webhook, try-bot, dashboard-api, scheduler; dashboard index.html + admin.html.
+  - Bills: lines the bot can't sort are asked (Item / Kharcha / Tax / Discount / Ignore) and the owner's answer is remembered (bill_line_memory); item picks remembered as aliases. Lines ≠ bill total: asked [Farak = kharcha | Jod sahi | Cancel], never guessed (staff: logged only).
+  - Learning: learning_signals (edit, cancel, correction, unknown_line, total_mismatch, ai_retry); nightly scheduler/learning 22:30 IST -> learning_reports (cheap AI suggests fixes; suggestions only); admin page: first-try % per business per week + reports; pilot report line. scripts/signal_to_test.ts -> tests/regressions/*.json, replayed by tests/regressions_test.ts (3 real bills added).
+  - GST: dashboard Purchases table (line by line, GST split by amount when per bill, charges as rows, totals, supplier filter), "GST input credit" card; WhatsApp owner report line; Demo Shop bills now carry GST + courier.
+- Tests: quick 112/112 + SQL 22/22. Screens checked on a local preview (real API code on the test DB).
+- Open: Yash bill saved 3 times (#3 father 30 Nov, #48 13 Dec = also a duplicate, left as asked); later 1 Dec entries (sales 99-106, bill #9, expenses 19-21) not touched; Bottle stock is -90 (from before).

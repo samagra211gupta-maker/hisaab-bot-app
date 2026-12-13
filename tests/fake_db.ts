@@ -27,7 +27,7 @@ const STARTING_ITEMS = [
 const STARTING_VARIANTS = STARTING_ITEMS.map((i) => ({ id: 10 + i.id, business_id: 1, item_id: i.id, name: "General", is_general: true,
   cost_price: null, stock_qty: 0, stock_set_at: null, active: true }));
 const BUSINESS_TABLES = ["dashboard_tokens", "dashboard_sessions", "payments", "purchases", "purchase_items", "ai_calls", "misunderstood_messages", "variants", "users", "items", "sales", "stock_movements", "receivables", "payments",
-  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log"];
+  "expense_categories", "expenses", "pending_entries", "messages_log", "alerts_log", "learning_signals", "bill_line_memory"];
 
 export const T: Record<string, any[]> = {};
 let nextId = 1;
@@ -54,6 +54,7 @@ export function resetDb() {
   T.expenses = [];
   T.expense_categories = ["raw_material", "courier_transport", "rent", "salary", "electricity", "marketing", "other"].map((name) => ({ business_id: 1, name }));
   T.purchase_items = [];
+  T.learning_signals = []; T.bill_line_memory = []; T.learning_reports = [];
   T.misunderstood_messages = [];
   nextId = 100;
 }

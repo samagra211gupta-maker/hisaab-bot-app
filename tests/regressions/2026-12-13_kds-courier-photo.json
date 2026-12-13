@@ -1,0 +1,112 @@
+{
+ "name": "KDS handwritten bill: courier = expense, supplier KDS (not 'M/s Surya Art'), ₹14,400 ✓",
+ "source": "real bill, Print Guru, 13 Dec 2026 (bot dropped the courier and took the buyer as supplier)",
+ "as": "owner",
+ "gst_registered": true,
+ "items": [
+  {
+   "name": "Pen",
+   "cost": 13
+  }
+ ],
+ "costs": {
+  "Keychain": 15
+ },
+ "text": "KDS\nDate 5/Dec/26\nM/s Surya Art\nLucknow\nParticular Qty. Rate Amount\nMetal keychain 500 15 7,500/-\nMetal pen 500 13 6,500/-\nCourier Charge 1 400/- 400/-\n14,400",
+ "photo_supplier": "KDS",
+ "ai": {
+  "intent": "stock_received",
+  "target": {
+   "customer_words": null,
+   "item_words": null,
+   "variant_words": null,
+   "quantity": null,
+   "amount": null,
+   "question_kind": null,
+   "period": null
+  },
+  "bill": {
+   "supplier_name": "Surya Art",
+   "bill_total": 14400,
+   "bill_day": 5,
+   "bill_month": 12
+  },
+  "taken_back": [],
+  "entries": [
+   {
+    "entry_type": "stock_received",
+    "item_words": "Metal keychain",
+    "item_candidates": [
+     "Keychain"
+    ],
+    "variant_words": null,
+    "quantity": 500,
+    "unit_price": 15,
+    "total": 7500,
+    "amount_paid": null,
+    "fully_paid": null,
+    "customer_name": null,
+    "due_day": null,
+    "due_month": null,
+    "due_in_days": null,
+    "sale_day": null,
+    "sale_month": null,
+    "expense_category": null,
+    "notes": null
+   },
+   {
+    "entry_type": "stock_received",
+    "item_words": "Metal pen",
+    "item_candidates": [
+     "Pen"
+    ],
+    "variant_words": null,
+    "quantity": 500,
+    "unit_price": 13,
+    "total": 6500,
+    "amount_paid": null,
+    "fully_paid": null,
+    "customer_name": null,
+    "due_day": null,
+    "due_month": null,
+    "due_in_days": null,
+    "sale_day": null,
+    "sale_month": null,
+    "expense_category": null,
+    "notes": null
+   },
+   {
+    "entry_type": "stock_received",
+    "item_words": "Courier Charge",
+    "item_candidates": [],
+    "variant_words": null,
+    "quantity": 1,
+    "unit_price": 400,
+    "total": 400,
+    "amount_paid": null,
+    "fully_paid": null,
+    "customer_name": null,
+    "due_day": null,
+    "due_month": null,
+    "due_in_days": null,
+    "sale_day": null,
+    "sale_month": null,
+    "expense_category": null,
+    "notes": null
+   }
+  ]
+ },
+ "expect": {
+  "contains": [
+   "📦 Stock aaya (KDS, 5 Dec):",
+   "+500 Keychain (₹15)",
+   "+500 Pen (₹13)",
+   "🚚 Courier ₹400 → kharcha",
+   "Items ₹14,000 + Courier ₹400 = ₹14,400 ✓"
+  ],
+  "not_contains": [
+   "Surya Art",
+   "⚠️"
+  ]
+ }
+}

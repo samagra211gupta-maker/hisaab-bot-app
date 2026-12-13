@@ -16,6 +16,7 @@ import { businessName, demoDashboardSession, isDemoBusiness, findDashboardSessio
 import { computeReport } from "../whatsapp-webhook/report.ts";
 import { customerLedger } from "../whatsapp-webhook/ledger.ts";
 import { adminData } from "../whatsapp-webhook/founder.ts";
+import { purchaseRows, purchaseTotals } from "../whatsapp-webhook/purchases_view.ts";
 import { customerKey, sourceLabel } from "../whatsapp-webhook/records.ts";
 import { todayIST } from "../whatsapp-webhook/extract.ts";
 
@@ -115,13 +116,21 @@ export async function handle(req: Request): Promise<Response> {
       db.from("items").select("id, name"),
       db.from("variants").select("id, item_id, name, is_general, stock_qty, stock_set_at, cost_price, active").order("id"),
       db.from("users").select("id, name"),
-      db.from("purchases").select("id, supplier_name, bill_date, total, created_at").order("id", { ascending: false }),
+      db.from("purchases").select("id, supplier_name, bill_date, total, created_at, breakdown").order("id", { ascending: false }),
       db.from("receivables").select("sale_id, customer_name, amount, amount_received, status, due_date, created_at"),
       businessName(s.business_id),
     ]);
     // deno-lint-ignore no-explicit-any
     type R = any;
     const V = (variants ?? []) as R[], I = (items ?? []) as R[];
+    const billsInRange = ((purchases ?? []) as R[]).filter((p) => p.bill_date >= from && p.bill_date <= to);
+    const billIds = billsInRange.map((p) => p.id);
+    const [{ data: pLines }, { data: pCharges }] = billIds.length
+      ? await Promise.all([
+        db.from("purchase_items").select("purchase_id, item_id, variant_id, quantity, unit_cost, line_total").in("purchase_id", billIds),
+        db.from("expenses").select("purchase_id, amount, notes, category").in("purchase_id", billIds),
+      ])
+      : [{ data: [] }, { data: [] }];
     const nameOf = (variantId: number, itemId: number) => {
       const item = I.find((i) => i.id === itemId);
       const vs = V.filter((v) => v.item_id === itemId && v.active !== false);
@@ -148,6 +157,7 @@ export async function handle(req: Request): Promise<Response> {
       if (r.due_date && (!d.nextDue || r.due_date < d.nextDue)) d.nextDue = r.due_date;
       dues.set(key, d);
     }
+    const pRows = purchaseRows(billsInRange, (pLines ?? []) as R[], (pCharges ?? []) as R[], nameOf);
     return json({
       business, owner: u.name, from, to, today, demo: await isDemoBusiness(s.business_id),
       cards: {
@@ -155,6 +165,7 @@ export async function handle(req: Request): Promise<Response> {
         profit: report.grossProfit, netProfit: report.netProfit, costMissing: report.costMissing, pendingDues: report.pendingDues,
         pendingCustomers: report.pendingCustomers, netCash: report.netCash, newDues: report.newDues,
         stockValue: report.stockValue, stockValueMissingCost: report.stockValueMissingCost, purchases: report.purchases,
+        gstCredit: report.gstCredit,
       },
       daily: chart.daily,
       topItems: report.topItems,
@@ -216,6 +227,8 @@ export async function handle(req: Request): Promise<Response> {
             value: cost != null && v.stock_qty > 0 ? v.stock_qty * cost : null, low: low.has(nameOf(v.id, v.item_id)) };
         }),
       purchases: ((purchases ?? []) as R[]).slice(0, 20).map((p) => ({ supplier: p.supplier_name, date: p.bill_date, total: p.total != null ? Number(p.total) : null })),
+      // Supplier bills line by line with GST, in the chosen dates (owner dashboard only)
+      purchaseRows: pRows, purchaseTotals: purchaseTotals(pRows),
       unsaved: report.unsaved,
     });
   }

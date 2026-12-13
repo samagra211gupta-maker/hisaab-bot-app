@@ -1,0 +1,59 @@
+{
+ "name": "Plain typed bill: nothing extra, total ✓",
+ "source": "plain bill check, 13 Dec 2026",
+ "as": "owner",
+ "gst_registered": true,
+ "text": "100 bottle aaye 8000 ka bill",
+ "ai": {
+  "intent": "stock_received",
+  "target": {
+   "customer_words": null,
+   "item_words": null,
+   "variant_words": null,
+   "quantity": null,
+   "amount": null,
+   "question_kind": null,
+   "period": null
+  },
+  "bill": {
+   "supplier_name": null,
+   "bill_total": 8000,
+   "bill_day": null,
+   "bill_month": null
+  },
+  "taken_back": [],
+  "entries": [
+   {
+    "entry_type": "stock_received",
+    "item_words": "bottle",
+    "item_candidates": [
+     "Bottle"
+    ],
+    "variant_words": null,
+    "quantity": 100,
+    "unit_price": null,
+    "total": null,
+    "amount_paid": null,
+    "fully_paid": null,
+    "customer_name": null,
+    "due_day": null,
+    "due_month": null,
+    "due_in_days": null,
+    "sale_day": null,
+    "sale_month": null,
+    "expense_category": null,
+    "notes": null
+   }
+  ]
+ },
+ "expect": {
+  "contains": [
+   "📦 Stock aaya:\n+100 Bottle (₹80)\n\nBill total: ₹8,000 ✓"
+  ],
+  "not_contains": [
+   "GST",
+   "🚚",
+   "⚠️"
+  ]
+ }
+}
